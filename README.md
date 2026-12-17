@@ -1,60 +1,106 @@
 # Eyecanndy Studio & Film-Technique Atlas
 
-Deterministic AI video editing engine, Canvas 2D / SVG / CSS-3D compositor (headless Chromium), interactive Constructor UI, and a 227-entry audited film-technique atlas — all offline, cross-platform (macOS & Linux), and gated by 12 binary quality checks.
+[![CI](https://github.com/creativedictatr/eyecanndy-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/creativedictatr/eyecanndy-studio/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## Two Systems, One Repo
+Standalone SDR video delivery QC CLI (`eyecanndy qc`), self-contained ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1 photosensitivity scanner, 227-entry audited film-technique atlas, and deterministic Canvas 2D / SVG / CSS-3D compositor — offline, cross-platform (macOS & Linux), and gated by binary quality checks.
 
-1. **227-Entry Film-Technique Atlas (`atlas/techniques.json`)**
-   - Curated across 8 families (`VFX/compositing`, `composition`, `edit/transition`, `camera move`, `grade/texture`, `practical/in-camera`, `lens/optics`, `speed/time`).
-   - Includes **83 tested `ffmpeg` recipes**, short-form pacing roles (`hook`, `transition`, `payoff`, `loop`, `none`), CSS/WebGL web mechanisms, and **18 verified archival historical-root links**.
-   - Validated against slop rules (`check_slop.py`), source overlap (`check_overlap.py`, `check_wiki_overlap.py`), and synthetic render checks (`check_ffmpeg.py`).
+---
 
-2. **Eyecanndy Studio (`eyecanndy/`)**
-   - **12 Presets:** `ad_pro` (3D fly-through + live balance/searchbar/bar_chart/clock/chat/comments widgets), `realtor_3d` (frosted helical `ribbon3d` + 3D `orbit_cards` + extruded `text3d`), `vox_collage` (torn-paper collage + highlighter sweep), `podcast_16x9` (16:9 lower-third editorial frame + live waveform), plus `luxe`, `glow`, `ring`, `kinetic`, `fast`, `story`, `tutorial`, `news`.
-   - **Constructor & Atlas UI (`eyecanndy studio`):** Single-file HTML dashboard to browse all 227 techniques, pick formats/transitions/widgets over real extracted clip frames, export `picks.json`, and run **stills-first** approval before encoding.
-   - **Sound-Last Audio:** Word-cut removal, cut-beat fitting (or original beat-grid synth bed), sidechain ducking (`+6 LU` voice dominance), two-pass EBU R128 normalization targeting `-14.0 LUFS` and `<= -1.0 dBTP`.
-      - **12 Binary QC Gates:** Self-contained ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1 photosensitivity flash scanner (`flash_screen.py`), YuNet multi-face clearance (`face_clear` across all presets), aspect-aware safe zones (`9:16`, `4:5`, `1:1`, `16:9`), readability (`text_readable`), and clutter limits (`<= 4` concurrent graphics).
-   - **Scene-Aware Moments, Motion Parity & Offline Breakdown Bridge:** `studio.py` extracts deduplicated preview moments + `moments_sheet.png`; `parity.py` (`eyecanndy compare`) measures frame-by-frame MAE/PSNR/SHA-256 parity and Chromium determinism; `rea_bridge.py` (`eyecanndy analyze`) translates optional offline `rea-video` `breakdown.json`/`VIDEO.md` outputs onto the 227-entry atlas (`evidence_only=true`, API keys scrubbed; see `docs/REA_ECOSYSTEM.md`).
-   - **NLE Handoff:** Automatic `CMX3600 EDL`, `FCPXML 1.10`, `OTIO`, and layered DaVinci Resolve export (`DNxHR HQ` + `ProRes 4444 alpha` + stems).
+## Why Eyecanndy Studio Exists
 
-## Install (macOS & Linux, Zero `sudo`)
+Programmatic video tools (Remotion, MoviePy, Manim, FFmpeg scripts, AI video pipelines) render frames cleanly but rarely verify final delivery invariants automatically. `eyecanndy` ships two interoperable layers:
+
+1. **Standalone Delivery QC (`eyecanndy qc`, Python + FFmpeg only — no Node/Chromium needed):**
+   - Audits any rendered `.mp4`/`.mov` for aspect-aware UI safe zones (`9:16`, `4:5`, `1:1`, `16:9`), audio stream presence, EBU R128 loudness (`-16.0` to `-12.0 LUFS`) & true peak (`<= -1.0 dBTP`), unexpected black/freeze frames, and ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1 luminance + saturated-red flashes (`<= 3 flashes/s`, HDR `smpte2084`/`arib-std-b67` fails closed with exit `2`).
+   - Built to drop directly into GitHub Actions (`examples/ci_video_qc.yml`) or external documentary/rendering pipelines (`docs/FRAMEOPS_INTEGRATION.md`).
+
+2. **227-Entry Film-Technique Atlas & Deterministic Chromium Compositor:**
+   - **Atlas (`atlas/techniques.json`):** 227 curated techniques across 8 families (`VFX/compositing`, `composition`, `edit/transition`, `camera move`, `grade/texture`, `practical/in-camera`, `lens/optics`, `speed/time`), including **83 tested `ffmpeg` recipes**, short-form pacing roles (`hook`, `transition`, `payoff`, `loop`, `none`), CSS/SVG mechanisms, and **18 archival historical-root links**.
+   - **Compositor (`eyecanndy/`):** 12 presets (`ad_pro`, `realtor_3d`, `vox_collage`, `podcast_16x9`, `luxe`, `glow`, `ring`, `kinetic`, `fast`, `story`, `tutorial`, `news`), interactive Constructor HTML (`eyecanndy studio`), stills-first human approval gate (`stills_approval.json`), byte-identical Chromium parity checks (`eyecanndy compare`), offline `rea-video` adapter (`eyecanndy analyze`), and DaVinci Resolve ProRes 4444 alpha + DNxHR HQ + EDL/FCPXML/OTIO export (`eyecanndy resolve`).
+
+---
+
+## Install
+
+Requires `ffmpeg` and `ffprobe` on `PATH` (Node.js 20+ only needed for Chromium overlay compositing).
 
 ```bash
-bash scripts/install.sh               # core compositor, CLI, UI, Playwright Chromium
-bash scripts/install.sh --ml          # adds optional faster-whisper, rembg, onnxruntime
-bash scripts/install.sh --link-skills # opt-in symlink of skills/eyecanndy-studio into home AI tool dirs
+# Option A: Core CLI, standalone QC (`eyecanndy qc`), flash scanner, safe zones & 227-entry atlas
+pip install git+https://github.com/creativedictatr/eyecanndy-studio.git
+
+# Option B: Clone + full compositor (Playwright Chromium 1.63.0 + YuNet face detector; no sudo)
+git clone https://github.com/creativedictatr/eyecanndy-studio.git
+cd eyecanndy-studio
+bash scripts/install.sh               # add --ml for faster-whisper + rembg + onnxruntime
 ```
 
-Requires `ffmpeg` + `ffprobe` and Node.js 20+ on `PATH`.
+---
 
 ## Quickstart
 
+### 1. Audit any rendered video (standalone CI / pipeline gate)
+
 ```bash
-# 1. Probe hardware encoders & tools
-eyecanndy doctor --write
-
-# 2. Launch interactive Constructor + 227-Technique Library HTML
-eyecanndy studio library ./studio_ui
-
-# 3. Search techniques or generate a shot plan from a brief
-eyecanndy atlas search "crash zoom"
-eyecanndy atlas plan "fast ecommerce ad with 3D typography and balance counter"
-
-# 4. Generate preview stills before full video encoding
-eyecanndy studio build raw_clip.mp4
-eyecanndy autoedit raw_clip.mp4 ./edit_out --format ad_pro --stills-only
-
-# 5. Review ./edit_out/stills_sheet.png, set "status": "approved" in ./edit_out/stills_approval.json, then build verified MP4
-eyecanndy build ./edit_out/work ./edit_out/plan_r0.json ./edit_out/final.mp4
+eyecanndy qc render.mp4 --out qc_report.json
+# Exit codes: 0 = PASS, 1 = gate FAIL, 2 = ERROR or HDR UNSUPPORTED
 ```
+
+### 2. Query the 227-technique atlas & plan a shot
+
+```bash
+eyecanndy atlas search "crash zoom"
+eyecanndy atlas plan "ecommerce ad creative with 3D typography and balance counter"
+eyecanndy studio library ./studio_ui
+```
+
+### 3. Stills-first verified build (Chromium compositor)
+
+```bash
+eyecanndy doctor --write
+eyecanndy autoedit raw_clip.mp4 ./edit_out --format ad_pro --stills-only
+# Review ./edit_out/stills_sheet.png, set "status": "approved" in ./edit_out/stills_approval.json
+eyecanndy build ./edit_out/work ./edit_out/plan_r0.json ./edit_out/final.mp4 --require-approval ./edit_out/stills_approval.json
+```
+
+See runnable synthetic demos in `examples/quickstart_qc.py`, `examples/atlas_shot_plan.py`, and `examples/ci_video_qc.yml`.
+
+---
+
+## Measured Benchmarks
+
+Measured on Linux `x86_64` (8 CPUs, Python `3.12.16`, FFmpeg `n9.1`) via `python3 scripts/benchmark.py`:
+
+- **Atlas (`227` entries):** `7.9 ms` cold load, `0.781 ms` warm `search` + `shot_plan` average.
+- **Full 5-gate `eyecanndy qc` (`2.0 s` / `60` frames SDR clips):** `13.08 s` at `640x360`, `13.77 s` at `1080x1920` (`0.15x` real-time; `flash_screen` rescales internally to `384x216`).
+
+Full methodology and per-stage numbers live in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
+
+---
+
+## Documentation & Governance
+
+- **CLI & Python API Reference:** [`docs/API.md`](docs/API.md)
+- **External Pipeline Integration (FrameOps Spec):** [`docs/FRAMEOPS_INTEGRATION.md`](docs/FRAMEOPS_INTEGRATION.md)
+- **Offline Breakdown Adapter (`rea-video`):** [`docs/REA_ECOSYSTEM.md`](docs/REA_ECOSYSTEM.md)
+- **Benchmarks:** [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)
+- **Reproducible Examples:** [`examples/README.md`](examples/README.md)
+- **Contributing & Code Hygiene:** [`CONTRIBUTING.md`](CONTRIBUTING.md)
+- **Codex / Agent Maintainer Rules:** [`AGENTS.md`](AGENTS.md)
+- **Security Policy:** [`SECURITY.md`](SECURITY.md)
+- **Changelog:** [`CHANGELOG.md`](CHANGELOG.md)
+
+---
 
 ## Verification & Scope Notes
 
-- `flash_screen.py` is an automated SDR screening aid based on ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1 thresholds; it is not formal Harding FPA or PEAT certification.
+- `flash_screen.py` is an automated SDR screening aid based on ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1 thresholds; it does not replace formal Harding FPA or PEAT certification.
 - `face_clear` checks overlay avoidance against detected faces and speaker `face_rows`; it does not blur or anonymize faces.
 - `OFFLINE_VERIFIED` reflects automated offline/synthetic gate checks only; final human visual/audio inspection is required before publishing.
-- Preset names (`vox_collage`, `realtor_3d`, etc.) are descriptive style labels with no affiliation to any third-party brand or trademark.
+- Preset names (`vox_collage`, `realtor_3d`, etc.) are descriptive style labels unaffiliated with any third-party brand or trademark.
+
+---
 
 ## License
 
-Code is MIT (`LICENSE`). Bundled Poppins and Playfair Display fonts in `eyecanndy/fonts/` are SIL OFL 1.1. Optional YuNet face detector weights are SHA-256 verified MIT open weights fetched on demand.
+Code is licensed under the **MIT License** ([`LICENSE`](LICENSE)). Bundled font families (`Poppins`, `Playfair Display`, SIL OFL 1.1) and on-demand SHA-256 verified `YuNet` weights (MIT) are documented in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

@@ -12,13 +12,20 @@ from pathlib import Path
 
 ALLOWLIST = (
     ".gitignore",
+    ".github",
+    "AGENTS.md",
     "README.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "CHANGELOG.md",
     "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
     "pyproject.toml",
     "eyecanndy",
     "atlas/techniques.json",
     "atlas/README.md",
     "docs",
+    "examples",
     "skills",
     "scripts",
     "tests",
@@ -27,7 +34,7 @@ ALLOWLIST = (
 SKIP_PARTS = {"__pycache__", ".pytest_cache", ".git", "node_modules"}
 SKIP_SUFFIXES = {".pyc", ".pyo"}
 MEDIA_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".mov", ".mkv", ".wav", ".mp3", ".webm"}
-TEXT_SUFFIXES = {".py", ".js", ".html", ".md", ".toml", ".sh", ".json", ".txt", ""}
+TEXT_SUFFIXES = {".py", ".js", ".html", ".md", ".toml", ".sh", ".json", ".txt", ".yml", ".yaml", ""}
 
 FORBIDDEN_PATTERNS = (
     ("home-path", re.compile(r"/(?:home|Users)/[A-Za-z0-9._-]+")),

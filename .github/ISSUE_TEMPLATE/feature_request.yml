@@ -1,0 +1,19 @@
+name: Feature Request
+description: Propose a new QC gate, video pipeline adapter, or atlas technique addition.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Real-world workflow problem
+      description: Describe the editing, accessibility, or CI verification gap this solves.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed CLI or Python API behavior
+      description: Expected flags, JSON receipt keys, exit codes, or deterministic checks.
+    validations:
+      required: true

@@ -1,0 +1,245 @@
+"""Standalone binary quality-control audit for finished SDR video files.
+
+Checks container geometry/safe zones, audio presence, EBU R128 loudness and
+true peak, black/freeze frames, and ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1
+photosensitivity flashes using the same thresholds enforced by ``eyecanndy build``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from eyecanndy import build, flash_screen, safe_zones
+
+
+def _parse_rate(rate_raw: object) -> float | None:
+    if not rate_raw or rate_raw in ("0/0", "N/A"):
+        return None
+    text = str(rate_raw).strip()
+    if "/" in text:
+        try:
+            num_s, den_s = text.split("/", 1)
+            den = float(den_s)
+            return round(float(num_s) / den, 3) if den > 0 else None
+        except ValueError:
+            return None
+    try:
+        val = float(text)
+        return round(val, 3) if val > 0 else None
+    except ValueError:
+        return None
+
+
+def _parse_float(raw: object) -> float | None:
+    if raw is None or raw == "N/A":
+        return None
+    try:
+        return round(float(str(raw)), 3)
+    except ValueError:
+        return None
+
+
+def _probe_video(video: Path) -> dict[str, Any] | None:
+    if not video.is_file():
+        return None
+    proc = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height,avg_frame_rate,duration,color_transfer,codec_name:format=duration",
+            "-of",
+            "json",
+            str(video),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return None
+    try:
+        payload = json.loads(proc.stdout or "{}")
+    except ValueError:
+        return None
+    streams = payload.get("streams") or []
+    if not streams:
+        return None
+    st = streams[0]
+    width = int(st.get("width") or 0)
+    height = int(st.get("height") or 0)
+    if width <= 0 or height <= 0:
+        return None
+    fmt = payload.get("format") or {}
+    return {
+        "file": video.name,
+        "codec_name": st.get("codec_name"),
+        "width": width,
+        "height": height,
+        "fps": _parse_rate(st.get("avg_frame_rate")),
+        "duration_s": _parse_float(st.get("duration")) or _parse_float(fmt.get("duration")),
+        "color_transfer": st.get("color_transfer"),
+    }
+
+
+def _error_report(video: Path, message: str) -> dict[str, Any]:
+    return {
+        "status": "ERROR",
+        "exit_code": 2,
+        "error": message,
+        "video": {"file": video.name},
+        "safe_rect": None,
+        "metrics": {},
+        "gates": {
+            "container_valid": "FAIL",
+            "audio_present": "ERROR",
+            "loudness_in_band": "ERROR",
+            "no_black_or_freeze": "ERROR",
+            "no_flash_hazard": "ERROR",
+        },
+    }
+
+
+def audit_video(
+    video_path: str | Path,
+    *,
+    lufs_min: float = safe_zones.LUFS_MIN,
+    lufs_max: float = safe_zones.LUFS_MAX,
+    max_peak: float = safe_zones.MAX_TRUE_PEAK_DBTP,
+    allow_silent: bool = False,
+    skip_flash: bool = False,
+) -> dict[str, Any]:
+    """Run all standalone binary QC gates on a video file and return a structured report."""
+    video = Path(video_path)
+    if lufs_min > lufs_max:
+        return _error_report(video, f"invalid loudness band: lufs_min ({lufs_min}) > lufs_max ({lufs_max})")
+
+    meta = _probe_video(video)
+    if meta is None:
+        return _error_report(video, f"unreadable or missing video stream: {video.name}")
+
+    rect = safe_zones.safe_rect(meta["width"], meta["height"]).as_dict()
+    has_audio = build._has_audio(video)
+
+    if has_audio:
+        integrated_lufs = build._integrated_lufs(["-i", str(video)])
+        true_peak_dbtp = build.true_peak_dbtp(["-i", str(video)])
+        audio_present = "PASS"
+        loudness_ok = (
+            integrated_lufs is not None
+            and lufs_min <= integrated_lufs <= lufs_max
+            and true_peak_dbtp is not None
+            and true_peak_dbtp <= max_peak
+        )
+        loudness_in_band = "PASS" if loudness_ok else "FAIL"
+    else:
+        integrated_lufs = None
+        true_peak_dbtp = None
+        audio_present = "PASS" if allow_silent else "FAIL"
+        loudness_in_band = "PASS" if allow_silent else "FAIL"
+
+    black_count, planned_black = build.scan_black_freeze(video)
+    if black_count is None:
+        no_black_or_freeze = "ERROR"
+    else:
+        no_black_or_freeze = "PASS" if black_count == 0 else "FAIL"
+
+    if skip_flash:
+        flash_res: dict[str, Any] = {"verdict": "SKIPPED"}
+        no_flash_hazard = "PASS"
+    else:
+        flash_res = flash_screen.scan_video(str(video))
+        verdict = flash_res.get("verdict")
+        if verdict == "PASS":
+            no_flash_hazard = "PASS"
+        elif verdict == "FAIL":
+            no_flash_hazard = "FAIL"
+        elif verdict == "UNSUPPORTED":
+            no_flash_hazard = "UNSUPPORTED"
+        else:
+            no_flash_hazard = "ERROR"
+
+    gates = {
+        "container_valid": "PASS",
+        "audio_present": audio_present,
+        "loudness_in_band": loudness_in_band,
+        "no_black_or_freeze": no_black_or_freeze,
+        "no_flash_hazard": no_flash_hazard,
+    }
+
+    if "ERROR" in gates.values():
+        status, exit_code = "ERROR", 2
+    elif no_flash_hazard == "UNSUPPORTED":
+        status, exit_code = "UNSUPPORTED", 2
+    elif all(v == "PASS" for v in gates.values()):
+        status, exit_code = "PASS", 0
+    else:
+        status, exit_code = "FAIL", 1
+
+    return {
+        "status": status,
+        "exit_code": exit_code,
+        "video": meta,
+        "safe_rect": rect,
+        "thresholds": {
+            "lufs_min": lufs_min,
+            "lufs_max": lufs_max,
+            "max_true_peak_dbtp": max_peak,
+            "allow_silent": allow_silent,
+            "skip_flash": skip_flash,
+        },
+        "metrics": {
+            "has_audio": has_audio,
+            "integrated_lufs": integrated_lufs,
+            "true_peak_dbtp": true_peak_dbtp,
+            "black_or_freeze_count": black_count,
+            "planned_black": planned_black,
+            "flash": flash_res,
+        },
+        "gates": gates,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="eyecanndy qc",
+        description="Run standalone audio, black/freeze, safe-zone, and flash QC on any SDR video.",
+    )
+    ap.add_argument("video", type=Path, help="input video file to audit")
+    ap.add_argument("--json", action="store_true", help="emit compact single-line JSON on stdout")
+    ap.add_argument("--out", type=Path, default=None, help="write full JSON report to this path")
+    ap.add_argument("--lufs-min", type=float, default=safe_zones.LUFS_MIN)
+    ap.add_argument("--lufs-max", type=float, default=safe_zones.LUFS_MAX)
+    ap.add_argument("--max-peak", type=float, default=safe_zones.MAX_TRUE_PEAK_DBTP)
+    ap.add_argument("--allow-silent", action="store_true", help="allow videos without an audio track")
+    ap.add_argument("--skip-flash", action="store_true", help="skip ITU-R BT.1702-3 / WCAG 2.2 flash scan")
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as exc:
+        return 2 if exc.code else 0
+
+    report = audit_video(
+        args.video,
+        lufs_min=args.lufs_min,
+        lufs_max=args.lufs_max,
+        max_peak=args.max_peak,
+        allow_silent=args.allow_silent,
+        skip_flash=args.skip_flash,
+    )
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    print(json.dumps(report, indent=None if args.json else 2, ensure_ascii=False))
+    return int(report["exit_code"])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

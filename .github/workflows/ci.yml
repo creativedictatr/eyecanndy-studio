@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  core-and-qc:
+    name: Python ${{ matrix.python-version }} (Core, QC, Atlas, Hygiene)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install package and dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Syntax check shell installer
+        run: bash -n scripts/install.sh
+
+      - name: Lint with ruff
+        run: ruff check eyecanndy tests scripts examples
+
+      - name: Run core, QC, atlas, and hygiene tests
+        run: |
+          pytest -q \
+            tests/test_atlas_and_studio.py \
+            tests/test_autoplan_formats.py \
+            tests/test_frameops_contract.py \
+            tests/test_public_hygiene.py \
+            tests/test_qc_cli.py \
+            tests/test_rea_and_parity.py \
+            tests/test_safe_zones_and_flash.py
+
+      - name: Run reproducible examples
+        run: |
+          python3 examples/atlas_shot_plan.py
+          python3 examples/quickstart_qc.py
+
+  chromium-full-suite:
+    name: Full Suite + Playwright Chromium & Packaging
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install FFmpeg and fontconfig
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fontconfig
+
+      - name: Install Python package and build tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" build twine
+
+      - name: Install pinned Playwright Chromium (1.63.0)
+        run: |
+          mkdir -p /tmp/pw-node
+          npm --prefix /tmp/pw-node install --no-save playwright@1.63.0
+          /tmp/pw-node/node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Run full pytest suite (all 45+ tests)
+        env:
+          EYECANNDY_NODE_PATH: /tmp/pw-node/node_modules
+        run: pytest -q
+
+      - name: Verify wheel & sdist build
+        run: |
+          python -m build --outdir /tmp/eyecanndy-dist
+          twine check /tmp/eyecanndy-dist/*
+
+      - name: Verify non-editable wheel install outside checkout
+        run: |
+          python -m venv /tmp/wheel-venv
+          /tmp/wheel-venv/bin/pip install /tmp/eyecanndy-dist/*.whl
+          (cd /tmp && /tmp/wheel-venv/bin/eyecanndy atlas search "crash zoom" | grep -qE '"count": [1-9]')
+          (cd /tmp && /tmp/wheel-venv/bin/eyecanndy --help | grep -q 'qc')

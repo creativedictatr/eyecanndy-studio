@@ -298,3 +298,53 @@ def test_vox_collage_renders_back_layer_inside_safe_rect(tmp_path: Path) -> None
         for k, tm in ((1, 0.05), (2, 0.5)):
             alpha = Image.open(layers_dir / lay / f"{k:05d}.png").convert("RGBA").getchannel("A")
             assert core.outside_safe(core.camera_alpha(alpha, plan["camera"], tm), safe) == 0
+
+
+def test_realtor_broll_full_12_gates_pass(tmp_path: Path) -> None:
+    from eyecanndy import realtor
+
+    c1 = tmp_path / "01_exterior.mp4"
+    c2 = tmp_path / "02_living_room.mp4"
+    for p, phase in ((c1, 0.0), (c2, 1.5)):
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                (
+                    f"color=c=0x1e293b:s=90x160:r=30:d=1.6,format=yuv420p,"
+                    f"geq=lum='75+14*sin(2*PI*T*0.5+Y/30+{phase:g})':cb=138:cr=118,scale=540:960"
+                ),
+                "-pix_fmt",
+                "yuv420p",
+                str(p),
+            ],
+            check=True,
+        )
+
+    listing = tmp_path / "listing.md"
+    listing.write_text(
+        "Format: realtor_3d\nHeadline: Urla Bay Villa\nPrice: $540,000\nArea: 165 m²\nRooms: 3+1\nCTA: Book Viewing\n",
+        encoding="utf-8",
+    )
+    res = realtor.assemble_tour(
+        [c1, c2],
+        tmp_path / "tour.mp4",
+        size="540x960",
+        clip_dur=1.5,
+        transition="whip",
+        trans_dur=0.25,
+        music="synth",
+        yon=listing,
+        studio_out=tmp_path / "studio_out",
+        stills_only=False,
+        run_qc=True,
+    )
+    assert res["status"] == "OFFLINE_VERIFIED", res
+    assert res["qc"]["status"] == "PASS", res["qc"]
+    build_rec = json.loads((tmp_path / "studio_out" / "receipt_r0.json").read_text(encoding="utf-8"))
+    assert all(v == "PASS" for v in build_rec["gates"].values()), build_rec["gates"]

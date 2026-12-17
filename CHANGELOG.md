@@ -2,6 +2,14 @@
 
 All notable changes to `eyecanndy-studio` are documented in this file.
 
+## [2.2.0] - 2026-12-18
+
+### Added
+- **Executable 83-Effect Atlas Runner (`eyecanndy/effects.py`, `eyecanndy effect list|apply`, `eyecanndy atlas show`)**: runs single-input, dual-input (`xfade` with automatic short-clip offset clamping), and `title-card` generator recipes directly on local videos with optional `eyecanndy qc` gating and clear `how_to_shoot` / `how_to_edit` guidance for the 144 non-FFmpeg entries.
+- **Real-Estate Property Tour Pipeline (`eyecanndy/realtor.py`, `eyecanndy realtor init|assemble`) & B-Roll Mode (`--broll`)**: normalizes multi-room B-roll clips, stitches whip/wipe/fade/cut transitions, derives room callout timelines, mixes `-14 LUFS` `synth` or custom music beds, adds bilingual EN/TR `listing.md` fields (`Price`/`Fiyat`, `Area`/`Metrekare`, `Rooms`/`Oda`, `Location`/`Konum`, `Callouts`, `CTA`), replaces hardcoded placeholder card values with brief/transcript-driven or neutral overview fallbacks, and skips Whisper/rembg dependencies under `--broll`.
+- **Directly Installable 3-Skill Bundle & Claude Plugin Manifest (`.claude-plugin/`, `skills/eyecanndy-{studio,effects,realtor}`, `eyecanndy/skills_cli.py`)**: ships a deterministic 227-technique catalog reference (`catalog.md`), real-estate playbook (`property-playbook.md`), and `eyecanndy skills install --target all` + wheel `data-files` packaging.
+- **Reproducible Examples & Tests**: `examples/apply_atlas_effect.py`, `examples/realtor_tour_demo.py`, `tests/test_effects_cli.py`, `tests/test_realtor_pipeline.py`, and `tests/test_skills_bundle.py`.
+
 ## [2.1.0] - 2026-12-17
 
 ### Added

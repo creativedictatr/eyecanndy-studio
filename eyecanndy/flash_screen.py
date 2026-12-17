@@ -374,15 +374,15 @@ def scan_video(path: str, width: int = 384, height: int = 216, stream: int | Non
         "failed": fails,
         "itu_fail": any(screens[x].worst > 6 for x in ("general_screen", "red_screen")),
         "wcag_fail": any(screens[x].worst > 6 for x in ("general_field", "red_field")),
-        "max_flashes_in_1s": {key: sc.worst / 2 for key, sc in screens.items()},
-        "max_transitions_in_1s": {key: sc.worst for key, sc in screens.items()},
+        "max_flashes_in_1s": {key: float(sc.worst) / 2 for key, sc in screens.items()},
+        "max_transitions_in_1s": {key: int(sc.worst) for key, sc in screens.items()},
         "worst_window_first_transition_s": {
-            key: round(sc.at, 2) for key, sc in screens.items() if sc.at is not None
+            key: round(float(sc.at), 2) for key, sc in screens.items() if sc.at is not None
         },
-        "max_concurrent_area": {key: round(sc.peak, 3) for key, sc in screens.items()},
+        "max_concurrent_area": {key: round(float(sc.peak), 3) for key, sc in screens.items()},
         "strict_only": {
-            key: {("summed_ramp" if key.startswith("general") else "wcag20_red_only"): sc.worst - sc.max_plain}
-            | ({"separate_areas": max(0, sc.worst - sc.max_local)} if sc.local else {})
+            key: {("summed_ramp" if key.startswith("general") else "wcag20_red_only"): int(sc.worst - sc.max_plain)}
+            | ({"separate_areas": max(0, int(sc.worst - sc.max_local))} if sc.local else {})
             for key, sc in screens.items()
             if sc.worst
         },

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eyecanndy-studio"
-version = "2.1.0"
-description = "227-entry audited film-technique atlas, standalone SDR video QC CLI, and deterministic Chromium compositor."
+version = "2.2.0"
+description = "227-entry audited film-technique atlas (83 runnable FFmpeg effects), real-estate tour builder, 3 agent skills, standalone SDR video QC, and deterministic Chromium compositor."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT AND OFL-1.1"
@@ -65,3 +65,8 @@ eyecanndy = [
 
 [tool.setuptools.data-files]
 "share/eyecanndy-studio/atlas" = ["atlas/techniques.json", "atlas/README.md"]
+"share/eyecanndy-studio/skills/eyecanndy-studio" = ["skills/eyecanndy-studio/SKILL.md"]
+"share/eyecanndy-studio/skills/eyecanndy-effects" = ["skills/eyecanndy-effects/SKILL.md"]
+"share/eyecanndy-studio/skills/eyecanndy-effects/references" = ["skills/eyecanndy-effects/references/catalog.md"]
+"share/eyecanndy-studio/skills/eyecanndy-realtor" = ["skills/eyecanndy-realtor/SKILL.md"]
+"share/eyecanndy-studio/skills/eyecanndy-realtor/references" = ["skills/eyecanndy-realtor/references/property-playbook.md"]

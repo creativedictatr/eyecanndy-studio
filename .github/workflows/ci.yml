@@ -39,21 +39,26 @@ jobs:
       - name: Lint with ruff
         run: ruff check eyecanndy tests scripts examples
 
-      - name: Run core, QC, atlas, and hygiene tests
+      - name: Run core, QC, atlas, effects, realtor, skills, and hygiene tests
         run: |
           pytest -q \
             tests/test_atlas_and_studio.py \
             tests/test_autoplan_formats.py \
+            tests/test_effects_cli.py \
             tests/test_frameops_contract.py \
             tests/test_public_hygiene.py \
             tests/test_qc_cli.py \
             tests/test_rea_and_parity.py \
-            tests/test_safe_zones_and_flash.py
+            tests/test_realtor_pipeline.py \
+            tests/test_safe_zones_and_flash.py \
+            tests/test_skills_bundle.py
 
       - name: Run reproducible examples
         run: |
           python3 examples/atlas_shot_plan.py
           python3 examples/quickstart_qc.py
+          python3 examples/apply_atlas_effect.py
+          python3 examples/realtor_tour_demo.py
 
   chromium-full-suite:
     name: Full Suite + Playwright Chromium & Packaging
@@ -94,10 +99,15 @@ jobs:
           python -m build --outdir /tmp/eyecanndy-dist
           twine check /tmp/eyecanndy-dist/*
 
-      - name: Verify non-editable wheel install and synthetic QC outside checkout
+      - name: Verify non-editable wheel install, skills, effects, realtor, and QC outside checkout
         run: |
           python -m venv /tmp/wheel-venv
           /tmp/wheel-venv/bin/pip install /tmp/eyecanndy-dist/*.whl
           ffmpeg -v error -y -f lavfi -i testsrc2=s=640x360:r=30:d=1.5 -f lavfi -i "aevalsrc=0.21*sin(2*PI*440*t)|0.21*sin(2*PI*440*t):s=48000:d=1.5" -pix_fmt yuv420p -c:a aac -shortest /tmp/wheel_qc.mp4
           (cd /tmp && /tmp/wheel-venv/bin/eyecanndy atlas search "crash zoom" | grep -qE '"count": [1-9]')
+          (cd /tmp && /tmp/wheel-venv/bin/eyecanndy atlas show crash-zoom | grep -q '"id": "crash-zoom"')
+          (cd /tmp && /tmp/wheel-venv/bin/eyecanndy effect apply vignette /tmp/wheel_qc.mp4 /tmp/wheel_vignette.mp4 --qc --allow-silent)
+          (cd /tmp && /tmp/wheel-venv/bin/eyecanndy skills list --json | grep -q '"count": 3')
+          (cd /tmp && /tmp/wheel-venv/bin/eyecanndy skills install --target /tmp/eyecanndy-skills-check --copy)
+          (cd /tmp && /tmp/wheel-venv/bin/eyecanndy realtor init /tmp/listing.md)
           (cd /tmp && /tmp/wheel-venv/bin/eyecanndy qc /tmp/wheel_qc.mp4 --json)

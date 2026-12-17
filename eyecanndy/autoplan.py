@@ -1316,6 +1316,106 @@ def _basic_captions(
     return els
 
 
+def _parse_target_spec(raw: object, words: list[dict]) -> tuple[float, str, str]:
+    text = str(raw).strip() if raw is not None else ""
+    if not text:
+        for wd in words:
+            tok = wd.get("w", "")
+            m_sp = re.search(r"([₺$€])\s?([0-9][0-9.,]*)\s*([kKmM]?)", tok)
+            if m_sp:
+                prefix, num_s, sfx = m_sp.groups()
+                clean = num_s.replace(",", "") if num_s.count(".") <= 1 else num_s.replace(".", "").replace(",", ".")
+                try:
+                    return float(clean), prefix, sfx
+                except ValueError:
+                    pass
+        return 10000.0, "$", ""
+    prefix = "$"
+    for sym in ("₺", "$", "€"):
+        if sym in text:
+            prefix = sym
+            break
+    suffix = ""
+    m_sfx = re.search(r"([kKmMbB]|[Mm]ilyon|[Mm]illion)\s*$", text)
+    if m_sfx:
+        suffix = m_sfx.group(1)
+    m_num = re.search(r"([0-9]+(?:[.,][0-9]+)*)", text)
+    if m_num:
+        raw_n = m_num.group(1)
+        if "," in raw_n and "." in raw_n:
+            num_s = raw_n.replace(".", "").replace(",", ".") if raw_n.rfind(",") > raw_n.rfind(".") else raw_n.replace(",", "")
+        elif "," in raw_n:
+            parts = raw_n.split(",")
+            num_s = "".join(parts) if len(parts[-1]) == 3 and len(parts) >= 2 else raw_n.replace(",", ".")
+        elif "." in raw_n:
+            parts = raw_n.split(".")
+            num_s = "".join(parts) if len(parts[-1]) == 3 and len(parts) >= 2 and len(parts[0]) <= 3 else raw_n
+        else:
+            num_s = raw_n
+        try:
+            return float(num_s), prefix, suffix
+        except ValueError:
+            pass
+    return 10000.0, prefix, suffix
+
+
+def _extract_property_cards(words: list[dict], direction: dict) -> list[dict]:
+    """Extract property orbit cards from direction brief, spoken script, or neutral non-fabricated fallback."""
+    explicit = direction.get("cards")
+    if isinstance(explicit, list):
+        clean = [c for c in explicit if isinstance(c, dict) and str(c.get("title", "")).strip()]
+        if clean:
+            return clean[:4]
+
+    cards: list[dict] = []
+    if direction.get("price"):
+        cards.append({"title": "Price", "value": str(direction["price"]).strip()[:24], "badge": "Listing"})
+    if direction.get("area"):
+        cards.append({"title": "Area", "value": str(direction["area"]).strip()[:24], "badge": "Space"})
+    if direction.get("rooms"):
+        cards.append({"title": "Layout", "value": str(direction["rooms"]).strip()[:24], "badge": "Plan"})
+    if direction.get("location"):
+        cards.append({"title": "Location", "value": str(direction["location"]).strip()[:24], "badge": "District"})
+    if direction.get("floor") and len(cards) < 4:
+        cards.append({"title": "Floor", "value": str(direction["floor"]).strip()[:24], "badge": "Level"})
+    for feat in direction.get("features") or []:
+        if len(cards) >= 4:
+            break
+        f_txt = str(feat).strip()[:24]
+        if f_txt:
+            cards.append({"title": f_txt, "value": "Included", "badge": "Feature"})
+
+    if len(cards) < 3 and words:
+        spoken = " ".join(_bare(wd.get("w", "")) for wd in words)
+        existing_titles = {c["title"] for c in cards}
+        if "Layout" not in existing_titles:
+            m_room = re.search(r"\b([1-9]\+[0-2]|\d{1,2}\s*(?:bed(?:room)?s?|br|oda))\b", spoken, re.IGNORECASE)
+            if m_room:
+                cards.append({"title": "Layout", "value": m_room.group(1)[:24], "badge": "Rooms"})
+        if "Area" not in existing_titles and len(cards) < 4:
+            m_area = re.search(r"\b(\d{2,5}(?:[.,]\d+)?\s*(?:m2|m²|metrekare|sq\s?ft|sqft))\b", spoken, re.IGNORECASE)
+            if m_area:
+                cards.append({"title": "Area", "value": m_area.group(1)[:24], "badge": "Size"})
+        if "Price" not in existing_titles and len(cards) < 4:
+            m_price = re.search(
+                r"([$€₺]\s?\d[\d.,]*\s*(?:[kKmMbB]|milyon|million|bin)?|\d[\d.,]*\s*(?:milyon\s*(?:tl|lira|dolar|euro)|million|tl|lira|usd|eur))\b",
+                spoken,
+                re.IGNORECASE,
+            )
+            if m_price:
+                cards.append({"title": "Price", "value": m_price.group(1).strip()[:24], "badge": "Listing"})
+
+    neutral = [
+        {"title": "Property", "value": "Tour", "badge": "Overview"},
+        {"title": "Spaces", "value": "Walkthrough", "badge": "Interior"},
+    ]
+    for item in neutral:
+        if len(cards) >= 2:
+            break
+        cards.append(item)
+    return cards[:4]
+
+
 def _ad_pro(
     words: list[dict],
     duration: float,
@@ -1404,7 +1504,8 @@ def _ad_pro(
             "preset": "popIn",
         }
         if wk == "balance":
-            el.update(headline=direction.get("headline") or "Net Impact", target=48500, prefix="$")
+            t_val, t_pfx, t_sfx = _parse_target_spec(direction.get("target"), words)
+            el.update(headline=direction.get("headline") or "Net Impact", target=t_val, prefix=t_pfx, suffix=t_sfx)
         elif wk == "searchbar":
             el.update(query=" ".join(_bare(wd["w"]) for wd in words[:5]) or "exact editing workflow")
         elif wk == "bar_chart":
@@ -1437,13 +1538,15 @@ def _realtor_3d(
     lim_y1: float,
     direction: dict,
 ) -> list[dict]:
-    """Spatial 3D property showcase: frosted orbital ribbon + orbiting cards + 3D extruded headline."""
+    """Spatial 3D property showcase: frosted orbital ribbon + data-driven orbit cards + room pills."""
     elements: list[dict] = []
     x_mid = round(w / 2)
     face_end = person["face_rows"][1]
     rib_r = max(120, min(round(0.28 * w), round(max_w / (2.35 * 1.12) - 6)))
-    rib_y = round(min(lim_y1 - 280, max(lim_y0 + 240, face_end + 190)))
-    rib_text = (direction.get("headline") or " ".join(_bare(x["w"]) for x in words[:6]) or "ARCHITECTURAL TOUR").upper()
+    rib_h = min(460, max(240, round((lim_y1 - lim_y0) * 0.40)))
+    rib_y = round(max(lim_y0 + rib_h * 0.52 + 12, min(lim_y1 - rib_h * 0.52 - 20, face_end + 190)))
+    rib_words = " ".join(_bare(x["w"]) for x in words[:6]) if words else ""
+    rib_text = (direction.get("headline") or rib_words or "ARCHITECTURAL TOUR").upper()[:36]
     elements.append({
         "id": "rib0",
         "type": "ribbon3d",
@@ -1452,59 +1555,113 @@ def _realtor_3d(
         "x": x_mid,
         "y": rib_y,
         "radius": rib_r,
-        "h": min(480, max(280, round((lim_y1 - lim_y0) * 0.42))),
-        "turns": 1.45,
-        "speed": 1.6,
+        "h": rib_h,
+        "turns": 1.15,
+        "speed": 0.35,
+        "tint": "rgba(56,189,248,0.28)",
         "t_in": 0.0,
         "t_out": round(duration, 3),
         "preset": "draw",
         "dur_in": 0.25,
     })
 
-    cw = min(220, round(max_w * 0.30))
-    orb_r = max(120, min(round(0.24 * w), round((max_w / 1.12 - cw) / 2 - 12)))
-    cards = [
-        {"title": "Layout", "value": "3+1", "badge": "Tour"},
-        {"title": "Light", "value": "South", "badge": "Natural"},
-        {"title": "Access", "value": "Direct", "badge": "Center"},
-    ]
-    elements.append({
-        "id": "orb0",
-        "type": "orbit_cards",
-        "layer": "both",
-        "x": x_mid,
-        "y": round(min(lim_y1 - 175, max(face_end + 140, rib_y + 95))),
-        "w": cw,
-        "h": 188,
-        "radius": orb_r,
-        "tilt": 0.22,
-        "speed": 1.15,
-        "cards": cards,
-        "t_in": round(min(0.25, duration * 0.2), 3),
-        "t_out": round(duration, 3),
-        "preset": "popIn",
-    })
-
+    t_ring_end = round(min(duration, 1.45 if duration >= 2.2 else max(0.65, duration * 0.45)), 3)
+    ring_words: list[dict] = []
     if words:
-        t3d_words = [{"text": _bare(wd["w"]).upper(), "t": wd["t0"]} for wd in words[:4]]
-        elements.append({
+        ring_words = [{"text": _bare(wd["w"]).upper(), "t": wd["t0"]} for wd in words[:4]]
+    elif direction.get("headline"):
+        tokens = [tok.upper() for tok in str(direction["headline"]).split()[:4] if tok.strip()]
+        ring_words = [{"text": tok, "t": round(min(0.4, k * 0.12), 3)} for k, tok in enumerate(tokens)]
+    else:
+        ring_words = [{"text": tok, "t": round(k * 0.12, 3)} for k, tok in enumerate(["PROPERTY", "TOUR"])]
+
+    if ring_words and t_ring_end >= 0.5:
+        ring_el: dict = {
             "id": "t3d_ring",
             "type": "text3d",
             "layer": "both",
             "mode": "ring",
             "x": round(person["cx"]),
-            "y": round(max(lim_y0 + 95, face_end + 25)),
+            "y": round(max(lim_y0 + 95, min(lim_y1 - 120, face_end + 25))),
             "radius": max(140, min(round(0.28 * w), round(max_w / (2.3 * 1.12)))),
             "tilt": 16,
-            "spin": 5.5,
-            "size": 46,
+            "spin": 1.5,
+            "size": 40,
             "extrude": 6,
             "front_below": face_end,
-            "words": t3d_words,
+            "words": ring_words,
             "t_in": 0.0,
-            "t_out": round(min(duration, 2.5), 3),
+            "t_out": t_ring_end,
             "preset": "slideUp",
-            "sync": 0,
+        }
+        if words:
+            ring_el["sync"] = 0
+        elements.append(ring_el)
+
+    cw = min(220, round(max_w * 0.30))
+    orb_r = max(120, min(round(0.24 * w), round((max_w / 1.12 - cw) / 2 - 12)))
+    orb_pad_y = round(orb_r * 0.22 + 106)
+    orb_y = round(max(lim_y0 + orb_pad_y, min(lim_y1 - orb_pad_y - (52 if words else 0), max(face_end + 140, rib_y + 70))))
+    cards = _extract_property_cards(words, direction)
+    orb_in = round(min(t_ring_end, max(0.2, duration - 0.6)), 3)
+    if duration - orb_in >= 0.25:
+        elements.append({
+            "id": "orb0",
+            "type": "orbit_cards",
+            "layer": "both",
+            "x": x_mid,
+            "y": orb_y,
+            "w": cw,
+            "h": 188,
+            "radius": orb_r,
+            "tilt": 0.22,
+            "speed": 0.55,
+            "cards": cards,
+            "t_in": orb_in,
+            "t_out": round(duration, 3),
+            "preset": "popIn",
+        })
+
+    cta_parts = [str(p).strip() for p in (direction.get("cta"), direction.get("agent"), direction.get("phone")) if p and str(p).strip()]
+    cta_in = round(max(orb_in, duration - min(1.6, duration * 0.28)), 3) if (cta_parts and duration >= 2.2) else round(duration, 3)
+
+    # Place one pill at a time in the top safe band so max concurrent graphics stays <= 4.
+    pill_y = round(lim_y0 + 46)
+    callouts = [c for c in (direction.get("callouts") or []) if isinstance(c, dict) and str(c.get("label", "")).strip()]
+    for idx, co in enumerate(callouts):
+        t_start = max(orb_in, float(co["t"]))
+        if t_start >= cta_in - 0.45:
+            break
+        next_t = float(callouts[idx + 1]["t"]) if idx + 1 < len(callouts) else cta_in
+        t_end = round(min(cta_in - 0.05, next_t - 0.05, t_start + 2.2), 3)
+        if t_end - t_start < 0.45:
+            continue
+        elements.append({
+            "id": f"room_{idx}",
+            "type": "pill",
+            "layer": "front",
+            "text": str(co["label"]).strip()[:36],
+            "icon": "home",
+            "x": x_mid,
+            "y": pill_y,
+            "t_in": round(t_start, 3),
+            "t_out": t_end,
+            "preset": "slideUp",
+        })
+
+    if cta_parts and duration >= 2.2 and round(duration, 3) - cta_in >= 0.45:
+        cta_text = " · ".join(cta_parts)[:42]
+        elements.append({
+            "id": "cta_pill",
+            "type": "pill",
+            "layer": "front",
+            "text": cta_text,
+            "icon": "phone" if direction.get("phone") else "spark",
+            "x": x_mid,
+            "y": pill_y,
+            "t_in": cta_in,
+            "t_out": round(duration, 3),
+            "preset": "popIn",
         })
 
     for c in _basic_captions(words, duration, person, w, h, max_w, lim_y0, lim_y1, 2):

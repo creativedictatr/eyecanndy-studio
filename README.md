@@ -15,9 +15,11 @@ Programmatic video tools (Remotion, MoviePy, Manim, FFmpeg scripts, AI video pip
    - Audits any rendered `.mp4`/`.mov` for container stream validity + reference `safe_rect` margin coordinates (`9:16`, `4:5`, `1:1`, `16:9`; pixel-level overlay/face-clearance checks run inside `eyecanndy build`), audio stream presence, EBU R128 loudness (`-16.0` to `-12.0 LUFS`) & true peak (`<= -1.0 dBTP`), unexpected black/freeze frames, and ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1 luminance + saturated-red flashes (`<= 3 flashes/s`; HDR `smpte2084`/`arib-std-b67` fails closed with exit `2` unless `--skip-flash` is passed). Skipped gates under `--allow-silent` or `--skip-flash` report `SKIPPED` (`PASS_WITH_SKIPS`) rather than `PASS`.
    - Built to drop directly into GitHub Actions (`examples/ci_video_qc.yml`) or external documentary/rendering pipelines (`docs/FRAMEOPS_INTEGRATION.md`).
 
-2. **227-Entry Film-Technique Atlas & Deterministic Chromium Compositor:**
-   - **Atlas (`atlas/techniques.json`):** 227 curated techniques across 8 families (`VFX/compositing`, `composition`, `edit/transition`, `camera move`, `grade/texture`, `practical/in-camera`, `lens/optics`, `speed/time`), including **83 tested `ffmpeg` recipes**, short-form pacing roles (`hook`, `transition`, `payoff`, `loop`, `none`), CSS/SVG mechanisms, and **18 archival historical-root links**.
-   - **Compositor (`eyecanndy/`):** 12 presets (`ad_pro`, `realtor_3d`, `vox_collage`, `podcast_16x9`, `luxe`, `glow`, `ring`, `kinetic`, `fast`, `story`, `tutorial`, `news`), interactive Constructor HTML (`eyecanndy studio`), stills-first human approval gate (`stills_approval.json`), byte-identical Chromium parity checks (`eyecanndy compare`), offline `rea-video` adapter (`eyecanndy analyze`), and DaVinci Resolve ProRes 4444 alpha + DNxHR HQ + EDL/FCPXML/OTIO export (`eyecanndy resolve`).
+2. **227-Entry Film-Technique Atlas, Runnable Effects & Real-Estate B-Roll Tours:**
+   - **Atlas & Effects CLI (`eyecanndy atlas` / `eyecanndy effect`):** 227 curated techniques across 8 families (`VFX/compositing`, `composition`, `edit/transition`, `camera move`, `grade/texture`, `practical/in-camera`, `lens/optics`, `speed/time`), including **83 directly executable `ffmpeg` recipes** (`eyecanndy effect apply`), short-form pacing roles (`hook`, `transition`, `payoff`, `loop`, `none`), 160 CSS/SVG mechanisms, 37 `kinetik` web equivalents, 59 risk warnings, and 18 archival historical-root links.
+   - **Multi-Room Real-Estate Builder (`eyecanndy realtor` + `--broll`):** Normalizes raw walk-through clips, stitches whip/wipe/fade room cuts with optional `-14 LUFS` audio, parses bilingual EN/TR `listing.md` briefs (`Price`/`Fiyat`, `Area`/`Metrekare`, `Rooms`/`Oda`, `Location`/`Konum`, `Callouts`), and skips speech/matte ML dependencies cleanly with `--broll`.
+   - **3 Bundled Agent Skills & Claude Plugin (`.claude-plugin/` + `eyecanndy skills`):** Directly installable `eyecanndy-studio`, `eyecanndy-effects` (with full 227-technique `references/catalog.md`), and `eyecanndy-realtor` (bilingual property playbook) across Claude, Codex, Antigravity, and `.agents/skills`.
+   - **Compositor (`eyecanndy/`):** 12 presets (`ad_pro`, `realtor_3d`, `vox_collage`, `podcast_16x9`, `luxe`, `glow`, `ring`, `kinetic`, `fast`, `story`, `tutorial`, `news`), interactive Constructor HTML (`eyecanndy studio`), stills-first approval gate (`stills_approval.json`), byte-identical Chromium parity checks (`eyecanndy compare`), offline `rea-video` adapter (`eyecanndy analyze`), and DaVinci Resolve ProRes 4444 alpha + DNxHR HQ + EDL/FCPXML/OTIO export (`eyecanndy resolve`).
 
 ---
 
@@ -26,13 +28,14 @@ Programmatic video tools (Remotion, MoviePy, Manim, FFmpeg scripts, AI video pip
 Requires `ffmpeg` and `ffprobe` on `PATH` (Node.js 20+ only needed for Chromium overlay compositing).
 
 ```bash
-# Option A: Core CLI, standalone QC (`eyecanndy qc`), flash scanner, safe zones & 227-entry atlas
+# Option A: Core CLI, standalone QC, 83 atlas FFmpeg effects, real-estate B-roll tours & 3 agent skills
 pip install git+https://github.com/creativedictatr/eyecanndy-studio.git
+eyecanndy skills install --target all
 
-# Option B: Clone + full compositor (Playwright Chromium 1.63.0 + YuNet face detector; no sudo)
+# Option B: Clone + full compositor (Playwright Chromium 1.63.0 + YuNet + bundled skills symlinked; no sudo)
 git clone https://github.com/creativedictatr/eyecanndy-studio.git
 cd eyecanndy-studio
-bash scripts/install.sh               # add --ml for faster-whisper + rembg + onnxruntime
+bash scripts/install.sh --link-skills # add --ml for faster-whisper + rembg + onnxruntime
 ```
 
 ---
@@ -46,15 +49,23 @@ eyecanndy qc render.mp4 --out qc_report.json
 # Exit codes: 0 = PASS, 1 = gate FAIL, 2 = ERROR or HDR UNSUPPORTED
 ```
 
-### 2. Query the 227-technique atlas & plan a shot
+### 2. Query the 227-technique atlas & execute an FFmpeg effect
 
 ```bash
 eyecanndy atlas search "crash zoom"
-eyecanndy atlas plan "ecommerce ad creative with 3D typography and balance counter"
+eyecanndy atlas show crash-zoom
+eyecanndy effect apply vignette clip.mp4 out_vignette.mp4 --qc --allow-silent
 eyecanndy studio library ./studio_ui
 ```
 
-### 3. Stills-first verified build (Chromium compositor)
+### 3. Assemble a real-estate B-roll tour (no Whisper/rembg required)
+
+```bash
+eyecanndy realtor init listing.md
+eyecanndy realtor assemble 01_exterior.mp4 02_living_room.mp4 --out tour.mp4 --transition whip --music synth --yon listing.md --qc
+```
+
+### 4. Stills-first verified build (Chromium compositor)
 
 ```bash
 eyecanndy doctor --write
@@ -63,7 +74,7 @@ eyecanndy autoedit raw_clip.mp4 ./edit_out --format ad_pro --stills-only
 eyecanndy build ./edit_out/work ./edit_out/plan_r0.json ./edit_out/final.mp4 --require-approval ./edit_out/stills_approval.json
 ```
 
-See runnable synthetic demos in `examples/quickstart_qc.py`, `examples/atlas_shot_plan.py`, and `examples/ci_video_qc.yml`.
+See runnable synthetic demos in `examples/quickstart_qc.py`, `examples/atlas_shot_plan.py`, `examples/apply_atlas_effect.py`, `examples/realtor_tour_demo.py`, and `examples/ci_video_qc.yml`.
 
 ---
 

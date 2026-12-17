@@ -13,13 +13,35 @@ Invoke via `eyecanndy <subcommand>` or `python3 -m eyecanndy <subcommand>`.
 - **`eyecanndy flash-scan --video VIDEO`**
   Runs standalone SDR general-luminance and CIE 1976 `u'v'` red-flash screening (`flash_screen.py`). Returns JSON with `verdict` (`PASS`, `FAIL`, `UNSUPPORTED`, `ERROR`).
 
-### Film-Technique Atlas (227 Entries)
+### Film-Technique Atlas & Executable Effects (227 Entries / 83 FFmpeg Routes)
 
 - **`eyecanndy atlas search [QUERY] [--family FAMILY] [--role ROLE] [--ffmpeg] [--limit N]`**
-  Filters `atlas/techniques.json` by text query, taxonomy family, short-form pacing role (`hook`, `transition`, `payoff`, `loop`, `none`), or executable FFmpeg recipe presence.
+  Filters `atlas/techniques.json` by text query, taxonomy family, short-form pacing role (`hook`, `transition`, `payoff`, `loop`, `none`), or executable FFmpeg presence; returns `inputs` mode, `has_web`, `kinetik_effect`, and `has_risk_notes`.
+
+- **`eyecanndy atlas show ID`**
+  Prints the full audited atlas entry (definitions, shoot/edit steps, `ffmpeg` route, `web_mechanism`, `kinetik_effect`, `risk_notes`, sources).
 
 - **`eyecanndy atlas plan "BRIEF"`**
   Maps a natural-language editing brief to a studio format preset, atlas technique IDs, transition, and widget candidates.
+
+- **`eyecanndy effect list [--family FAMILY] [--role ROLE] [--inputs single|dual|generator]`**
+  Lists all 83 directly runnable FFmpeg techniques in the atlas.
+
+- **`eyecanndy effect apply ID [INPUT] OUTPUT [--second B.mp4] [--text TEXT] [--duration SEC] [--offset SEC] [--dry-run] [--qc] [--allow-silent]`**
+  Substitutes concrete file paths safely into an atlas FFmpeg recipe (`single`, `dual` with automatic `xfade` offset clamping, or `title-card` `generator`), optionally audits the result via `eyecanndy qc`, and returns structured guidance + exit `2` for non-FFmpeg entries.
+
+### Real-Estate Property Tour Builder (`eyecanndy realtor`)
+
+- **`eyecanndy realtor init OUT_MD`**
+  Writes a bilingual EN/TR `listing.md` template (`Price`/`Fiyat`, `Area`/`Metrekare`, `Rooms`/`Oda`, `Location`/`Konum`, `Floor`/`Kat`, `Features`/`Özellikler`, `Callouts`/`Odalar`, `CTA`/`Agent`/`Phone`).
+
+- **`eyecanndy realtor assemble CLIP1 [CLIP2 ...] --out TOUR.mp4 [--size 1080x1920] [--clip-dur 2.5] [--transition whip|wipe|fade|cut] [--music synth|PATH] [--yon listing.md] [--studio-out OUT_DIR] [--full] [--qc] [--allow-silent]`**
+  Normalizes mixed room clips, stitches transitions with exact `tour_manifest.json` timestamps, mixes EBU R128 `-14 LUFS` audio (`synth` or file), and optionally runs `realtor_3d` in `--broll` mode (zero ML extras required).
+
+### Bundled Agent Skills Installer (`eyecanndy skills`)
+
+- **`eyecanndy skills list [--json]`** / **`eyecanndy skills path [NAME]`** / **`eyecanndy skills install --target <agents|claude|codex|antigravity|all|PATH> [--copy] [--dry-run]`**
+  Lists and symlinks or copies the bundled `eyecanndy-studio`, `eyecanndy-effects`, and `eyecanndy-realtor` skills across AI coding agents.
 
 ### Studio Compositor & Stills-First Rendering
 
@@ -32,8 +54,8 @@ Invoke via `eyecanndy <subcommand>` or `python3 -m eyecanndy <subcommand>`.
 - **`eyecanndy studio library OUT_DIR`** / **`eyecanndy studio build CLIP.mp4 [OUT_DIR]`**
   Builds a portable offline HTML dashboard for all 227 techniques and interactive clip frame selection (`picks.json` export).
 
-- **`eyecanndy autoedit CLIP.mp4 OUT_DIR --format PRESET [--stills-only] [--yon YON.md] [--cuts-file CUTS.json]`**
-  Runs prep, ASR, speaker/bystander face tracking, segmentation, planning, and stills-sheet generation (or full approved build). Supported presets: `ad_pro`, `realtor_3d`, `vox_collage`, `podcast_16x9`, `luxe`, `glow`, `ring`, `kinetic`, `fast`, `story`, `tutorial`, `news`.
+- **`eyecanndy autoedit CLIP.mp4 OUT_DIR --format PRESET [--broll] [--stills-only] [--yon YON.md]`**
+  Runs prep, ASR/matting (skipped cleanly when `--broll` is passed), speaker/bystander face tracking, planning, and stills-sheet generation (or full approved build). Supported presets: `ad_pro`, `realtor_3d`, `vox_collage`, `podcast_16x9`, `luxe`, `glow`, `ring`, `kinetic`, `fast`, `story`, `tutorial`, `news`.
 
 - **`eyecanndy build WORK_DIR PLAN.json OUT.mp4 [--require-approval APPROVAL.json]`**
   Composites all Chromium canvas/SVG/CSS-3D layers over source frames, renders beat-matched sound-last audio (`-14 LUFS`, `<= -1.0 dBTP`), runs all 12 binary QC gates, and writes `build_receipt.json`.
@@ -66,6 +88,9 @@ from eyecanndy.qc import audit_video
 from eyecanndy.flash_screen import scan_video
 from eyecanndy.safe_zones import safe_rect, LUFS_MIN, LUFS_MAX, MAX_TRUE_PEAK_DBTP
 from eyecanndy.atlas_bridge import load_atlas, search, shot_plan, technique_by_id
+from eyecanndy.effects import apply_effect, list_effects
+from eyecanndy.realtor import assemble_tour, init_listing
+from eyecanndy.skills_cli import install_skills, list_skills
 from eyecanndy.parity import compare_directories, verify_render_determinism
 
 report = audit_video(Path("render.mp4"))

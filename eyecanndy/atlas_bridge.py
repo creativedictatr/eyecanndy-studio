@@ -177,6 +177,49 @@ def suggest_for_format(fmt: str, path: Path | None = None) -> list[dict]:
     return [by_id[i] for i in ids if i in by_id]
 
 
+def _parse_cards_spec(val: str) -> list[dict]:
+    cards: list[dict] = []
+    for chunk in re.split(r"\s*[|;]\s*", val):
+        part = chunk.strip()
+        if not part:
+            continue
+        badge = ""
+        m_badge = re.search(r"\s*\[([^\]]+)\]\s*$", part)
+        if m_badge:
+            badge = m_badge.group(1).strip()[:18]
+            part = part[: m_badge.start()].strip()
+        if ":" in part:
+            title, value = part.split(":", 1)
+        elif "=" in part:
+            title, value = part.split("=", 1)
+        else:
+            title, value = part, ""
+        title_s = title.strip()[:28]
+        val_s = value.strip()[:24]
+        if not title_s:
+            continue
+        card: dict = {"title": title_s}
+        if val_s:
+            card["value"] = val_s
+        if badge:
+            card["badge"] = badge
+        cards.append(card)
+    return cards
+
+
+def _parse_callouts_spec(val: str) -> list[dict]:
+    items: list[dict] = []
+    for chunk in re.split(r"\s*[,;|]\s*", val):
+        part = chunk.strip()
+        if not part:
+            continue
+        m_c = re.match(r"^\s*(\d+(?:\.\d+)?)\s*(?:s|sn)?\s*[:=]\s*(.+?)\s*$", part, re.IGNORECASE)
+        if not m_c:
+            continue
+        items.append({"t": round(float(m_c.group(1)), 3), "label": m_c.group(2).strip()[:36]})
+    return sorted(items, key=lambda x: x["t"])
+
+
 def parse_direction(source: str | Path) -> dict:
     """Parse a director brief (`yon.md` path or inline text) into studio overrides."""
     if isinstance(source, Path) or (isinstance(source, str) and "\n" not in source and len(source) < 260 and Path(source).is_file()):
@@ -186,7 +229,7 @@ def parse_direction(source: str | Path) -> dict:
     low = core.fold_key(text)
     out: dict = {"notes": [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("#")]}
     for line in text.splitlines():
-        m = re.match(r"^\s*[-*]?\s*([A-Za-zÇĞİÖŞÜçğıöşü_ ]{2,24}):\s*(.+?)\s*$", line)
+        m = re.match(r"^\s*[-*]?\s*([A-Za-z0-9ÇĞİÖŞÜçğıöşü_ ]{2,32}):\s*(.+?)\s*$", line)
         if not m:
             continue
         key = core.fold_key(m.group(1)).replace(" ", "_")
@@ -213,6 +256,34 @@ def parse_direction(source: str | Path) -> dict:
             out["headline"] = val
         elif key in ("target", "hedef", "revenue"):
             out["target"] = val
+        elif key in ("price", "fiyat"):
+            out["price"] = val
+        elif key in ("area", "metrekare", "m2", "alan", "sqft"):
+            out["area"] = val
+        elif key in ("rooms", "oda", "layout", "plan"):
+            out["rooms"] = val
+        elif key in ("location", "konum", "district", "semt", "ilce", "ilçe"):
+            out["location"] = val
+        elif key in ("floor", "kat"):
+            out["floor"] = val
+        elif key in ("feature", "features", "ozellik", "özellik", "ozellikler", "özellikler", "highlights"):
+            feats = [x.strip() for x in re.split(r"\s*[,|;]\s*", val) if x.strip()]
+            if feats:
+                out["features"] = feats
+        elif key in ("cta", "iletisim", "iletişim"):
+            out["cta"] = val
+        elif key in ("agent", "danisman", "danişman", "danışman", "broker"):
+            out["agent"] = val
+        elif key in ("phone", "telefon"):
+            out["phone"] = val
+        elif key in ("cards", "kartlar"):
+            cards = _parse_cards_spec(val)
+            if cards:
+                out["cards"] = cards
+        elif key in ("callouts", "odalar", "rooms_timeline"):
+            callouts = _parse_callouts_spec(val)
+            if callouts:
+                out["callouts"] = callouts
 
     if "format" not in out:
         for cue, fmt in _FORMAT_ALIASES:

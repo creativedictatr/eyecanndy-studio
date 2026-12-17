@@ -13,6 +13,7 @@ from pathlib import Path
 ALLOWLIST = (
     ".gitignore",
     ".github",
+    ".claude-plugin",
     "AGENTS.md",
     "README.md",
     "CONTRIBUTING.md",

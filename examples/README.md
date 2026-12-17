@@ -19,6 +19,22 @@ Queries the bundled 227-entry `atlas/techniques.json` database, maps a brief to 
 python3 examples/atlas_shot_plan.py
 ```
 
-## 3. GitHub Actions Video QC Workflow (`ci_video_qc.yml`)
+## 3. Execute Atlas FFmpeg Effects (`apply_atlas_effect.py`)
+
+Runs single-clip (`vignette`), dual-clip `xfade` transition (`whip-transition`), and generator (`title-card`) recipes from the 83 executable routes in `atlas/techniques.json` with `--qc` verification:
+
+```bash
+python3 examples/apply_atlas_effect.py
+```
+
+## 4. Multi-Room Real-Estate Tour (`realtor_tour_demo.py`)
+
+Generates two synthetic B-roll clips, writes a bilingual `listing.md`, stitches room cuts with whip transitions and `-14 LUFS` synth audio, and passes standalone `eyecanndy qc` without Whisper or rembg:
+
+```bash
+python3 examples/realtor_tour_demo.py
+```
+
+## 5. GitHub Actions Video QC Workflow (`ci_video_qc.yml`)
 
 Copy `examples/ci_video_qc.yml` into `.github/workflows/video-qc.yml` in Remotion, MoviePy, Manim, or FFmpeg pipelines to fail builds automatically on loudness drift, black/freeze frames, or ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1 flash hazards.

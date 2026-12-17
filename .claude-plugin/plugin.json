@@ -1,0 +1,18 @@
+{
+  "name": "eyecanndy-studio",
+  "version": "2.2.0",
+  "description": "227-technique film-effect atlas (83 runnable FFmpeg routes), real-estate 3D tour builder, deterministic Playwright Chromium compositor, and standalone SDR video delivery QC CLI.",
+  "author": {
+    "name": "No3214",
+    "url": "https://github.com/creativedictatr"
+  },
+  "homepage": "https://github.com/creativedictatr/eyecanndy-studio",
+  "repository": "https://github.com/creativedictatr/eyecanndy-studio",
+  "license": "MIT",
+  "skills": [
+    "./skills/eyecanndy-studio",
+    "./skills/eyecanndy-effects",
+    "./skills/eyecanndy-realtor"
+  ],
+  "keywords": ["video-editing", "ffmpeg", "film-atlas", "real-estate-video", "video-qc", "wcag", "playwright"]
+}

@@ -27,6 +27,7 @@ SCANNED_ROOTS = (
     "examples",
     "tests",
     ".github",
+    ".claude-plugin",
     "AGENTS.md",
     "README.md",
     "CONTRIBUTING.md",

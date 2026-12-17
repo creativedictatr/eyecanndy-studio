@@ -332,7 +332,7 @@ def apply_effect(
     if dry_run:
         return result
 
-    if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
+    if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or not math.isfinite(timeout_s) or timeout_s <= 0:
         return {
             "status": "ERROR",
             "exit_code": 2,
@@ -340,8 +340,8 @@ def apply_effect(
             "error": f"timeout_s must be positive, got {timeout_s!r}",
         }
 
-    out.parent.mkdir(parents=True, exist_ok=True)
     try:
+        out.parent.mkdir(parents=True, exist_ok=True)
         proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout_s, check=False)
     except subprocess.TimeoutExpired:
         result["status"] = "ERROR"

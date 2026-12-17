@@ -40,9 +40,11 @@ def _derive_room_label(clip_path: Path) -> str:
     return " ".join(w.capitalize() for w in words.split())[:36]
 
 
-def init_listing(out_path: str | Path) -> Path:
+def init_listing(out_path: str | Path, *, force: bool = False) -> Path:
     """Write a clean bilingual EN/TR property brief (`listing.md`) template."""
     out = _reject_url(out_path, "listing output")
+    if (out.exists() or out.is_symlink()) and not force:
+        raise RealtorError(f"listing file already exists: {out.name}; pass --force to overwrite")
     out.parent.mkdir(parents=True, exist_ok=True)
     template = """# Property Listing Brief (EN / TR supported keys)
 # Uncomment and replace ONLY verified property details before rendering.
@@ -159,7 +161,8 @@ def assemble_tour(
 
     explicit_silent = music is not None and str(music).strip().lower() in ("", "none")
     yon_silent = (
-        yon_p is not None
+        music is None
+        and yon_p is not None
         and str(atlas_bridge.parse_direction(yon_p).get("music") or "").strip().lower() == "none"
     )
     music_mode: str | None = None
@@ -294,6 +297,7 @@ def assemble_tour(
     manifest_path = out_p.parent / "tour_manifest.json"
 
     studio_res: dict[str, Any] | None = None
+    studio_failed = False
     target_for_qc = out_p
     if studio_dir is not None:
         already_has_music = music_mode is not None
@@ -326,19 +330,30 @@ def assemble_tour(
             cuts_override=cuts,
         )
         studio_out_path = Path(studio_res["output"]) if studio_res.get("output") else None
+        studio_status = studio_res.get("status")
+        studio_ok = (
+            studio_status == "STILLS_READY"
+            if stills_only
+            else (studio_status == "OFFLINE_VERIFIED" and studio_out_path is not None and studio_out_path.is_file())
+        )
         manifest["studio"] = {
-            "status": studio_res.get("status"),
+            "status": studio_status,
             "output": studio_out_path.name if studio_out_path else None,
             "rounds": studio_res.get("rounds"),
             "warnings": studio_res.get("warnings"),
         }
-        if studio_out_path and studio_out_path.is_file():
-            target_for_qc = studio_out_path
-            manifest["status"] = studio_res.get("status", manifest["status"])
-        elif studio_res.get("status"):
-            manifest["status"] = studio_res["status"]
+        if studio_ok:
+            manifest["status"] = str(studio_status)
+            if studio_out_path and studio_out_path.is_file():
+                target_for_qc = studio_out_path
+        else:
+            studio_failed = True
+            manifest["status"] = str(studio_status or "STUDIO_FAILED")
+            manifest["exit_code"] = 1
 
-    if run_qc:
+    if studio_failed:
+        manifest["exit_code"] = 1
+    elif run_qc:
         qc_res = qc.audit_video(target_for_qc, allow_silent=allow_silent)
         manifest["qc"] = qc_res
         manifest["exit_code"] = int(qc_res["exit_code"])
@@ -356,6 +371,7 @@ def main(argv: list[str] | None = None) -> int:
 
     ini = sub.add_parser("init", help="write a bilingual EN/TR listing.md template")
     ini.add_argument("out", type=Path, help="output listing.md path")
+    ini.add_argument("--force", action="store_true", help="overwrite an existing listing file")
 
     asm = sub.add_parser("assemble", help="normalize + stitch multi-room B-roll clips and optionally run Studio realtor_3d")
     asm.add_argument("clips", nargs="+", type=Path, help="ordered room/exterior video clips")
@@ -379,7 +395,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.sub == "init":
         try:
-            p = init_listing(args.out)
+            p = init_listing(args.out, force=args.force)
         except RealtorError as exc:
             print(json.dumps({"status": "ERROR", "exit_code": 2, "error": str(exc)}), file=sys.stderr)
             return 2

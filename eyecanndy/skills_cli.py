@@ -110,7 +110,7 @@ def resolve_targets(target: str | Path) -> list[Path]:
         return [named[key]]
     p = Path(raw).expanduser()
     if p.exists() and not p.is_dir():
-        raise SkillsError(f"target exists and is not a directory: {p}")
+        raise SkillsError(f"target exists and is not a directory: {_display_path(p)}")
     return [p.resolve()]
 
 
@@ -133,11 +133,21 @@ def _paths_overlap(src: Path, dst: Path) -> bool:
     return dst_no_follow == src_r or dst_no_follow.is_relative_to(src_r) or src_r.is_relative_to(dst_no_follow)
 
 
+def _remove_path(path: Path) -> None:
+    if path.is_symlink() or not path.is_dir():
+        path.unlink()
+    else:
+        shutil.rmtree(path)
+
+
 def _copy_skill_tree(src: Path, dst: Path, *, force: bool = False) -> None:
     if _paths_overlap(src, dst):
-        raise SkillsError(f"destination overlaps bundled skill source: {dst}")
-    if dst.exists() and not dst.is_symlink() and not force:
-        raise SkillsError(f"destination {dst} already exists; pass --force with --copy to replace cleanly")
+        raise SkillsError(f"destination overlaps bundled skill source: {_display_path(dst)}")
+    if dst.is_symlink():
+        if dst.resolve(strict=False) != src.resolve() and not force:
+            raise SkillsError(f"destination {_display_path(dst)} is a symlink to another target; pass --force to replace")
+    elif dst.exists() and not force:
+        raise SkillsError(f"destination {_display_path(dst)} already exists; pass --force with --copy to replace cleanly")
     dst.parent.mkdir(parents=True, exist_ok=True)
     # Stage into a sibling temporary directory first so any copy failure never destroys dst.
     stage = Path(tempfile.mkdtemp(prefix=f".tmp_stage_{dst.name}_", dir=str(dst.parent)))
@@ -155,10 +165,10 @@ def _copy_skill_tree(src: Path, dst: Path, *, force: bool = False) -> None:
             old_link = os.readlink(dst)
             dst.unlink()
         elif dst.exists():
-            bak_dir = Path(tempfile.mkdtemp(prefix=f".tmp_bak_{dst.name}_", dir=str(dst.parent)))
-            bak_dir.rmdir()
-            dst.replace(bak_dir)
-            backup = bak_dir
+            bak_path = Path(tempfile.mkdtemp(prefix=f".tmp_bak_{dst.name}_", dir=str(dst.parent)))
+            bak_path.rmdir()
+            dst.replace(bak_path)
+            backup = bak_path
         try:
             stage.replace(dst)
         except Exception:
@@ -168,7 +178,7 @@ def _copy_skill_tree(src: Path, dst: Path, *, force: bool = False) -> None:
                 os.symlink(old_link, dst, target_is_directory=True)
             raise
         if backup is not None and backup.exists():
-            shutil.rmtree(backup)
+            _remove_path(backup)
     finally:
         if stage.exists():
             shutil.rmtree(stage)
@@ -186,7 +196,7 @@ def install_skills(
     """Symlink or copy bundled Eyecanndy skills into target AI harness directory(s)."""
     available = list_skills(root=root)
     if not available:
-        raise SkillsError(f"no bundled skills found under {root or skills_root()}")
+        raise SkillsError(f"no bundled skills found under {_display_path(root or skills_root())}")
 
     selected = available
     if skill_names:
@@ -208,18 +218,29 @@ def install_skills(
             src = Path(sk["path"]).resolve()
             dst = base_dir / sk["dir"]
             if _paths_overlap(src, dst):
-                raise SkillsError(f"destination overlaps bundled skill source: {dst}")
+                raise SkillsError(f"destination overlaps bundled skill source: {_display_path(dst)}")
             if not dry_run:
+                if dst.is_symlink() and dst.resolve(strict=False) != src.resolve() and not force:
+                    raise SkillsError(
+                        f"destination {_display_path(dst)} is a symlink to another target; pass --force to replace"
+                    )
                 if dst.exists() and not dst.is_symlink() and (not copy or not force):
                     raise SkillsError(
-                        f"destination {dst} already exists as a directory; pass --copy --force to replace cleanly"
+                        f"destination {_display_path(dst)} already exists; pass --copy --force to replace cleanly"
                     )
                 if copy:
                     _copy_skill_tree(src, dst, force=force)
                 else:
-                    if dst.is_symlink():
-                        dst.unlink()
-                    os.symlink(src, dst, target_is_directory=True)
+                    fd, tmp_s = tempfile.mkstemp(prefix=f".tmp_link_{dst.name}_", dir=str(dst.parent))
+                    os.close(fd)
+                    tmp_link = Path(tmp_s)
+                    tmp_link.unlink()
+                    try:
+                        os.symlink(src, tmp_link, target_is_directory=True)
+                        tmp_link.replace(dst)
+                    finally:
+                        if tmp_link.is_symlink() or tmp_link.exists():
+                            tmp_link.unlink()
             actions.append(
                 {
                     "skill": sk["dir"],
@@ -255,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
         help="agents | claude | codex | antigravity | all | <custom directory path>",
     )
     inst.add_argument("--copy", action="store_true", help="copy skill files instead of creating symlinks")
-    inst.add_argument("--force", action="store_true", help="allow replacing non-empty existing skill directories under --copy")
+    inst.add_argument("--force", action="store_true", help="allow replacing existing skill files, directories, or symlinks")
     inst.add_argument("--dry-run", action="store_true", help="preview installations without touching disk")
     inst.add_argument("--skill", action="append", default=[], help="install specific skill folder name(s)")
 

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import builtins
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
-from eyecanndy import atlas_bridge, autoedit, autoplan, core, realtor
+from eyecanndy import __main__ as cli
+from eyecanndy import atlas_bridge, autoedit, autoplan, build, core, qc, realtor
 
 
 def _make_broll_clip(path: Path, phase: float = 0.0, duration: float = 1.6, size: str = "360x640") -> None:
@@ -141,6 +143,17 @@ def test_realtor_assemble_tour_and_broll_no_ml(tmp_path: Path, monkeypatch) -> N
 
     listing = realtor.init_listing(tmp_path / "listing.md")
     assert "realtor_3d" in listing.read_text(encoding="utf-8")
+    # Existing listing.md is protected unless force=True / --force
+    listing.write_text("Format: realtor_3d\nHeadline: Owner Verified Villa\n", encoding="utf-8")
+    try:
+        realtor.init_listing(listing)
+        raise AssertionError("expected RealtorError on existing listing.md without force")
+    except realtor.RealtorError:
+        pass
+    assert "Owner Verified Villa" in listing.read_text(encoding="utf-8")
+    assert cli.main(["realtor", "init", str(listing), "--force"]) == 0
+    assert "Owner Verified Villa" not in listing.read_text(encoding="utf-8")
+
     parsed_default = atlas_bridge.parse_direction(listing)
     assert parsed_default.get("format") == "realtor_3d"
     assert parsed_default.get("transition") == "whip"
@@ -204,13 +217,17 @@ def test_realtor_assemble_tour_and_broll_no_ml(tmp_path: Path, monkeypatch) -> N
 
 
 def test_realtor_silence_phone_cta_mixed_resolutions_and_manifest_hygiene(tmp_path: Path, monkeypatch) -> None:
-    # 1. Mixed landscape + portrait clips normalize cleanly into vertical tour with relative manifest fields
+    # 1. Mixed landscape + portrait clips normalize cleanly into vertical tour with real silent audio stream
     c_land = tmp_path / "01_exterior.mp4"
     c_port = tmp_path / "02_kitchen.mp4"
     _make_broll_clip(c_land, 0.0, duration=1.5, size="480x270")
     _make_broll_clip(c_port, 1.5, duration=1.5, size="270x480")
 
-    monkeypatch.setattr(autoedit, "build", lambda work, plan_p, out_p: {"status": "OFFLINE_VERIFIED", "gates": {}, "warnings": []})
+    def fake_build_copy_base(work, plan_p, out_p):
+        shutil.copy2(Path(work) / "base.mp4", out_p)
+        return {"status": "OFFLINE_VERIFIED", "gates": {"no_black_or_freeze": "PASS"}, "warnings": []}
+
+    monkeypatch.setattr(autoedit, "build", fake_build_copy_base)
     monkeypatch.setattr(autoedit, "extras", lambda *a, **k: {})
 
     silent_studio = tmp_path / "studio_silent"
@@ -229,12 +246,15 @@ def test_realtor_silence_phone_cta_mixed_resolutions_and_manifest_hygiene(tmp_pa
     )
     assert res["exit_code"] == 0
     assert res["qc"]["status"] == "PASS_WITH_SKIPS"
+    assert res["qc"]["metrics"]["has_audio"] is False
     assert res["qc"]["gates"]["no_black_or_freeze"] == "PASS"
     assert res["qc"]["gates"]["no_flash_hazard"] == "PASS"
     plan_silent = json.loads((silent_studio / "plan_r0.json").read_text(encoding="utf-8"))
     assert "music" not in plan_silent, "--music none must never silently revert to synth"
+    assert build.music_track(silent_studio / "work", plan_silent, silent_studio) is None
     raw_manifest = (tmp_path / "tour_manifest.json").read_text(encoding="utf-8")
     manifest = json.loads(raw_manifest)
+    assert manifest["music"] == "none"
     assert "/" not in manifest["out_video"] and "/" not in manifest["manifest"]
     assert str(Path.home()) not in raw_manifest
 
@@ -242,7 +262,7 @@ def test_realtor_silence_phone_cta_mixed_resolutions_and_manifest_hygiene(tmp_pa
     yon_silent = tmp_path / "yon_silent.md"
     yon_silent.write_text("Format: realtor_3d\nHeadline: Quiet Loft\nMusic: none\n", encoding="utf-8")
     silent_yon_studio = tmp_path / "studio_yon_silent"
-    realtor.assemble_tour(
+    res_yon_silent = realtor.assemble_tour(
         [c_land, c_port],
         tmp_path / "mixed_yon_silent.mp4",
         size="360x640",
@@ -251,11 +271,46 @@ def test_realtor_silence_phone_cta_mixed_resolutions_and_manifest_hygiene(tmp_pa
         yon=yon_silent,
         studio_out=silent_yon_studio,
         stills_only=False,
-        run_qc=False,
+        run_qc=True,
+        allow_silent=True,
     )
+    assert res_yon_silent["music"] == "none"
+    assert res_yon_silent["qc"]["metrics"]["has_audio"] is False
     assert "music" not in json.loads((silent_yon_studio / "plan_r0.json").read_text(encoding="utf-8"))
 
-    # 3. Long CTA + Agent + Phone (>42 chars) preserves complete phone number
+    # 3. Explicit CLI --music synth overrides Music: none in yon brief cleanly
+    res_override = realtor.assemble_tour(
+        [c_land, c_port],
+        tmp_path / "mixed_override_synth.mp4",
+        size="360x640",
+        clip_dur=1.4,
+        music="synth",
+        yon=yon_silent,
+        run_qc=True,
+    )
+    assert res_override["music"] == "synth"
+    assert res_override["qc"]["metrics"]["has_audio"] is True
+    assert res_override["qc"]["status"] == "PASS"
+
+    # 4. Studio failure sets exit_code=1 cleanly without masking failure via raw QC fallback
+    monkeypatch.setattr(autoedit, "build", lambda work, plan_p, out_p: {"status": "FAIL", "gates": {"inside_safe": "FAIL"}, "warnings": []})
+    res_fail = realtor.assemble_tour(
+        [c_land, c_port],
+        tmp_path / "mixed_studio_fail.mp4",
+        size="360x640",
+        clip_dur=1.4,
+        music="synth",
+        studio_out=tmp_path / "studio_fail",
+        stills_only=False,
+        run_qc=True,
+    )
+    assert res_fail["exit_code"] == 1
+    assert res_fail["status"] == "FAIL"
+    assert "qc" not in res_fail
+    assert json.loads((tmp_path / "tour_manifest.json").read_text(encoding="utf-8"))["exit_code"] == 1
+
+    # 5. Long CTA + Agent + Phone (>42 chars) preserves complete phone number
+    assert qc is not None
     person = {"head_top": 346, "bottom": 1824, "cx": 540, "face_rows": [384, 806], "probe": 538}
     phone = "+90 555 123 4567"
     long_dir = atlas_bridge.parse_direction(

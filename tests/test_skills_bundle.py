@@ -74,6 +74,9 @@ def test_all_three_skills_meet_structure_and_catalog_coverage() -> None:
         assert exec_cell == expected_exec
         k_match = re.search(r"\[kinetik:([^\]]+)\]", web_cell)
         assert (k_match.group(1) if k_match else None) == tech.get("kinetik_effect")
+        raw_web = (tech.get("web_mechanism") or tech.get("web_null_reason") or "").replace("|", "/").strip()
+        cell_plain = re.sub(r"\s*\[kinetik:[^\]]+\]$", "", web_cell).rstrip("…").strip()
+        assert raw_web and cell_plain and raw_web.startswith(cell_plain)
         assert risk_cell == ("yes" if tech.get("risk_notes") else "-")
         actual_counts[cur_family] += 1
         seen_ids.append(tid)
@@ -127,7 +130,7 @@ def test_skills_cli_install_copy_and_symlink(tmp_path: Path, capsys) -> None:
     capsys.readouterr()
 
 
-def test_skills_cli_idempotent_force_overlap_and_display_paths(tmp_path: Path, capsys) -> None:
+def test_skills_cli_idempotent_force_overlap_and_display_paths(tmp_path: Path, capsys, monkeypatch) -> None:
     sym_dir = tmp_path / "sym_upgrade"
     # 1. Re-installing symlinks twice is idempotent, and upgrading symlinks to --copy works cleanly
     assert cli.main(["skills", "install", "--target", str(sym_dir)]) == 0
@@ -152,7 +155,47 @@ def test_skills_cli_idempotent_force_overlap_and_display_paths(tmp_path: Path, c
     assert not sentinel.exists()
     assert (sym_dir / "eyecanndy-effects" / "SKILL.md").is_file()
 
-    # 3. Source-target overlap guard rejects bundled skills/ dir and symlink-to-skills/ parents
+    # 3. Existing regular file at dst is rejected without --force and cleanly replaced under --copy --force (no .tmp leftovers)
+    file_target = tmp_path / "file_target"
+    file_target.mkdir()
+    reg_file = file_target / "eyecanndy-effects"
+    reg_file.write_text("do not lose", encoding="utf-8")
+    assert cli.main(["skills", "install", "--target", str(file_target), "--copy"]) == 2
+    capsys.readouterr()
+    assert reg_file.is_file() and reg_file.read_text(encoding="utf-8") == "do not lose"
+
+    assert cli.main(["skills", "install", "--target", str(file_target), "--copy", "--force"]) == 0
+    capsys.readouterr()
+    assert reg_file.is_dir() and (reg_file / "SKILL.md").is_file()
+    assert not list(file_target.glob(".tmp_*"))
+
+    # 4. Foreign symlink requires --force and is restored if os.symlink raises OSError
+    foreign_src = tmp_path / "external_skill_dir"
+    foreign_src.mkdir()
+    ext_target = tmp_path / "foreign_links"
+    ext_target.mkdir()
+    ext_link = ext_target / "eyecanndy-effects"
+    os.symlink(foreign_src, ext_link, target_is_directory=True)
+    assert cli.main(["skills", "install", "--target", str(ext_target), "--skill", "eyecanndy-effects"]) == 2
+    capsys.readouterr()
+    assert ext_link.is_symlink() and os.readlink(ext_link) == str(foreign_src)
+
+    real_symlink = os.symlink
+
+    def fail_once(src, dst, target_is_directory=False):
+        raise OSError("simulated symlink permission failure")
+
+    monkeypatch.setattr(skills_cli.os, "symlink", fail_once)
+    assert cli.main(["skills", "install", "--target", str(ext_target), "--skill", "eyecanndy-effects", "--force"]) == 2
+    capsys.readouterr()
+    monkeypatch.setattr(skills_cli.os, "symlink", real_symlink)
+    assert ext_link.is_symlink() and os.readlink(ext_link) == str(foreign_src)
+
+    assert cli.main(["skills", "install", "--target", str(ext_target), "--skill", "eyecanndy-effects", "--force"]) == 0
+    capsys.readouterr()
+    assert ext_link.resolve() == (skills_cli.skills_root() / "eyecanndy-effects").resolve()
+
+    # 5. Source-target overlap guard rejects bundled skills/ dir and symlink-to-skills/ parents
     bundled_root = skills_cli.skills_root()
     assert cli.main(["skills", "install", "--target", str(bundled_root), "--copy", "--force"]) == 2
     capsys.readouterr()
@@ -162,6 +205,12 @@ def test_skills_cli_idempotent_force_overlap_and_display_paths(tmp_path: Path, c
     capsys.readouterr()
     assert (bundled_root / "eyecanndy-effects" / "SKILL.md").is_file()
 
-    # 4. _display_path collapses Path.home() prefix cleanly
+    # 6. _display_path and SkillsError collapse Path.home() prefix cleanly
     home_sample = Path.home() / ".agents" / "skills" / "eyecanndy-effects"
     assert skills_cli._display_path(home_sample) == "~/.agents/skills/eyecanndy-effects"
+    monkeypatch.setattr(skills_cli.Path, "home", classmethod(lambda cls: tmp_path))
+    fake_home_file = tmp_path / "blocked_skill_target"
+    fake_home_file.write_text("x", encoding="utf-8")
+    assert cli.main(["skills", "install", "--target", str(fake_home_file)]) == 2
+    err_payload = json.loads(capsys.readouterr().out)
+    assert str(tmp_path) not in err_payload["error"] and "~/blocked_skill_target" in err_payload["error"]

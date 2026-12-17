@@ -183,3 +183,13 @@ def test_apply_effect_portrait_aspect_and_mismatched_dual_error(tmp_path: Path) 
 
     r_mismatch = effects.apply_effect("whip-transition", p1, tmp_path / "mismatch.mp4", second=land)
     assert r_mismatch["exit_code"] != 0 and r_mismatch["status"] == "ERROR"
+
+    # Non-finite timeout_s and mkdir OSError both return structured exit_code=2 JSON errors
+    for bad_t in (float("nan"), float("inf"), 0, -1):
+        r_bad_t = effects.apply_effect("vignette", p1, tmp_path / "bad_t.mp4", timeout_s=bad_t)
+        assert r_bad_t["exit_code"] == 2 and r_bad_t["status"] == "ERROR"
+
+    blocked_parent = tmp_path / "regular_file_blocker"
+    blocked_parent.write_text("x", encoding="utf-8")
+    r_mkdir = effects.apply_effect("vignette", p1, blocked_parent / "out.mp4")
+    assert r_mkdir["exit_code"] == 2 and r_mkdir["status"] == "ERROR" and "failed to execute ffmpeg" in r_mkdir["error"]

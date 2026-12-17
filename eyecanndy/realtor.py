@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -43,9 +44,6 @@ def _derive_room_label(clip_path: Path) -> str:
 def init_listing(out_path: str | Path, *, force: bool = False) -> Path:
     """Write a clean bilingual EN/TR property brief (`listing.md`) template."""
     out = _reject_url(out_path, "listing output")
-    if (out.exists() or out.is_symlink()) and not force:
-        raise RealtorError(f"listing file already exists: {out.name}; pass --force to overwrite")
-    out.parent.mkdir(parents=True, exist_ok=True)
     template = """# Property Listing Brief (EN / TR supported keys)
 # Uncomment and replace ONLY verified property details before rendering.
 # Omitted fields fall back to neutral overview labels instead of sample values.
@@ -64,7 +62,26 @@ Transition: whip
 # Phone: +90 555 000 0000
 # Music: synth
 """
-    out.write_text(template, encoding="utf-8")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if not force:
+        try:
+            with out.open("x", encoding="utf-8") as fh:
+                fh.write(template)
+        except (FileExistsError, IsADirectoryError) as exc:
+            raise RealtorError(f"listing file already exists: {out.name}; pass --force to overwrite") from exc
+        return out
+
+    if out.exists() and not out.is_symlink() and out.is_dir():
+        raise RealtorError(f"listing path is a directory: {out.name}")
+    fd, tmp_s = tempfile.mkstemp(prefix=f".tmp_{out.name}_", dir=str(out.parent))
+    tmp_p = Path(tmp_s)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(template)
+        tmp_p.replace(out)
+    except Exception:
+        tmp_p.unlink(missing_ok=True)
+        raise
     return out
 
 
@@ -348,7 +365,10 @@ def assemble_tour(
                 target_for_qc = studio_out_path
         else:
             studio_failed = True
-            manifest["status"] = str(studio_status or "STUDIO_FAILED")
+            if studio_status in ("OFFLINE_VERIFIED", "STILLS_READY"):
+                manifest["status"] = "STUDIO_OUTPUT_MISSING"
+            else:
+                manifest["status"] = str(studio_status or "STUDIO_FAILED")
             manifest["exit_code"] = 1
 
     if studio_failed:

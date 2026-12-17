@@ -348,3 +348,52 @@ def test_realtor_broll_full_12_gates_pass(tmp_path: Path) -> None:
     assert res["qc"]["status"] == "PASS", res["qc"]
     build_rec = json.loads((tmp_path / "studio_out" / "receipt_r0.json").read_text(encoding="utf-8"))
     assert all(v == "PASS" for v in build_rec["gates"].values()), build_rec["gates"]
+    assert -16.0 <= build_rec["loudness_lufs"] <= -12.0
+    assert build_rec["true_peak_dbtp"] <= -1.0
+    assert -16.0 <= res["qc"]["metrics"]["integrated_lufs"] <= -12.0
+
+
+def test_realtor_broll_silent_studio_never_adds_synth_music(tmp_path: Path) -> None:
+    from eyecanndy import qc, realtor
+
+    c1 = tmp_path / "01_hallway.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x1e293b:s=90x160:r=30:d=1.1,format=yuv420p,geq=lum='75+14*sin(2*PI*T*0.5+Y/30)':cb=138:cr=118,scale=360:640",
+            "-pix_fmt",
+            "yuv420p",
+            str(c1),
+        ],
+        check=True,
+    )
+    listing = tmp_path / "listing_silent.md"
+    listing.write_text("Format: realtor_3d\nHeadline: Quiet Studio Loft\n", encoding="utf-8")
+    studio_silent = tmp_path / "studio_silent"
+    res = realtor.assemble_tour(
+        [c1],
+        tmp_path / "silent_tour.mp4",
+        size="360x640",
+        clip_dur=1.0,
+        music="none",
+        yon=listing,
+        studio_out=studio_silent,
+        stills_only=False,
+        run_qc=False,
+    )
+    plan0 = json.loads((studio_silent / "plan_r0.json").read_text(encoding="utf-8"))
+    rec0 = json.loads((studio_silent / "receipt_r0.json").read_text(encoding="utf-8"))
+    assert "music" not in plan0 and "music" not in rec0
+    assert rec0["loudness_lufs"] is None and rec0["loudness_mode"] == "silent_no_audio"
+    assert res["music"] == "none" and res["exit_code"] == 1 and res["status"] == "FAIL"
+    silent_qc = qc.audit_video(studio_silent / "out_r0.mp4", allow_silent=True)
+    assert silent_qc["status"] == "PASS_WITH_SKIPS"
+    assert silent_qc["metrics"]["has_audio"] is False
+    assert silent_qc["gates"]["no_flash_hazard"] == "PASS"
+    assert silent_qc["gates"]["no_black_or_freeze"] == "PASS"

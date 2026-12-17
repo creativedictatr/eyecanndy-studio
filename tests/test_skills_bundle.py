@@ -64,9 +64,10 @@ def test_all_three_skills_meet_structure_and_catalog_coverage() -> None:
             continue
         cols = [c.strip() for c in ln.strip().strip("|").split("|")]
         assert len(cols) == 6, f"unexpected row format: {ln}"
-        tid, _name, role, exec_cell, web_cell, risk_cell = cols
+        tid, name_cell, role, exec_cell, web_cell, risk_cell = cols
         assert cur_family is not None and tid in by_id
         tech = by_id[tid]
+        assert name_cell == tech["name"].replace("|", "/")
         assert tech["family"] == cur_family
         assert role == (tech.get("short_form_role") or "none")
         mode = effects.effect_input_mode(tech)
@@ -75,8 +76,9 @@ def test_all_three_skills_meet_structure_and_catalog_coverage() -> None:
         k_match = re.search(r"\[kinetik:([^\]]+)\]", web_cell)
         assert (k_match.group(1) if k_match else None) == tech.get("kinetik_effect")
         raw_web = (tech.get("web_mechanism") or tech.get("web_null_reason") or "").replace("|", "/").strip()
-        cell_plain = re.sub(r"\s*\[kinetik:[^\]]+\]$", "", web_cell).rstrip("…").strip()
-        assert raw_web and cell_plain and raw_web.startswith(cell_plain)
+        short_web = raw_web if len(raw_web) <= 78 else raw_web[:77] + "…"
+        expected_web = f"{short_web} [kinetik:{tech['kinetik_effect']}]" if tech.get("kinetik_effect") else short_web
+        assert web_cell == expected_web
         assert risk_cell == ("yes" if tech.get("risk_notes") else "-")
         actual_counts[cur_family] += 1
         seen_ids.append(tid)
@@ -194,6 +196,24 @@ def test_skills_cli_idempotent_force_overlap_and_display_paths(tmp_path: Path, c
     assert cli.main(["skills", "install", "--target", str(ext_target), "--skill", "eyecanndy-effects", "--force"]) == 0
     capsys.readouterr()
     assert ext_link.resolve() == (skills_cli.skills_root() / "eyecanndy-effects").resolve()
+
+    # 4b. Atomic rollback preserves existing symlink if stage.replace(dst) fails during --copy --force
+    orig_replace = Path.replace
+
+    def fail_stage_swap(self: Path, target_p: Path):
+        if self.name.startswith(".tmp_stage_"):
+            raise OSError("simulated atomic stage swap failure")
+        return orig_replace(self, target_p)
+
+    monkeypatch.setattr(Path, "replace", fail_stage_swap)
+    assert (
+        cli.main(["skills", "install", "--target", str(ext_target), "--skill", "eyecanndy-effects", "--copy", "--force"])
+        == 2
+    )
+    capsys.readouterr()
+    monkeypatch.setattr(Path, "replace", orig_replace)
+    assert ext_link.is_symlink() and ext_link.resolve() == (skills_cli.skills_root() / "eyecanndy-effects").resolve()
+    assert not list(ext_target.glob(".tmp_*"))
 
     # 5. Source-target overlap guard rejects bundled skills/ dir and symlink-to-skills/ parents
     bundled_root = skills_cli.skills_root()

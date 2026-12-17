@@ -165,7 +165,7 @@ def test_all_83_ffmpeg_routes_execute_plus_single_sided_audio_and_missing_ffmpeg
     assert "failed to execute ffmpeg" in r_missing["error"]
 
 
-def test_apply_effect_portrait_aspect_and_mismatched_dual_error(tmp_path: Path) -> None:
+def test_apply_effect_portrait_aspect_and_mismatched_dual_error(tmp_path: Path, monkeypatch) -> None:
     p1 = tmp_path / "p1.mp4"
     p2 = tmp_path / "p2.mp4"
     land = tmp_path / "land.mp4"
@@ -184,12 +184,15 @@ def test_apply_effect_portrait_aspect_and_mismatched_dual_error(tmp_path: Path) 
     r_mismatch = effects.apply_effect("whip-transition", p1, tmp_path / "mismatch.mp4", second=land)
     assert r_mismatch["exit_code"] != 0 and r_mismatch["status"] == "ERROR"
 
-    # Non-finite timeout_s and mkdir OSError both return structured exit_code=2 JSON errors
+    # Non-finite timeout_s and mkdir OSError both return structured exit_code=2 JSON errors without exposing home dir
     for bad_t in (float("nan"), float("inf"), 0, -1):
         r_bad_t = effects.apply_effect("vignette", p1, tmp_path / "bad_t.mp4", timeout_s=bad_t)
         assert r_bad_t["exit_code"] == 2 and r_bad_t["status"] == "ERROR"
 
+    monkeypatch.setattr(effects.Path, "home", classmethod(lambda cls: tmp_path))
     blocked_parent = tmp_path / "regular_file_blocker"
     blocked_parent.write_text("x", encoding="utf-8")
     r_mkdir = effects.apply_effect("vignette", p1, blocked_parent / "out.mp4")
-    assert r_mkdir["exit_code"] == 2 and r_mkdir["status"] == "ERROR" and "failed to execute ffmpeg" in r_mkdir["error"]
+    assert r_mkdir["exit_code"] == 2 and r_mkdir["status"] == "ERROR"
+    assert "failed to execute ffmpeg" in r_mkdir["error"]
+    assert str(tmp_path) not in r_mkdir["error"] and "~/regular_file_blocker" in r_mkdir["error"]

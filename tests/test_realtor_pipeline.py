@@ -292,7 +292,7 @@ def test_realtor_silence_phone_cta_mixed_resolutions_and_manifest_hygiene(tmp_pa
     assert res_override["qc"]["metrics"]["has_audio"] is True
     assert res_override["qc"]["status"] == "PASS"
 
-    # 4. Studio failure sets exit_code=1 cleanly without masking failure via raw QC fallback
+    # 4. Studio failure and missing-output inconsistencies set exit_code=1 cleanly without masking via raw QC
     monkeypatch.setattr(autoedit, "build", lambda work, plan_p, out_p: {"status": "FAIL", "gates": {"inside_safe": "FAIL"}, "warnings": []})
     res_fail = realtor.assemble_tour(
         [c_land, c_port],
@@ -308,6 +308,22 @@ def test_realtor_silence_phone_cta_mixed_resolutions_and_manifest_hygiene(tmp_pa
     assert res_fail["status"] == "FAIL"
     assert "qc" not in res_fail
     assert json.loads((tmp_path / "tour_manifest.json").read_text(encoding="utf-8"))["exit_code"] == 1
+
+    monkeypatch.setattr(autoedit, "build", lambda work, plan_p, out_p: {"status": "OFFLINE_VERIFIED", "gates": {}, "warnings": []})
+    res_missing_out = realtor.assemble_tour(
+        [c_land, c_port],
+        tmp_path / "mixed_studio_missing_out.mp4",
+        size="360x640",
+        clip_dur=1.4,
+        music="synth",
+        studio_out=tmp_path / "studio_missing_out",
+        stills_only=False,
+        run_qc=True,
+    )
+    assert res_missing_out["exit_code"] == 1
+    assert res_missing_out["status"] == "STUDIO_OUTPUT_MISSING"
+    assert "qc" not in res_missing_out
+    assert json.loads((tmp_path / "tour_manifest.json").read_text(encoding="utf-8"))["status"] == "STUDIO_OUTPUT_MISSING"
 
     # 5. Long CTA + Agent + Phone (>42 chars) preserves complete phone number
     assert qc is not None

@@ -172,6 +172,13 @@ def normalize(audio_in: list[str], mix: str, duration: float | None = None) -> t
         ).stderr
 
     measure = run(LOUDNORM)
+    m_sil = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", measure, flags=re.DOTALL)
+    if m_sil:
+        try:
+            if not math.isfinite(float(json.loads(m_sil.group(0))["input_i"])):
+                return "anull", 0, "silent_passthrough"
+        except (KeyError, ValueError, TypeError):
+            pass
     norm, passes = second_pass(measure)
     if passes == 1:
         return norm, 1, "one_pass"
@@ -467,39 +474,52 @@ def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | No
             sfx_gain = max(0.01, min(core.SFX_GAIN, sfx_gain))
             sfx_vol = f"volume={sfx_gain}"
         rec["sfx_gain"] = sfx_gain
-    if rec["has_speech"] and bed is not None:
-        audio_in = ["-i", str(speech), "-i", str(sfx_wav), "-i", str(bed)]
-        mix = f"[1:a]{TO48},asplit=2[a0][sk];[sk]{sc_pad(plan['duration'])}[sc];[2:a]{sfx_vol}[a1];[3:a]{TO48},{mvol}[m0];[m0][sc]{DUCK}[md];[a0][a1][md]amix=inputs=3:normalize=0"
-        x_lufs = _graph_lufs(
-            ["-i", str(speech), "-i", str(sfx_wav), "-i", str(bed)],
-            f"[0:a]{TO48},{sc_pad(plan['duration'])}[sc];[1:a]{sfx_vol}[x];[2:a]{TO48},{mvol}[m0];[m0][sc]{DUCK}[md];[x][md]amix=inputs=2:normalize=0[o]",
+    no_audio = not rec["has_speech"] and bed is None and not plan.get("sfx")
+    if no_audio:
+        rec["loudnorm_passes"], rec["loudness_mode"] = 0, "silent_no_audio"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            [
+                "ffmpeg", "-v", "error", "-y", "-framerate", str(fps), "-i", str(outd / "%05d.png"),
+                "-c:v", "libx264", "-crf", "16", "-preset", "slow", "-pix_fmt", "yuv420p", "-an",
+                str(out),
+            ],
+            check=True,
         )
-        rec["speech_lufs"], rec["sfx_lufs"] = s_lufs, x_lufs
-        rec["speech_minus_sfx_lu"] = round(s_lufs - x_lufs, 2) if s_lufs is not None and x_lufs is not None else None
-    elif bed is not None:
-        audio_in = ["-i", str(sfx_wav), "-i", str(bed)]
-        mix = f"[1:a]{sfx_vol}[a1];[2:a]{TO48},{mvol}[m0];[a1][m0]amix=inputs=2:normalize=0"
-    elif rec["has_speech"]:
-        audio_in = ["-i", str(speech), "-i", str(sfx_wav)]
-        mix = f"[1:a]volume=1.0[a0];[2:a]{sfx_vol}[a1];[a0][a1]amix=inputs=2:normalize=0"
-        x_lufs = _integrated_lufs(["-i", str(sfx_wav)], sfx_vol)
-        rec["speech_lufs"], rec["sfx_lufs"] = s_lufs, x_lufs
-        rec["speech_minus_sfx_lu"] = round(s_lufs - x_lufs, 2) if s_lufs is not None and x_lufs is not None else None
     else:
-        audio_in = ["-i", str(sfx_wav)]
-        mix = "[1:a]anull"
+        if rec["has_speech"] and bed is not None:
+            audio_in = ["-i", str(speech), "-i", str(sfx_wav), "-i", str(bed)]
+            mix = f"[1:a]{TO48},asplit=2[a0][sk];[sk]{sc_pad(plan['duration'])}[sc];[2:a]{sfx_vol}[a1];[3:a]{TO48},{mvol}[m0];[m0][sc]{DUCK}[md];[a0][a1][md]amix=inputs=3:normalize=0"
+            x_lufs = _graph_lufs(
+                ["-i", str(speech), "-i", str(sfx_wav), "-i", str(bed)],
+                f"[0:a]{TO48},{sc_pad(plan['duration'])}[sc];[1:a]{sfx_vol}[x];[2:a]{TO48},{mvol}[m0];[m0][sc]{DUCK}[md];[x][md]amix=inputs=2:normalize=0[o]",
+            )
+            rec["speech_lufs"], rec["sfx_lufs"] = s_lufs, x_lufs
+            rec["speech_minus_sfx_lu"] = round(s_lufs - x_lufs, 2) if s_lufs is not None and x_lufs is not None else None
+        elif bed is not None:
+            audio_in = ["-i", str(sfx_wav), "-i", str(bed)]
+            mix = f"[1:a]{sfx_vol}[a1];[2:a]{TO48},{mvol}[m0];[a1][m0]amix=inputs=2:normalize=0"
+        elif rec["has_speech"]:
+            audio_in = ["-i", str(speech), "-i", str(sfx_wav)]
+            mix = f"[1:a]volume=1.0[a0];[2:a]{sfx_vol}[a1];[a0][a1]amix=inputs=2:normalize=0"
+            x_lufs = _integrated_lufs(["-i", str(sfx_wav)], sfx_vol)
+            rec["speech_lufs"], rec["sfx_lufs"] = s_lufs, x_lufs
+            rec["speech_minus_sfx_lu"] = round(s_lufs - x_lufs, 2) if s_lufs is not None and x_lufs is not None else None
+        else:
+            audio_in = ["-i", str(sfx_wav)]
+            mix = "[1:a]anull"
 
-    norm, rec["loudnorm_passes"], rec["loudness_mode"] = normalize(audio_in, mix, plan["duration"])
-    out.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        [
-            "ffmpeg", "-v", "error", "-y", "-framerate", str(fps), "-i", str(outd / "%05d.png"), *audio_in,
-            "-filter_complex", f"{mix},{norm}[a]", "-map", "0:v", "-map", "[a]", "-c:v", "libx264",
-            "-crf", "16", "-preset", "slow", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-            "-shortest", str(out),
-        ],
-        check=True,
-    )
+        norm, rec["loudnorm_passes"], rec["loudness_mode"] = normalize(audio_in, mix, plan["duration"])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            [
+                "ffmpeg", "-v", "error", "-y", "-framerate", str(fps), "-i", str(outd / "%05d.png"), *audio_in,
+                "-filter_complex", f"{mix},{norm}[a]", "-map", "0:v", "-map", "[a]", "-c:v", "libx264",
+                "-crf", "16", "-preset", "slow", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                "-shortest", str(out),
+            ],
+            check=True,
+        )
 
     probe_out = _run(
         ["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(out)]
@@ -508,8 +528,8 @@ def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | No
     rec.update(
         {
             "frames_in_file": int(probe_out or 0),
-            "loudness_lufs": _integrated_lufs(["-i", str(out)]),
-            "true_peak_dbtp": true_peak_dbtp(["-i", str(out)]),
+            "loudness_lufs": None if no_audio else _integrated_lufs(["-i", str(out)]),
+            "true_peak_dbtp": None if no_audio else true_peak_dbtp(["-i", str(out)]),
             "black_or_freeze_events": black_or_freeze_events,
             "planned_black": planned_black,
             "flash_screen": flash_screen(out),

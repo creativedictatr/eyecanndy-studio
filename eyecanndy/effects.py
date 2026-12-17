@@ -22,6 +22,15 @@ class EffectError(ValueError):
     """Invalid argument, missing input, or unsupported atlas effect route."""
 
 
+def _scrub_home(text: str) -> str:
+    homes = sorted({str(Path.home().resolve()), str(Path.home())}, key=len, reverse=True)
+    out = text
+    for h in homes:
+        if h:
+            out = out.replace(h, "~")
+    return out
+
+
 def _reject_url_path(raw: str | Path, label: str) -> Path:
     text = str(raw).strip()
     if not text:
@@ -312,7 +321,7 @@ def apply_effect(
             "status": "ERROR",
             "exit_code": 2,
             "id": tech["id"],
-            "error": str(exc),
+            "error": _scrub_home(str(exc)),
             "inputs": effect_input_mode(tech),
             "ffmpeg": tech.get("ffmpeg"),
         }
@@ -351,13 +360,13 @@ def apply_effect(
     except OSError as exc:
         result["status"] = "ERROR"
         result["exit_code"] = 2
-        result["error"] = f"failed to execute ffmpeg: {exc}"
+        result["error"] = _scrub_home(f"failed to execute ffmpeg: {exc}")
         return result
 
     if proc.returncode != 0:
         result["status"] = "ERROR"
         result["exit_code"] = 2
-        result["error"] = (proc.stderr or proc.stdout or f"ffmpeg exited {proc.returncode}").strip()[-1000:]
+        result["error"] = _scrub_home((proc.stderr or proc.stdout or f"ffmpeg exited {proc.returncode}").strip()[-1000:])
         return result
 
     if run_qc:

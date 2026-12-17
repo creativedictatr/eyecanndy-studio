@@ -152,7 +152,6 @@ def _copy_skill_tree(src: Path, dst: Path, *, force: bool = False) -> None:
     # Stage into a sibling temporary directory first so any copy failure never destroys dst.
     stage = Path(tempfile.mkdtemp(prefix=f".tmp_stage_{dst.name}_", dir=str(dst.parent)))
     backup: Path | None = None
-    old_link: str | None = None
     try:
         for item in sorted(src.rglob("*")):
             if not item.is_file() or "__pycache__" in item.parts or item.suffix in (".pyc", ".pyo"):
@@ -161,10 +160,7 @@ def _copy_skill_tree(src: Path, dst: Path, *, force: bool = False) -> None:
             target = stage / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(item, target)
-        if dst.is_symlink():
-            old_link = os.readlink(dst)
-            dst.unlink()
-        elif dst.exists():
+        if dst.is_symlink() or dst.exists():
             bak_path = Path(tempfile.mkdtemp(prefix=f".tmp_bak_{dst.name}_", dir=str(dst.parent)))
             bak_path.rmdir()
             dst.replace(bak_path)
@@ -172,12 +168,10 @@ def _copy_skill_tree(src: Path, dst: Path, *, force: bool = False) -> None:
         try:
             stage.replace(dst)
         except Exception:
-            if backup is not None and backup.exists() and not dst.exists():
+            if backup is not None and (backup.is_symlink() or backup.exists()) and not (dst.is_symlink() or dst.exists()):
                 backup.replace(dst)
-            elif old_link is not None and not dst.exists() and not dst.is_symlink():
-                os.symlink(old_link, dst, target_is_directory=True)
             raise
-        if backup is not None and backup.exists():
+        if backup is not None and (backup.is_symlink() or backup.exists()):
             _remove_path(backup)
     finally:
         if stage.exists():

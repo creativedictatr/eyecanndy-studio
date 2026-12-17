@@ -45,20 +45,22 @@ def init_listing(out_path: str | Path) -> Path:
     out = _reject_url(out_path, "listing output")
     out.parent.mkdir(parents=True, exist_ok=True)
     template = """# Property Listing Brief (EN / TR supported keys)
+# Uncomment and replace ONLY verified property details before rendering.
+# Omitted fields fall back to neutral overview labels instead of sample values.
 Format: realtor_3d
-Headline: Sea-View Terrace Residence
-Price: $420,000
-Area: 145 m²
-Rooms: 3+1
-Location: Urla
-Floor: Garden Duplex
-Features: Smart Home, Private Terrace, Parking
 Transition: whip
-Callouts: 0.3=Exterior, 2.5=Living Room, 5.0=Kitchen, 7.5=Terrace
-CTA: Book Private Viewing
-Agent: Studio Advisors
-Phone: +90 555 000 0000
-Music: synth
+# Headline: Sea-View Terrace Residence
+# Price: $420,000
+# Area: 145 m²
+# Rooms: 3+1
+# Location: Urla
+# Floor: Garden Duplex
+# Features: Smart Home, Private Terrace, Parking
+# Callouts: 0.3=Exterior, 2.5=Living Room, 5.0=Kitchen, 7.5=Terrace
+# CTA: Book Private Viewing
+# Agent: Studio Advisors
+# Phone: +90 555 000 0000
+# Music: synth
 """
     out.write_text(template, encoding="utf-8")
     return out
@@ -155,9 +157,14 @@ def assemble_tour(
             raise RealtorError(f"listing/direction file not found: {yon_p}")
         yon_p = yon_p.resolve()
 
+    explicit_silent = music is not None and str(music).strip().lower() in ("", "none")
+    yon_silent = (
+        yon_p is not None
+        and str(atlas_bridge.parse_direction(yon_p).get("music") or "").strip().lower() == "none"
+    )
     music_mode: str | None = None
     music_file: Path | None = None
-    if music is not None and str(music).strip().lower() not in ("", "none"):
+    if music is not None and not explicit_silent:
         m_str = str(music).strip()
         if m_str.lower() == "synth":
             music_mode = "synth"
@@ -275,13 +282,13 @@ def assemble_tour(
 
     manifest: dict[str, Any] = {
         "status": "ASSEMBLED",
-        "out_video": str(out_p),
+        "out_video": out_p.name,
         "size": [w, h],
         "fps": fps,
         "duration_s": total_dur,
         "transition": tr_key,
         "transition_duration_s": eff_trans,
-        "music": str(music_file) if music_file else music_mode,
+        "music": music_file.name if music_file else ("none" if (explicit_silent or yon_silent) else music_mode),
         "timeline": timeline,
     }
     manifest_path = out_p.parent / "tour_manifest.json"
@@ -290,13 +297,14 @@ def assemble_tour(
     target_for_qc = out_p
     if studio_dir is not None:
         already_has_music = music_mode is not None
-        studio_music = None if already_has_music else ("synth" if not stills_only else None)
+        strip_music = already_has_music or explicit_silent or yon_silent
+        studio_music = None if strip_music else ("synth" if not stills_only else None)
         yon_resolved = _merge_direction(
             yon_p,
             timeline,
             studio_music,
             studio_dir / "yon_resolved.md",
-            strip_music=already_has_music,
+            strip_music=strip_music,
         )
         prof_path = Path(autoedit.__file__).resolve().parent / "styles" / "profile.json"
         cuts = [row["t_in"] for row in timeline[1:]]
@@ -317,9 +325,15 @@ def assemble_tour(
             broll=True,
             cuts_override=cuts,
         )
-        manifest["studio"] = studio_res
-        if studio_res.get("output") and Path(studio_res["output"]).is_file():
-            target_for_qc = Path(studio_res["output"])
+        studio_out_path = Path(studio_res["output"]) if studio_res.get("output") else None
+        manifest["studio"] = {
+            "status": studio_res.get("status"),
+            "output": studio_out_path.name if studio_out_path else None,
+            "rounds": studio_res.get("rounds"),
+            "warnings": studio_res.get("warnings"),
+        }
+        if studio_out_path and studio_out_path.is_file():
+            target_for_qc = studio_out_path
             manifest["status"] = studio_res.get("status", manifest["status"])
         elif studio_res.get("status"):
             manifest["status"] = studio_res["status"]
@@ -331,7 +345,7 @@ def assemble_tour(
     else:
         manifest["exit_code"] = 0
 
-    manifest["manifest"] = str(manifest_path)
+    manifest["manifest"] = manifest_path.name
     manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return manifest
 

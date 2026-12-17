@@ -110,7 +110,7 @@ def prep(
     for old in [*frames.glob("*.png"), *mattes.glob("*.png")]:
         old.unlink()
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(out / "base.mp4"), str(frames / "%05d.png")], check=True)
-    receipt["faces"] = faces.measure(out)
+    receipt["faces"] = {"measured": False, "reason": "skipped in broll mode"} if broll else faces.measure(out)
     files = sorted(frames.glob("*.png"))
     if broll:
         blank_matte = Image.new("L", (w, h), 0)

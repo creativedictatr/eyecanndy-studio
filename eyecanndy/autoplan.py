@@ -1650,7 +1650,19 @@ def _realtor_3d(
         })
 
     if cta_parts and duration >= 2.2 and round(duration, 3) - cta_in >= 0.45:
-        cta_text = " · ".join(cta_parts)[:42]
+        phone_val = str(direction.get("phone") or "").strip()
+        head_parts = [str(p).strip() for p in (direction.get("cta"), direction.get("agent")) if p and str(p).strip()]
+        if phone_val:
+            head_txt = " · ".join(head_parts)
+            if head_txt and len(head_txt) + 3 + len(phone_val) <= 58:
+                cta_text = f"{head_txt} · {phone_val}"
+            elif head_txt and (58 - len(phone_val) - 3) >= 6:
+                avail = 58 - len(phone_val) - 3
+                cta_text = f"{head_txt[:avail].rstrip()} · {phone_val}"
+            else:
+                cta_text = phone_val[:58]
+        else:
+            cta_text = " · ".join(cta_parts)[:58]
         elements.append({
             "id": "cta_pill",
             "type": "pill",

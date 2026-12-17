@@ -10,6 +10,7 @@ import shutil
 import site
 import sys
 import sysconfig
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -113,25 +114,71 @@ def resolve_targets(target: str | Path) -> list[Path]:
     return [p.resolve()]
 
 
-def _copy_skill_tree(src: Path, dst: Path) -> None:
-    if dst.is_symlink():
-        dst.unlink()
-    elif dst.exists():
-        shutil.rmtree(dst)
-    dst.mkdir(parents=True, exist_ok=True)
-    for item in sorted(src.rglob("*")):
-        if not item.is_file() or "__pycache__" in item.parts or item.suffix in (".pyc", ".pyo"):
-            continue
-        rel = item.relative_to(src)
-        target = dst / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(item, target)
+def _display_path(path: Path) -> str:
+    home = Path.home().resolve()
+    p_no_follow = path.parent.resolve() / path.name
+    if p_no_follow == home:
+        return "~"
+    if p_no_follow.is_relative_to(home):
+        return f"~/{p_no_follow.relative_to(home).as_posix()}"
+    return str(p_no_follow)
+
+
+def _paths_overlap(src: Path, dst: Path) -> bool:
+    src_r = src.resolve()
+    try:
+        dst_no_follow = dst.parent.resolve() / dst.name
+    except OSError:
+        return True
+    return dst_no_follow == src_r or dst_no_follow.is_relative_to(src_r) or src_r.is_relative_to(dst_no_follow)
+
+
+def _copy_skill_tree(src: Path, dst: Path, *, force: bool = False) -> None:
+    if _paths_overlap(src, dst):
+        raise SkillsError(f"destination overlaps bundled skill source: {dst}")
+    if dst.exists() and not dst.is_symlink() and not force:
+        raise SkillsError(f"destination {dst} already exists; pass --force with --copy to replace cleanly")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    # Stage into a sibling temporary directory first so any copy failure never destroys dst.
+    stage = Path(tempfile.mkdtemp(prefix=f".tmp_stage_{dst.name}_", dir=str(dst.parent)))
+    backup: Path | None = None
+    old_link: str | None = None
+    try:
+        for item in sorted(src.rglob("*")):
+            if not item.is_file() or "__pycache__" in item.parts or item.suffix in (".pyc", ".pyo"):
+                continue
+            rel = item.relative_to(src)
+            target = stage / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(item, target)
+        if dst.is_symlink():
+            old_link = os.readlink(dst)
+            dst.unlink()
+        elif dst.exists():
+            bak_dir = Path(tempfile.mkdtemp(prefix=f".tmp_bak_{dst.name}_", dir=str(dst.parent)))
+            bak_dir.rmdir()
+            dst.replace(bak_dir)
+            backup = bak_dir
+        try:
+            stage.replace(dst)
+        except Exception:
+            if backup is not None and backup.exists() and not dst.exists():
+                backup.replace(dst)
+            elif old_link is not None and not dst.exists() and not dst.is_symlink():
+                os.symlink(old_link, dst, target_is_directory=True)
+            raise
+        if backup is not None and backup.exists():
+            shutil.rmtree(backup)
+    finally:
+        if stage.exists():
+            shutil.rmtree(stage)
 
 
 def install_skills(
     target: str | Path,
     *,
     copy: bool = False,
+    force: bool = False,
     dry_run: bool = False,
     skill_names: list[str] | None = None,
     root: Path | None = None,
@@ -160,13 +207,15 @@ def install_skills(
         for sk in selected:
             src = Path(sk["path"]).resolve()
             dst = base_dir / sk["dir"]
+            if _paths_overlap(src, dst):
+                raise SkillsError(f"destination overlaps bundled skill source: {dst}")
             if not dry_run:
-                if dst.exists() and not dst.is_symlink() and not copy:
+                if dst.exists() and not dst.is_symlink() and (not copy or not force):
                     raise SkillsError(
-                        f"destination {dst} already exists as a directory; pass --copy to replace cleanly"
+                        f"destination {dst} already exists as a directory; pass --copy --force to replace cleanly"
                     )
                 if copy:
-                    _copy_skill_tree(src, dst)
+                    _copy_skill_tree(src, dst, force=force)
                 else:
                     if dst.is_symlink():
                         dst.unlink()
@@ -174,8 +223,8 @@ def install_skills(
             actions.append(
                 {
                     "skill": sk["dir"],
-                    "source": str(src),
-                    "destination": str(dst),
+                    "source": _display_path(src),
+                    "destination": _display_path(dst),
                     "mode": mode,
                 }
             )
@@ -206,6 +255,7 @@ def main(argv: list[str] | None = None) -> int:
         help="agents | claude | codex | antigravity | all | <custom directory path>",
     )
     inst.add_argument("--copy", action="store_true", help="copy skill files instead of creating symlinks")
+    inst.add_argument("--force", action="store_true", help="allow replacing non-empty existing skill directories under --copy")
     inst.add_argument("--dry-run", action="store_true", help="preview installations without touching disk")
     inst.add_argument("--skill", action="append", default=[], help="install specific skill folder name(s)")
 
@@ -215,8 +265,17 @@ def main(argv: list[str] | None = None) -> int:
         return 2 if exc.code else 0
 
     if args.sub == "list":
-        rows = list_skills()
-        print(json.dumps({"root": str(skills_root()), "count": len(rows), "skills": rows}, indent=2, ensure_ascii=False))
+        rows = [
+            {**row, "path": _display_path(Path(row["path"]))}
+            for row in list_skills()
+        ]
+        print(
+            json.dumps(
+                {"root": _display_path(skills_root()), "count": len(rows), "skills": rows},
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
         return 0
 
     if args.sub == "path":
@@ -235,6 +294,7 @@ def main(argv: list[str] | None = None) -> int:
         res = install_skills(
             args.target,
             copy=args.copy,
+            force=args.force,
             dry_run=args.dry_run,
             skill_names=args.skill or None,
         )

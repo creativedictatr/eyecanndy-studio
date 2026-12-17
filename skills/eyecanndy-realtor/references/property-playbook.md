@@ -34,5 +34,6 @@ Detailed schema, layout invariants, and bilingual EN/TR directives for `eyecannd
 
 - **Max 4 concurrent graphics (`uncluttered`):** `_realtor_3d` sequences opening `t3d_ring` -> `orb0` (`orbit_cards`) and renders one `pill` at a time (`room_*`, then `cta_pill`) so concurrent elements never exceed `4`.
 - **Safe zones (`inside_safe`):** For `9:16` reels (`1080x1920`), safe margins protect the top 14% and bottom 20% platform UI overlays; keep `Headline` under ~36 chars and `Callouts` labels concise (`<= 28` chars recommended).
-- **Audio:** Speaking tours keep voice `>= +6.0 LU` over bed/SFX; silent B-roll tours with `--music synth` normalize cleanly to `-14.0 LUFS` and `<= -1.0 dBTP`. Pass `--allow-silent` when inspecting intentionally silent raw exports with `eyecanndy qc`.
+- **Audio:** Speaking tours keep voice `>= +6.0 LU` over bed/SFX; silent B-roll tours with `--music synth` normalize to `-14.0 LUFS` target within the `-16.0` to `-12.0 LUFS` acceptance band and `<= -1.0 dBTP`. Pass `--allow-silent` when inspecting intentionally silent raw exports with `eyecanndy qc`.
+- **Flash screening scope:** Automated QC checks SDR ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1 luminance and saturated-red flash thresholds only; this does not certify broader web/document WCAG compliance or replace Harding FPA review.
 - **No false claims:** Never fabricate property dimensions, energy ratings, yields, or neighborhood claims not present in `listing.md` or spoken narration.

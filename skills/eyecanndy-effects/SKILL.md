@@ -34,8 +34,8 @@ Apply verified film and post-production techniques from Eyecanndy Studio's 227-e
      eyecanndy effect apply title-card out_title.mp4 --text "CHAPTER ONE" --duration 2.5 --qc --allow-silent
      ```
 
-3. **Handle non-FFmpeg entries honestly (`144` techniques)**
-   When `ffmpeg` is `null` (such as physical camera rigging, lighting setups, or optical in-camera tricks), `eyecanndy effect apply` returns exit code `2` with `how_to_shoot`, `how_to_edit`, `web_mechanism` (`160` entries), and `kinetik_effect` (`37` mapped HTML/CSS data-attribute equivalents). Deliver those exact instructions rather than forcing an inaccurate FFmpeg substitute.
+3. **Handle the `144` non-FFmpeg reference entries honestly**
+   Only `83` of `227` techniques have automated FFmpeg CLI execution routes; the remaining `144` entries cover physical camera rigging, practical lighting, or editorial composition, alongside `160` web CSS/SVG reference descriptions (`web_mechanism`) and `37` mapped `kinetik_effect` tags. When `ffmpeg` is `null`, `eyecanndy effect apply` returns exit code `2` with `how_to_shoot`, `how_to_edit`, `web_mechanism`, and `kinetik_effect`. Deliver those instructions rather than forcing an inaccurate FFmpeg substitute.
 
 4. **Check safety warnings and run delivery QC**
    Read `risk_notes` (`59` entries flag vestibular motion-sickness triggers, rapid lateral whips, or intense luminance flicker) before stacking intense moves. Always pass `--qc` (or run `eyecanndy qc OUT.mp4`) to screen SDR outputs against ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1 flash thresholds (`<= 3 flashes/s`), black/freeze frames, and `-16..-12 LUFS` loudness.

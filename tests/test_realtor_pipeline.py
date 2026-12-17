@@ -10,7 +10,10 @@ from pathlib import Path
 from eyecanndy import atlas_bridge, autoedit, autoplan, core, realtor
 
 
-def _make_broll_clip(path: Path, phase: float = 0.0, duration: float = 1.6) -> None:
+def _make_broll_clip(path: Path, phase: float = 0.0, duration: float = 1.6, size: str = "360x640") -> None:
+    w, h = (int(v) for v in size.split("x"))
+    sw = max(64, (w // 4) // 2 * 2)
+    sh = max(64, (h // 4) // 2 * 2)
     subprocess.run(
         [
             "ffmpeg",
@@ -21,8 +24,8 @@ def _make_broll_clip(path: Path, phase: float = 0.0, duration: float = 1.6) -> N
             "lavfi",
             "-i",
             (
-                f"color=c=0x1e293b:s=90x160:r=30:d={duration:g},format=yuv420p,"
-                f"geq=lum='75+14*sin(2*PI*T*0.5+Y/30+{phase:g})':cb=138:cr=118,scale=360:640"
+                f"color=c=0x1e293b:s={sw}x{sh}:r=30:d={duration:g},format=yuv420p,"
+                f"geq=lum='75+14*sin(2*PI*T*0.5+Y/30+{phase:g})':cb=138:cr=118,scale={w}:{h}"
             ),
             "-pix_fmt",
             "yuv420p",
@@ -125,7 +128,7 @@ def test_realtor_assemble_tour_and_broll_no_ml(tmp_path: Path, monkeypatch) -> N
     real_import = builtins.__import__
 
     def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
-        if name in ("faster_whisper", "rembg"):
+        if name in ("faster_whisper", "rembg", "onnxruntime"):
             raise AssertionError(f"{name} should not be imported in --broll mode")
         return real_import(name, globals, locals, fromlist, level)
 
@@ -138,6 +141,14 @@ def test_realtor_assemble_tour_and_broll_no_ml(tmp_path: Path, monkeypatch) -> N
 
     listing = realtor.init_listing(tmp_path / "listing.md")
     assert "realtor_3d" in listing.read_text(encoding="utf-8")
+    parsed_default = atlas_bridge.parse_direction(listing)
+    assert parsed_default.get("format") == "realtor_3d"
+    assert parsed_default.get("transition") == "whip"
+    for unverified_key in (
+        "headline", "price", "area", "rooms", "location", "floor",
+        "features", "callouts", "cta", "agent", "phone", "music",
+    ):
+        assert unverified_key not in parsed_default, f"sample key {unverified_key!r} should be commented out"
 
     out_tour = tmp_path / "tour.mp4"
     res = realtor.assemble_tour(
@@ -187,4 +198,70 @@ def test_realtor_assemble_tour_and_broll_no_ml(tmp_path: Path, monkeypatch) -> N
         broll=True,
     )
     assert stills_res["status"] == "STILLS_READY"
-    assert json.loads((tmp_path / "studio_broll" / "work" / "prep_receipt.json").read_text(encoding="utf-8"))["mode"] == "broll"
+    prep_rec = json.loads((tmp_path / "studio_broll" / "work" / "prep_receipt.json").read_text(encoding="utf-8"))
+    assert prep_rec["mode"] == "broll"
+    assert prep_rec["faces"]["measured"] is False
+
+
+def test_realtor_silence_phone_cta_mixed_resolutions_and_manifest_hygiene(tmp_path: Path, monkeypatch) -> None:
+    # 1. Mixed landscape + portrait clips normalize cleanly into vertical tour with relative manifest fields
+    c_land = tmp_path / "01_exterior.mp4"
+    c_port = tmp_path / "02_kitchen.mp4"
+    _make_broll_clip(c_land, 0.0, duration=1.5, size="480x270")
+    _make_broll_clip(c_port, 1.5, duration=1.5, size="270x480")
+
+    monkeypatch.setattr(autoedit, "build", lambda work, plan_p, out_p: {"status": "OFFLINE_VERIFIED", "gates": {}, "warnings": []})
+    monkeypatch.setattr(autoedit, "extras", lambda *a, **k: {})
+
+    silent_studio = tmp_path / "studio_silent"
+    res = realtor.assemble_tour(
+        [c_land, c_port],
+        tmp_path / "mixed_silent.mp4",
+        size="360x640",
+        clip_dur=1.4,
+        transition="whip",
+        trans_dur=0.25,
+        music="none",
+        studio_out=silent_studio,
+        stills_only=False,
+        run_qc=True,
+        allow_silent=True,
+    )
+    assert res["exit_code"] == 0
+    assert res["qc"]["status"] == "PASS_WITH_SKIPS"
+    assert res["qc"]["gates"]["no_black_or_freeze"] == "PASS"
+    assert res["qc"]["gates"]["no_flash_hazard"] == "PASS"
+    plan_silent = json.loads((silent_studio / "plan_r0.json").read_text(encoding="utf-8"))
+    assert "music" not in plan_silent, "--music none must never silently revert to synth"
+    raw_manifest = (tmp_path / "tour_manifest.json").read_text(encoding="utf-8")
+    manifest = json.loads(raw_manifest)
+    assert "/" not in manifest["out_video"] and "/" not in manifest["manifest"]
+    assert str(Path.home()) not in raw_manifest
+
+    # 2. Music: none in yon brief with music=None also preserves silence in full studio run
+    yon_silent = tmp_path / "yon_silent.md"
+    yon_silent.write_text("Format: realtor_3d\nHeadline: Quiet Loft\nMusic: none\n", encoding="utf-8")
+    silent_yon_studio = tmp_path / "studio_yon_silent"
+    realtor.assemble_tour(
+        [c_land, c_port],
+        tmp_path / "mixed_yon_silent.mp4",
+        size="360x640",
+        clip_dur=1.4,
+        music=None,
+        yon=yon_silent,
+        studio_out=silent_yon_studio,
+        stills_only=False,
+        run_qc=False,
+    )
+    assert "music" not in json.loads((silent_yon_studio / "plan_r0.json").read_text(encoding="utf-8"))
+
+    # 3. Long CTA + Agent + Phone (>42 chars) preserves complete phone number
+    person = {"head_top": 346, "bottom": 1824, "cx": 540, "face_rows": [384, 806], "probe": 538}
+    phone = "+90 555 123 4567"
+    long_dir = atlas_bridge.parse_direction(
+        f"Format: realtor_3d\nHeadline: Loft\nCTA: Book Private Seafront Tour\nAgent: Aegean Estates Group\nPhone: {phone}\n"
+    )
+    plan_phone = autoplan.make_plan([], 150, 30.0, (1080, 1920), person, {"format": "realtor_3d"}, direction=long_dir)
+    cta_pill = next(e for e in plan_phone["elements"] if e["id"] == "cta_pill")
+    assert cta_pill["text"].endswith(phone), cta_pill["text"]
+    assert len(cta_pill["text"]) <= 58

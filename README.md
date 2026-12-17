@@ -16,7 +16,7 @@ Programmatic video tools (Remotion, MoviePy, Manim, FFmpeg scripts, AI video pip
    - Built to drop directly into GitHub Actions (`examples/ci_video_qc.yml`) or external documentary/rendering pipelines (`docs/FRAMEOPS_INTEGRATION.md`).
 
 2. **227-Entry Film-Technique Atlas, Runnable Effects & Real-Estate B-Roll Tours:**
-   - **Atlas & Effects CLI (`eyecanndy atlas` / `eyecanndy effect`):** 227 curated techniques across 8 families (`VFX/compositing`, `composition`, `edit/transition`, `camera move`, `grade/texture`, `practical/in-camera`, `lens/optics`, `speed/time`), including **83 directly executable `ffmpeg` recipes** (`eyecanndy effect apply`), short-form pacing roles (`hook`, `transition`, `payoff`, `loop`, `none`), 160 CSS/SVG mechanisms, 37 `kinetik` web equivalents, 59 risk warnings, and 18 archival historical-root links.
+   - **Atlas & Effects CLI (`eyecanndy atlas` / `eyecanndy effect`):** 227 curated techniques across 8 families (`VFX/compositing`, `composition`, `edit/transition`, `camera move`, `grade/texture`, `practical/in-camera`, `lens/optics`, `speed/time`), including **83 directly executable `ffmpeg` recipes** (single-clip filters, dual-clip transitions, and synthetic `title-card` generator; the remaining 144 entries provide camera/lighting/editorial planning alongside 160 CSS/SVG web reference descriptions and 37 `kinetik` mappings), short-form pacing roles (`hook`, `transition`, `payoff`, `loop`, `none`), and 59 risk warnings + 18 archival historical-root links.
    - **Multi-Room Real-Estate Builder (`eyecanndy realtor` + `--broll`):** Normalizes raw walk-through clips, stitches whip/wipe/fade room cuts with optional `-14 LUFS` audio, parses bilingual EN/TR `listing.md` briefs (`Price`/`Fiyat`, `Area`/`Metrekare`, `Rooms`/`Oda`, `Location`/`Konum`, `Callouts`), and skips speech/matte ML dependencies cleanly with `--broll`.
    - **3 Bundled Agent Skills & Claude Plugin (`.claude-plugin/` + `eyecanndy skills`):** Directly installable `eyecanndy-studio`, `eyecanndy-effects` (with full 227-technique `references/catalog.md`), and `eyecanndy-realtor` (bilingual property playbook) across Claude, Codex, Antigravity, and `.agents/skills`.
    - **Compositor (`eyecanndy/`):** 12 presets (`ad_pro`, `realtor_3d`, `vox_collage`, `podcast_16x9`, `luxe`, `glow`, `ring`, `kinetic`, `fast`, `story`, `tutorial`, `news`), interactive Constructor HTML (`eyecanndy studio`), stills-first approval gate (`stills_approval.json`), byte-identical Chromium parity checks (`eyecanndy compare`), offline `rea-video` adapter (`eyecanndy analyze`), and DaVinci Resolve ProRes 4444 alpha + DNxHR HQ + EDL/FCPXML/OTIO export (`eyecanndy resolve`).
@@ -62,6 +62,7 @@ eyecanndy studio library ./studio_ui
 
 ```bash
 eyecanndy realtor init listing.md
+# Uncomment verified property fields in listing.md before rendering
 eyecanndy realtor assemble 01_exterior.mp4 02_living_room.mp4 --out tour.mp4 --transition whip --music synth --yon listing.md --qc
 ```
 

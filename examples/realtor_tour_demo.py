@@ -36,6 +36,10 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="eyecanndy_realtor_demo_") as tmp:
         d = Path(tmp)
         listing = init_listing(d / "listing.md")
+        listing.write_text(
+            listing.read_text(encoding="utf-8") + "\nHeadline: Urla Terrace Villa\nPrice: $420,000\nArea: 145 m²\nRooms: 3+1\n",
+            encoding="utf-8",
+        )
         clip1 = d / "01_exterior.mp4"
         clip2 = d / "02_living_room.mp4"
         _make_room_clip(clip1, 0.0)

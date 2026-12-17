@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
 from eyecanndy import __main__ as cli
-from eyecanndy import atlas_bridge, skills_cli
+from eyecanndy import atlas_bridge, effects, skills_cli
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXPECTED_SKILLS = ("eyecanndy-studio", "eyecanndy-effects", "eyecanndy-realtor")
@@ -40,17 +41,45 @@ def test_all_three_skills_meet_structure_and_catalog_coverage() -> None:
         assert len(md.read_text(encoding="utf-8").splitlines()) < 300
         assert len(body.encode("utf-8")) <= 12288
 
-    # Verify catalog.md covers every single ID of the 227-technique atlas
+    # Verify catalog.md matches all 227 entries on family totals, roles, exec modes, kinetik, and risks
     catalog = REPO_ROOT / "skills" / "eyecanndy-effects" / "references" / "catalog.md"
     assert catalog.is_file()
     cat_txt = catalog.read_text(encoding="utf-8")
-    atlas_ids = [t["id"] for t in atlas_bridge.load_atlas()]
-    assert len(atlas_ids) == 227
-    row_ids = [
-        r for r in re.findall(r"^\|\s*([a-z0-9-]+)\s*\|", cat_txt, re.MULTILINE)
-        if r not in ("id", "---")
-    ]
-    assert set(row_ids) == set(atlas_ids)
+    atlas_entries = atlas_bridge.load_atlas()
+    assert len(atlas_entries) == 227
+    by_id = {t["id"]: t for t in atlas_entries}
+
+    cur_family: str | None = None
+    claimed_counts: dict[str, int] = {}
+    actual_counts: dict[str, int] = {}
+    seen_ids: list[str] = []
+    for ln in cat_txt.splitlines():
+        sec = re.match(r"^##\s+(.+?)\s+\((\d+)\)\s*$", ln)
+        if sec:
+            cur_family = sec.group(1)
+            claimed_counts[cur_family] = int(sec.group(2))
+            actual_counts[cur_family] = 0
+            continue
+        if not ln.startswith("|") or ln.startswith(("| id ", "|---")):
+            continue
+        cols = [c.strip() for c in ln.strip().strip("|").split("|")]
+        assert len(cols) == 6, f"unexpected row format: {ln}"
+        tid, _name, role, exec_cell, web_cell, risk_cell = cols
+        assert cur_family is not None and tid in by_id
+        tech = by_id[tid]
+        assert tech["family"] == cur_family
+        assert role == (tech.get("short_form_role") or "none")
+        mode = effects.effect_input_mode(tech)
+        expected_exec = f"ffmpeg:{mode}" if mode else "-"
+        assert exec_cell == expected_exec
+        k_match = re.search(r"\[kinetik:([^\]]+)\]", web_cell)
+        assert (k_match.group(1) if k_match else None) == tech.get("kinetik_effect")
+        assert risk_cell == ("yes" if tech.get("risk_notes") else "-")
+        actual_counts[cur_family] += 1
+        seen_ids.append(tid)
+
+    assert len(seen_ids) == 227 and set(seen_ids) == set(by_id)
+    assert actual_counts == claimed_counts
 
     playbook = REPO_ROOT / "skills" / "eyecanndy-realtor" / "references" / "property-playbook.md"
     assert playbook.is_file()
@@ -96,3 +125,43 @@ def test_skills_cli_install_copy_and_symlink(tmp_path: Path, capsys) -> None:
     capsys.readouterr()
     assert cli.main(["skills", "install", "--target", str(tmp_path / "bad"), "--skill", "missing-skill"]) == 2
     capsys.readouterr()
+
+
+def test_skills_cli_idempotent_force_overlap_and_display_paths(tmp_path: Path, capsys) -> None:
+    sym_dir = tmp_path / "sym_upgrade"
+    # 1. Re-installing symlinks twice is idempotent, and upgrading symlinks to --copy works cleanly
+    assert cli.main(["skills", "install", "--target", str(sym_dir)]) == 0
+    capsys.readouterr()
+    assert cli.main(["skills", "install", "--target", str(sym_dir)]) == 0
+    capsys.readouterr()
+    assert cli.main(["skills", "install", "--target", str(sym_dir), "--copy"]) == 0
+    capsys.readouterr()
+    for sk in EXPECTED_SKILLS:
+        assert not (sym_dir / sk).is_symlink()
+        assert (sym_dir / sk / "SKILL.md").is_file()
+
+    # 2. Non-empty directory copy requires --force; preserves sentinel without --force and replaces with --force
+    sentinel = sym_dir / "eyecanndy-effects" / "keep.txt"
+    sentinel.write_text("user note", encoding="utf-8")
+    assert cli.main(["skills", "install", "--target", str(sym_dir), "--copy"]) == 2
+    capsys.readouterr()
+    assert sentinel.read_text(encoding="utf-8") == "user note"
+
+    assert cli.main(["skills", "install", "--target", str(sym_dir), "--copy", "--force"]) == 0
+    capsys.readouterr()
+    assert not sentinel.exists()
+    assert (sym_dir / "eyecanndy-effects" / "SKILL.md").is_file()
+
+    # 3. Source-target overlap guard rejects bundled skills/ dir and symlink-to-skills/ parents
+    bundled_root = skills_cli.skills_root()
+    assert cli.main(["skills", "install", "--target", str(bundled_root), "--copy", "--force"]) == 2
+    capsys.readouterr()
+    link_to_skills = tmp_path / "link_to_skills"
+    os.symlink(bundled_root, link_to_skills, target_is_directory=True)
+    assert cli.main(["skills", "install", "--target", str(link_to_skills), "--copy", "--force"]) == 2
+    capsys.readouterr()
+    assert (bundled_root / "eyecanndy-effects" / "SKILL.md").is_file()
+
+    # 4. _display_path collapses Path.home() prefix cleanly
+    home_sample = Path.home() / ".agents" / "skills" / "eyecanndy-effects"
+    assert skills_cli._display_path(home_sample) == "~/.agents/skills/eyecanndy-effects"

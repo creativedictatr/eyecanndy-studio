@@ -10,7 +10,12 @@ from eyecanndy import __main__ as cli
 from eyecanndy import effects, qc
 
 
-def _make_video(path: Path, freq: int = 440, duration: float = 1.4, phase: float = 0.0) -> None:
+def _make_video(
+    path: Path, freq: int = 440, duration: float = 1.4, phase: float = 0.0, size: tuple[int, int] = (320, 180)
+) -> None:
+    w, h = size
+    sw = max(64, (w // 2) // 2 * 2)
+    sh = max(64, (h // 2) // 2 * 2)
     subprocess.run(
         [
             "ffmpeg",
@@ -21,8 +26,8 @@ def _make_video(path: Path, freq: int = 440, duration: float = 1.4, phase: float
             "lavfi",
             "-i",
             (
-                f"color=c=0x1e293b:s=160x90:r=30:d={duration:g},format=yuv420p,"
-                f"geq=lum='75+14*sin(2*PI*T*0.5+X/30+{phase:g})':cb=138:cr=118,scale=320:180"
+                f"color=c=0x1e293b:s={sw}x{sh}:r=30:d={duration:g},format=yuv420p,"
+                f"geq=lum='75+14*sin(2*PI*T*0.5+X/30+{phase:g})':cb=138:cr=118,scale={w}:{h}"
             ),
             "-f",
             "lavfi",
@@ -121,3 +126,60 @@ def test_apply_effect_rejects_bad_inputs_overwrite_and_non_ffmpeg(tmp_path: Path
     assert r_guide["exit_code"] == 2
     assert r_guide["status"] == "UNSUPPORTED_FFMPEG"
     assert r_guide["how_to_shoot"] and r_guide["kinetik_effect"] == "parallax"
+
+
+def test_all_83_ffmpeg_routes_execute_plus_single_sided_audio_and_missing_ffmpeg(tmp_path: Path, monkeypatch) -> None:
+    a = tmp_path / "clip_a.mp4"
+    b = tmp_path / "clip_b.mp4"
+    b_silent = tmp_path / "clip_b_silent.mp4"
+    _make_video(a, 440, duration=1.2)
+    _make_video(b, 550, duration=1.2, phase=1.5)
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-i", str(b), "-c:v", "copy", "-an", str(b_silent)],
+        check=True,
+    )
+
+    fxs = effects.list_effects()
+    assert len(fxs) == 83
+    for idx, fx in enumerate(fxs):
+        out = tmp_path / f"fx_{idx:02d}_{fx['id']}.mp4"
+        mode = fx["inputs"]
+        if mode == "generator":
+            res = effects.apply_effect(fx["id"], None, out, text="FX DEMO", duration=1.0, timeout_s=30)
+        elif mode == "dual":
+            res = effects.apply_effect(fx["id"], a, out, second=b, timeout_s=30)
+        else:
+            res = effects.apply_effect(fx["id"], a, out, timeout_s=30)
+        assert res["exit_code"] == 0, f"{fx['id']} failed: {res}"
+        assert out.is_file() and out.stat().st_size > 0
+
+    # Single-sided audio on dual xfade disables mismatched audio stream cleanly instead of failing
+    whip_mixed = tmp_path / "whip_single_audio.mp4"
+    res_mixed = effects.apply_effect("whip-transition", a, whip_mixed, second=b_silent, run_qc=True, allow_silent=True)
+    assert res_mixed["exit_code"] == 0, res_mixed
+
+    # Missing ffmpeg binary returns structured JSON error instead of raising FileNotFoundError
+    monkeypatch.setattr(effects.subprocess, "run", lambda *args, **kwargs: (_ for _ in ()).throw(FileNotFoundError("ffmpeg missing")))
+    r_missing = effects.apply_effect("vignette", a, tmp_path / "missing_bin.mp4")
+    assert r_missing["exit_code"] == 2
+    assert "failed to execute ffmpeg" in r_missing["error"]
+
+
+def test_apply_effect_portrait_aspect_and_mismatched_dual_error(tmp_path: Path) -> None:
+    p1 = tmp_path / "p1.mp4"
+    p2 = tmp_path / "p2.mp4"
+    land = tmp_path / "land.mp4"
+    _make_video(p1, 440, duration=1.2, size=(180, 320))
+    _make_video(p2, 550, duration=1.2, phase=1.5, size=(180, 320))
+    _make_video(land, 440, duration=1.2, size=(320, 180))
+
+    out_p = tmp_path / "port_vig.mp4"
+    r_p = effects.apply_effect("vignette", p1, out_p, run_qc=True)
+    assert r_p["exit_code"] == 0 and qc.audit_video(out_p)["video"]["width"] == 180
+
+    out_whip = tmp_path / "port_whip.mp4"
+    r_w = effects.apply_effect("whip-transition", p1, out_whip, second=p2, run_qc=True)
+    assert r_w["exit_code"] == 0 and qc.audit_video(out_whip)["video"]["height"] == 320
+
+    r_mismatch = effects.apply_effect("whip-transition", p1, tmp_path / "mismatch.mp4", second=land)
+    assert r_mismatch["exit_code"] != 0 and r_mismatch["status"] == "ERROR"

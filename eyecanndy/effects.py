@@ -332,6 +332,14 @@ def apply_effect(
     if dry_run:
         return result
 
+    if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
+        return {
+            "status": "ERROR",
+            "exit_code": 2,
+            "id": tech["id"],
+            "error": f"timeout_s must be positive, got {timeout_s!r}",
+        }
+
     out.parent.mkdir(parents=True, exist_ok=True)
     try:
         proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout_s, check=False)
@@ -339,6 +347,11 @@ def apply_effect(
         result["status"] = "ERROR"
         result["exit_code"] = 2
         result["error"] = f"ffmpeg timed out after {timeout_s}s"
+        return result
+    except OSError as exc:
+        result["status"] = "ERROR"
+        result["exit_code"] = 2
+        result["error"] = f"failed to execute ffmpeg: {exc}"
         return result
 
     if proc.returncode != 0:

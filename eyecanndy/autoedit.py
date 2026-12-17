@@ -396,8 +396,11 @@ def run(
             profile["format"] = fmt
         if transition is None and direction.get("transition"):
             transition = direction["transition"]
-        if music_src is None and direction.get("music"):
-            music_src = direction["music"]
+        dir_music = str(direction.get("music") or "").strip()
+        if music_src is None and dir_music and dir_music.lower() != "none":
+            music_src = dir_music
+    if music_src is not None and str(music_src).strip().lower() in ("", "none"):
+        music_src = None
     if card:
         profile["person_card"] = card
     if transition:
@@ -451,7 +454,11 @@ def run(
         cuts = sorted({round(float(c), 4) for c in cuts_override if 0.05 < float(c) < cut["duration"] - 0.05})
     else:
         cuts = [round(sum(seg[:k]), 4) for k in range(1, len(seg))]
-    face_note, boxes = face_boxes(work, len(mattes))
+    face_note, boxes = (
+        ({"measured": False, "reason": "skipped in broll mode"}, None)
+        if broll
+        else face_boxes(work, len(mattes))
+    )
     plan = autoplan.make_plan(cut_words, len(mattes), fps, (w, h), person, profile, cuts, boxes)
     if music_src:
         plan["music"] = music.plan_music(music_src, cuts, plan["duration"], Path.cwd())

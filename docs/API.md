@@ -7,8 +7,8 @@ Invoke via `eyecanndy <subcommand>` or `python3 -m eyecanndy <subcommand>`.
 ### Standalone Video QC & Safety
 
 - **`eyecanndy qc VIDEO [--json] [--out PATH] [--lufs-min -16.0] [--lufs-max -12.0] [--max-peak -1.0] [--allow-silent] [--skip-flash]`**
-  Runs container geometry + safe-zone derivation, audio presence check, EBU R128 integrated loudness (`-16.0` to `-12.0 LUFS` default) and true-peak (`<= -1.0 dBTP`) verification, `blackdetect`/`freezedetect`, and ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1 photosensitivity scan.
-  Exit codes: `0` (`PASS`), `1` (`FAIL`), `2` (`ERROR` or HDR `UNSUPPORTED`).
+  Runs container geometry + reference `safe_rect` margin derivation (`9:16`, `4:5`, `1:1`, `16:9` coordinate grid; pixel-level safe-zone and face-clearance enforcement applies inside `eyecanndy build`), audio stream presence check, EBU R128 integrated loudness (`-16.0` to `-12.0 LUFS` default) and true-peak (`<= -1.0 dBTP`) verification, `blackdetect`/`freezedetect`, and ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1 photosensitivity scan.
+  Exit codes: `0` (`PASS` or `PASS_WITH_SKIPS` when opt-out skip flags are passed; skipped gates explicitly report `SKIPPED`), `1` (`FAIL`), `2` (`ERROR` or HDR `UNSUPPORTED`).
 
 - **`eyecanndy flash-scan --video VIDEO`**
   Runs standalone SDR general-luminance and CIE 1976 `u'v'` red-flash screening (`flash_screen.py`). Returns JSON with `verdict` (`PASS`, `FAIL`, `UNSUPPORTED`, `ERROR`).

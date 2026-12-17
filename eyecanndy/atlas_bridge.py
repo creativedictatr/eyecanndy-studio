@@ -5,15 +5,23 @@ from __future__ import annotations
 import functools
 import json
 import re
+import site
 import sys
+import sysconfig
 from pathlib import Path
 
 from eyecanndy import core
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 _CHECKOUT_ATLAS = REPO_ROOT / "atlas" / "techniques.json"
-_PREFIX_ATLAS = Path(sys.prefix) / "share" / "eyecanndy-studio" / "atlas" / "techniques.json"
-DEFAULT_ATLAS = _CHECKOUT_ATLAS if _CHECKOUT_ATLAS.is_file() else _PREFIX_ATLAS
+_ATLAS_REL = Path("share") / "eyecanndy-studio" / "atlas" / "techniques.json"
+_ATLAS_CANDIDATES = (
+    _CHECKOUT_ATLAS,
+    Path(sysconfig.get_path("data")) / _ATLAS_REL,
+    Path(site.getuserbase()) / _ATLAS_REL,
+    Path(sys.prefix) / _ATLAS_REL,
+)
+DEFAULT_ATLAS = next((p for p in _ATLAS_CANDIDATES if p.is_file()), _CHECKOUT_ATLAS)
 
 FORMAT_ATLAS_IDS: dict[str, list[str]] = {
     "fast": ["whip-pan", "crash-zoom", "step-print", "one-word-captions"],

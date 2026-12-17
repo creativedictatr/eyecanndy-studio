@@ -73,10 +73,11 @@ def test_qc_silent_requires_allow_silent(tmp_path: Path) -> None:
     assert rep_fail["gates"]["loudness_in_band"] == "FAIL"
 
     rep_ok = qc.audit_video(silent, allow_silent=True)
-    assert rep_ok["status"] == "PASS"
+    assert rep_ok["status"] == "PASS_WITH_SKIPS"
     assert rep_ok["exit_code"] == 0
-    assert rep_ok["gates"]["audio_present"] == "PASS"
-    assert rep_ok["gates"]["loudness_in_band"] == "PASS"
+    assert rep_ok["gates"]["audio_present"] == "SKIPPED"
+    assert rep_ok["gates"]["loudness_in_band"] == "SKIPPED"
+    assert rep_ok["all_gates_run"] is False
 
 
 def test_qc_fails_black_clip(tmp_path: Path) -> None:
@@ -168,10 +169,39 @@ def test_qc_missing_and_hdr_return_exit_2(tmp_path: Path, capsys) -> None:
     )
     rc_hdr = qc.main([str(hdr)])
     rep_hdr_skip = qc.audit_video(hdr, skip_flash=True)
-    assert rep_hdr_skip["status"] == "PASS"
+    assert rep_hdr_skip["status"] == "PASS_WITH_SKIPS"
+    assert rep_hdr_skip["exit_code"] == 0
     assert rep_hdr_skip["metrics"]["flash"]["verdict"] == "SKIPPED"
-    assert rep_hdr_skip["gates"]["no_flash_hazard"] == "PASS"
+    assert rep_hdr_skip["gates"]["no_flash_hazard"] == "SKIPPED"
+    assert rep_hdr_skip["all_gates_run"] is False
     assert rc_hdr == 2
     hdr_res = json.loads(capsys.readouterr().out)
     assert hdr_res["status"] == "UNSUPPORTED"
     assert hdr_res["gates"]["no_flash_hazard"] == "UNSUPPORTED"
+
+
+def test_qc_rejects_same_file_out_nan_and_ffprobe_failure(tmp_path: Path, capsys, monkeypatch) -> None:
+    clip = tmp_path / "demo.mp4"
+    clip.write_bytes(b"original-video-bytes")
+
+    assert qc.main([str(clip), "--out", str(clip)]) == 2
+    capsys.readouterr()
+    assert clip.read_bytes() == b"original-video-bytes"
+
+    link = tmp_path / "demo_link.mp4"
+    link.symlink_to(clip)
+    assert qc.main([str(clip), "--out", str(link)]) == 2
+    capsys.readouterr()
+    assert clip.read_bytes() == b"original-video-bytes"
+
+    nan_rep = qc.audit_video(clip, lufs_min=float("nan"))
+    assert nan_rep["status"] == "ERROR"
+    assert nan_rep["exit_code"] == 2
+
+    def _boom(*args, **kwargs):
+        raise FileNotFoundError("ffprobe missing")
+
+    monkeypatch.setattr(qc.subprocess, "run", _boom)
+    probe_err = qc.audit_video(clip)
+    assert probe_err["status"] == "ERROR"
+    assert probe_err["exit_code"] == 2

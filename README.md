@@ -12,7 +12,7 @@ Standalone SDR video delivery QC CLI (`eyecanndy qc`), self-contained ITU-R BT.1
 Programmatic video tools (Remotion, MoviePy, Manim, FFmpeg scripts, AI video pipelines) render frames cleanly but rarely verify final delivery invariants automatically. `eyecanndy` ships two interoperable layers:
 
 1. **Standalone Delivery QC (`eyecanndy qc`, Python + FFmpeg only — no Node/Chromium needed):**
-   - Audits any rendered `.mp4`/`.mov` for aspect-aware UI safe zones (`9:16`, `4:5`, `1:1`, `16:9`), audio stream presence, EBU R128 loudness (`-16.0` to `-12.0 LUFS`) & true peak (`<= -1.0 dBTP`), unexpected black/freeze frames, and ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1 luminance + saturated-red flashes (`<= 3 flashes/s`, HDR `smpte2084`/`arib-std-b67` fails closed with exit `2`).
+   - Audits any rendered `.mp4`/`.mov` for container stream validity + reference `safe_rect` margin coordinates (`9:16`, `4:5`, `1:1`, `16:9`; pixel-level overlay/face-clearance checks run inside `eyecanndy build`), audio stream presence, EBU R128 loudness (`-16.0` to `-12.0 LUFS`) & true peak (`<= -1.0 dBTP`), unexpected black/freeze frames, and ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1 luminance + saturated-red flashes (`<= 3 flashes/s`, HDR `smpte2084`/`arib-std-b67` fails closed with exit `2`). Skipped gates under `--allow-silent` or `--skip-flash` report `SKIPPED` (`PASS_WITH_SKIPS`) rather than `PASS`.
    - Built to drop directly into GitHub Actions (`examples/ci_video_qc.yml`) or external documentary/rendering pipelines (`docs/FRAMEOPS_INTEGRATION.md`).
 
 2. **227-Entry Film-Technique Atlas & Deterministic Chromium Compositor:**
@@ -103,4 +103,4 @@ Full methodology and per-stage numbers live in [`docs/BENCHMARKS.md`](docs/BENCH
 
 ## License
 
-Code is licensed under the **MIT License** ([`LICENSE`](LICENSE)). Bundled font families (`Poppins`, `Playfair Display`, SIL OFL 1.1) and on-demand SHA-256 verified `YuNet` weights (MIT) are documented in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+Code is licensed under the **MIT License** ([`LICENSE`](LICENSE)). Bundled font families (`Poppins`, `Playfair Display`, SIL OFL 1.1) and on-demand SHA-256 verified `YuNet` weights (MIT) are documented in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); distributed Python wheel/sdist metadata declares `MIT AND OFL-1.1`.

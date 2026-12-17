@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -194,6 +195,12 @@ def test_qc_rejects_same_file_out_nan_and_ffprobe_failure(tmp_path: Path, capsys
     capsys.readouterr()
     assert clip.read_bytes() == b"original-video-bytes"
 
+    hardlink = tmp_path / "demo_hardlink.mp4"
+    os.link(clip, hardlink)
+    assert qc.main([str(clip), "--out", str(hardlink)]) == 2
+    capsys.readouterr()
+    assert clip.read_bytes() == b"original-video-bytes"
+
     nan_rep = qc.audit_video(clip, lufs_min=float("nan"))
     assert nan_rep["status"] == "ERROR"
     assert nan_rep["exit_code"] == 2
@@ -205,3 +212,26 @@ def test_qc_rejects_same_file_out_nan_and_ffprobe_failure(tmp_path: Path, capsys
     probe_err = qc.audit_video(clip)
     assert probe_err["status"] == "ERROR"
     assert probe_err["exit_code"] == 2
+
+    def _timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd="ffprobe", timeout=60)
+
+    monkeypatch.setattr(qc.subprocess, "run", _timeout)
+    timeout_err = qc.audit_video(clip)
+    assert timeout_err["status"] == "ERROR"
+    assert timeout_err["exit_code"] == 2
+
+
+def test_qc_handles_nonfinite_audio_metrics_safely(tmp_path: Path, capsys, monkeypatch) -> None:
+    clip = tmp_path / "valid_header.mp4"
+    _make_clip(clip, video_input="testsrc2=s=384x216:r=24:d=0.45", audio_input="aevalsrc=0.21*sin(2*PI*440*t)|0.21*sin(2*PI*440*t):s=48000:d=0.45")
+
+    monkeypatch.setattr(qc.build, "_integrated_lufs", lambda *a, **kw: float("nan"))
+    monkeypatch.setattr(qc.build, "true_peak_dbtp", lambda *a, **kw: float("inf"))
+    rc = qc.main([str(clip), "--skip-flash", "--json"])
+    assert rc == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["status"] == "FAIL"
+    assert out["gates"]["loudness_in_band"] == "FAIL"
+    assert out["metrics"]["integrated_lufs"] is None
+    assert out["metrics"]["true_peak_dbtp"] is None

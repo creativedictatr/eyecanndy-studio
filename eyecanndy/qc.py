@@ -50,6 +50,13 @@ def _parse_float(raw: object) -> float | None:
         return None
 
 
+def _finite_metric(raw: object) -> float | None:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return None
+    val = float(raw)
+    return val if math.isfinite(val) else None
+
+
 def _probe_video(video: Path) -> dict[str, Any] | None:
     if not video.is_file():
         return None
@@ -158,15 +165,13 @@ def audit_video(
     has_audio = build._has_audio(video)
 
     if has_audio:
-        integrated_lufs = build._integrated_lufs(["-i", str(video)])
-        true_peak_dbtp = build.true_peak_dbtp(["-i", str(video)])
+        integrated_lufs = _finite_metric(build._integrated_lufs(["-i", str(video)]))
+        true_peak_dbtp = _finite_metric(build.true_peak_dbtp(["-i", str(video)]))
         audio_present = "PASS"
         loudness_ok = (
             integrated_lufs is not None
-            and math.isfinite(integrated_lufs)
             and lufs_min <= integrated_lufs <= lufs_max
             and true_peak_dbtp is not None
-            and math.isfinite(true_peak_dbtp)
             and true_peak_dbtp <= max_peak
         )
         loudness_in_band = "PASS" if loudness_ok else "FAIL"

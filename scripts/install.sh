@@ -17,7 +17,7 @@ for arg in "$@"; do
     -h|--help)
       echo "Usage: bash scripts/install.sh [--ml] [--link-skills]"
       echo "  --ml           Install optional faster-whisper, rembg, and onnxruntime into $VENV_DIR"
-      echo "  --link-skills  Symlink skills/eyecanndy-studio into ~/.agents, ~/.claude, ~/.codex, and ~/.gemini"
+      echo "  --link-skills  Symlink all bundled skills into ~/.agents, ~/.claude, ~/.codex, and ~/.gemini"
       exit 0
       ;;
   esac
@@ -62,15 +62,16 @@ echo "[3/5] Fetching pinned CPU YuNet face detector (233 KB, SHA-256 verified)"
 "$VENV_DIR/bin/python" -m eyecanndy fetch-faces || echo "Warning: offline or fetch skipped; captions will still build." >&2
 
 if [[ "$LINK_SKILLS" -eq 1 ]]; then
-  echo "[4/5] Linking eyecanndy-studio skill into installed AI harnesses"
-  SKILL_SRC="$REPO_ROOT/skills/eyecanndy-studio"
+  echo "[4/5] Linking Eyecanndy skill suite into installed AI harnesses"
   for dir in \
     "$HOME/.agents/skills" \
     "$HOME/.claude/skills" \
     "$HOME/.codex/skills" \
     "$HOME/.gemini/antigravity-cli/skills"; do
     mkdir -p "$dir"
-    ln -sfn "$SKILL_SRC" "$dir/eyecanndy-studio"
+    for sk in eyecanndy-studio eyecanndy-effects eyecanndy-realtor; do
+      ln -sfn "$REPO_ROOT/skills/$sk" "$dir/$sk"
+    done
   done
 else
   echo "[4/5] Skipping global skill symlinks (pass --link-skills to install into home dot-dirs)"

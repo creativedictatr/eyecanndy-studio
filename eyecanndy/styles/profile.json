@@ -1,0 +1,58 @@
+{
+ "schema": "eyecanndy-studio-style.v1",
+ "cut": {
+  "max_gap_s": 0.65,
+  "target_gap_s": 0.36,
+  "lead_pad_s": 0.08,
+  "tail_pad_s": 0.2,
+  "split_gap_s": 0.5,
+  "take_similarity": 0.75
+ },
+ "captions": {
+  "words_max": 3,
+  "position": "under_face"
+ },
+ "zoom": {
+  "on": "keywords"
+ },
+ "rules": [
+  {
+   "rule": "captions sit under the face and away from bystander faces",
+   "tag": "empirical_rhythm"
+  },
+  {
+   "rule": "2-3 words on screen at once, at most",
+   "tag": "empirical_rhythm"
+  },
+  {
+   "rule": "zoom only on key words",
+   "tag": "empirical_rhythm"
+  },
+  {
+   "rule": "no dead air or awkward pauses",
+   "tag": "empirical_rhythm"
+  },
+  {
+   "rule": "cut on the beat with every camera move motivated",
+   "tag": "empirical_rhythm"
+  },
+  {
+   "rule": "keyword big, coloured, behind the person (matte depth separation)",
+   "tag": "empirical_rhythm"
+  },
+  {
+   "rule": "the last take of a repeated line is kept; talk between takes cut",
+   "tag": "empirical_rhythm"
+  },
+  {
+   "rule": "spoken items pop in synced to timestamps; negations get a red strike-through",
+   "tag": "empirical_rhythm"
+  },
+  {
+   "rule": "every edit is checked against the graphics library before render; missing graphics are pitched, not built blindly",
+   "tag": "empirical_rhythm"
+  }
+ ],
+ "version": 1,
+ "limit": "Neutral empirical rhythm defaults for Eyecanndy Studio."
+}

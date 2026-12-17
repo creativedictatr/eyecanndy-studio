@@ -1,0 +1,543 @@
+"""Build finished MP4 and binary QC receipt from WORKDIR + PLAN.json."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+from PIL import Image, ImageChops
+
+from eyecanndy import core, music, station
+
+HERE = Path(__file__).resolve().parent
+FLASH_SCREEN = HERE / "flash_screen.py"
+LOUDNORM = "loudnorm=I=-14:TP=-1.5:LRA=11"
+SFX_VOLUME = f"volume={core.SFX_GAIN}"
+MUSIC_UNDER_SPEECH_LU = 8.0
+SFX_UNDER_SPEECH_LU = 8.0
+PLANNED_BLACK_TOL_S = 0.05
+DUCK = "sidechaincompress=threshold=0.05:ratio=3:attack=20:release=400"
+TARGET_I = -14.0
+LIMIT_DBFS = -2.0
+
+
+def sc_pad(duration: float | str) -> str:
+    return f"apad=whole_dur={round(float(duration) + 1.0, 3)}"
+
+
+TO48 = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
+
+
+def _sha(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def _run(cmd: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+
+
+def scan_black_freeze(video: Path, planned: list | tuple = ()) -> tuple[int | None, list[dict]]:
+    r = _run(
+        ["ffmpeg", "-nostats", "-i", str(video), "-vf", "blackdetect=d=0.05:pix_th=0.05,freezedetect=n=0.001:d=0.5", "-an", "-f", "null", "-"]
+    )
+    if r.returncode != 0:
+        return None, []
+    excused = []
+    for m in re.finditer(r"black_start:\s*([\d.]+)\s+black_end:\s*([\d.]+)", r.stderr):
+        a, b = float(m.group(1)), float(m.group(2))
+        if any(w["t"] - PLANNED_BLACK_TOL_S <= a and b <= w["t"] + w["dur"] + PLANNED_BLACK_TOL_S for w in planned):
+            excused.append({"start": a, "end": b})
+    starts = [float(x) for x in re.findall(r"freeze_start:\s*([\d.]+)", r.stderr)]
+    ends = [float(x) for x in re.findall(r"freeze_end:\s*([\d.]+)", r.stderr)]
+    same = sum(any(e["start"] - PLANNED_BLACK_TOL_S <= a and b <= e["end"] + PLANNED_BLACK_TOL_S for e in excused) for a, b in zip(starts, ends))
+    return len(re.findall(r"black_start|freeze_start", r.stderr)) - len(excused) - same, excused
+
+
+def black_or_freeze(video: Path) -> int | None:
+    return scan_black_freeze(video)[0]
+
+
+def flash_screen(video: Path) -> dict | None:
+    """Self-contained ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1 photosensitivity scan."""
+    tool = Path(os.environ.get("EYECANNDY_FLASH_SCREEN") or os.environ.get("MOTIONKIT_FLASH_SCREEN") or FLASH_SCREEN)
+    if not tool.is_file():
+        return None
+    r = _run([sys.executable, str(tool), "--video", str(video)])
+    try:
+        res = json.loads(r.stdout.strip().splitlines()[-1])
+    except (IndexError, ValueError):
+        return None
+    if not isinstance(res, dict) or {"PASS": 0, "FAIL": 1}.get(res.get("verdict"), 2) != r.returncode:
+        return None
+    return {**res, "tool": str(tool), "tool_sha256": _sha(tool)}
+
+
+def _integrated_lufs(src: list[str], pre: str = "") -> float | None:
+    af = (pre + "," if pre else "") + "ebur128"
+    err = _run(["ffmpeg", "-nostats", *src, "-af", af, "-f", "null", "-"]).stderr
+    vals = [ln.split()[1] for ln in err.splitlines() if ln.strip().startswith("I:")]
+    try:
+        return float(vals[-1]) if vals else None
+    except ValueError:
+        return None
+
+
+def true_peak_dbtp(src: list[str], pre: str = "") -> float | None:
+    af = (pre + "," if pre else "") + "ebur128=peak=true"
+    r = _run(["ffmpeg", "-nostats", *src, "-af", af, "-f", "null", "-"])
+    if r.returncode != 0:
+        return None
+    lines = r.stderr.splitlines()
+    at = max((k for k, ln in enumerate(lines) if ln.strip() == "True peak:"), default=None)
+    vals = [ln.split()[1] for ln in lines[at + 1 : at + 3] if ln.strip().startswith("Peak:")] if at is not None else []
+    try:
+        return float(vals[0]) if vals else None
+    except ValueError:
+        return None
+
+
+def _graph_lufs(inputs: list[str], graph: str) -> float | None:
+    err = _run(["ffmpeg", "-nostats", *inputs, "-filter_complex", f"{graph};[o]ebur128[e]", "-map", "[e]", "-f", "null", "-"]).stderr
+    vals = [ln.split()[1] for ln in err.splitlines() if ln.strip().startswith("I:")]
+    try:
+        return float(vals[-1]) if vals else None
+    except ValueError:
+        return None
+
+
+def music_track(work: Path, plan: dict, base_dir: Path) -> Path | None:
+    m = plan.get("music")
+    if not m:
+        return None
+    dst = work / "music.wav"
+    if m["src"] == "synth":
+        music.write_wav(dst, music.synth_bed(plan["duration"] + 0.1, m["bpm"], m["phase"]))
+        return dst
+    src = Path(m["src"])
+    src = src if src.is_absolute() else base_dir / src
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-ss", str(m.get("offset", 0.0)), "-t", str(plan["duration"] + 0.1), "-i", str(src), "-ac", "2", "-ar", "48000", str(dst)],
+        check=True,
+    )
+    return dst
+
+
+def _has_audio(path: Path) -> bool:
+    out = _run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", str(path)]).stdout
+    return bool(out.strip())
+
+
+def second_pass(measure_stderr: str) -> tuple[str, int]:
+    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", measure_stderr, flags=re.DOTALL)
+    if not m:
+        return LOUDNORM, 1
+    j = json.loads(m.group(0))
+    keys = ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")
+    try:
+        finite = all(math.isfinite(float(j[k])) for k in keys)
+    except (KeyError, ValueError):
+        finite = False
+    if not finite:
+        return LOUDNORM, 1
+    measured = (
+        f"{LOUDNORM}:measured_I={j['input_i']}:measured_TP={j['input_tp']}"
+        f":measured_LRA={j['input_lra']}:measured_thresh={j['input_thresh']}"
+        f":offset={j['target_offset']}:linear=true"
+    )
+    return measured, 2
+
+
+def _gain_limiter(measure_stderr: str) -> str:
+    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", measure_stderr, flags=re.DOTALL)
+    gain = round(TARGET_I - float(json.loads(m.group(0))["input_i"]), 2)
+    return (
+        f"volume={gain}dB,aresample=192000,alimiter=limit={10 ** (LIMIT_DBFS / 20):.4f}:level=false:latency=true,"
+        "aresample=48000"
+    )
+
+
+def normalize(audio_in: list[str], mix: str, duration: float | None = None) -> tuple[str, int, str]:
+    def run(flt: str) -> str:
+        return _run(
+            ["ffmpeg", "-nostats", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", *audio_in, "-filter_complex", f"{mix},{flt}:print_format=json[a]", "-map", "[a]", *(["-t", str(duration)] if duration else []), "-f", "null", "-"]
+        ).stderr
+
+    measure = run(LOUDNORM)
+    norm, passes = second_pass(measure)
+    if passes == 1:
+        return norm, 1, "one_pass"
+    ran = re.search(r'"normalization_type"\s*:\s*"(\w+)"', run(norm))
+    if ran is None:
+        return _gain_limiter(measure), 2, "gain_limiter_mode_unread"
+    if ran.group(1) == "linear":
+        return norm, 2, "linear"
+    return _gain_limiter(measure), 2, "gain_limiter"
+
+
+def _composite_frame(job: tuple) -> tuple[float, int, float]:
+    _i, f, matte_p, layers, outd, t, rows, safe, cam, grade, transitions, flash, boxes = job
+    name = Path(f).name
+    base = core.grade(Image.open(f).convert("RGB"), grade)
+    back = Image.open(Path(layers) / "back" / name).convert("RGBA")
+    front = Image.open(Path(layers) / "front" / name).convert("RGBA")
+    shot, matte = core.deliver(base, back, front, Image.open(matte_p).convert("L"), cam, t, transitions, flash)
+    alpha = ImageChops.lighter(back.getchannel("A"), front.getchannel("A"))
+    shot.save(Path(outd) / name, compress_level=1)
+    return (
+        core.face_coverage(front, matte, rows),
+        core.outside_safe(core.camera_alpha(alpha, cam, t), safe),
+        core.faces_covered(front, boxes, back=back, matte=matte, cam=cam, t=t),
+    )
+
+
+def _referenced_asset_paths(el: dict) -> list[str]:
+    out = []
+    if isinstance(el.get("src"), str):
+        out.append(el["src"])
+    if isinstance(el.get("avatar"), str):
+        out.append(el["avatar"])
+    if isinstance(el.get("cards"), list):
+        for c in el["cards"]:
+            if isinstance(c, dict) and isinstance(c.get("src"), str):
+                out.append(c["src"])
+    if isinstance(el.get("strips"), list):
+        for s in el["strips"]:
+            if isinstance(s, dict) and isinstance(s.get("src"), str):
+                out.append(s["src"])
+    return out
+
+
+def _check_approval(approval_path: Path, plan_sha256: str) -> str | None:
+    if not approval_path.is_file():
+        return f"stills approval file missing: {approval_path.name}"
+    try:
+        data = json.loads(approval_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        return f"stills approval unreadable: {exc}"
+    if not isinstance(data, dict) or data.get("schema") != "eyecanndy-stills-approval.v1":
+        return "stills approval invalid schema (expected eyecanndy-stills-approval.v1)"
+    if data.get("status") != "approved":
+        return f"stills approval status is {data.get('status')!r} (expected 'approved')"
+    if data.get("plan_sha256") != plan_sha256:
+        return "stills approval mismatch: plan changed since stills_approval.json"
+    app_dir = approval_path.resolve().parent
+
+    def _contained_file(rel_name: object) -> Path | None:
+        if not isinstance(rel_name, str) or not rel_name.strip():
+            return None
+        p = Path(rel_name)
+        if p.is_absolute():
+            return None
+        candidate = app_dir / p
+        if candidate.is_symlink():
+            return None
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            return None
+        if not resolved.is_relative_to(app_dir) or not resolved.is_file():
+            return None
+        return resolved
+
+    sheet_ref = data.get("stills_sheet")
+    sheet_sha = data.get("stills_sheet_sha256")
+    if not isinstance(sheet_ref, str) or not sheet_ref.strip() or not isinstance(sheet_sha, str) or not sheet_sha.strip():
+        return "stills approval incomplete: stills_sheet and stills_sheet_sha256 must both be set"
+    sheet_p = _contained_file(sheet_ref)
+    if sheet_p is None or _sha(sheet_p) != sheet_sha:
+        return "stills approval mismatch: stills_sheet changed or missing"
+
+    yon_ref = data.get("yon")
+    yon_sha = data.get("yon_sha256")
+    if bool(yon_ref) != bool(yon_sha):
+        return "stills approval incomplete: yon and yon_sha256 must both be set"
+    if yon_ref:
+        yon_p = _contained_file(yon_ref)
+        if yon_p is None or _sha(yon_p) != yon_sha:
+            return "stills approval mismatch: direction file changed or missing"
+    return None
+
+
+def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | None = None) -> dict:
+    work, plan_path, out = work.resolve(), plan_path.resolve(), out.resolve()
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    shape = plan if isinstance(plan, dict) else {}
+    fps = shape.get("fps")
+    frames = sorted((work / "frames").glob("*.png"))
+    mattes = [work / "matte" / f.name for f in frames]
+    words = json.loads((work / "words.json").read_text(encoding="utf-8"))
+    base_dir = plan_path.resolve().parent
+    plan_sha = _sha(plan_path)
+    rec: dict = {
+        "plan_sha256": plan_sha,
+        "frames_expected": len(frames),
+        "plan_errors": core.validate_plan(plan, len(frames), len(words)),
+        "n_words": len(words),
+    }
+    sibling_app = plan_path.parent / "stills_approval.json"
+    target_approval = require_approval if require_approval is not None else (sibling_app if sibling_app.is_file() else None)
+    if target_approval is not None:
+        app_err = _check_approval(Path(target_approval).resolve(), plan_sha)
+        if app_err:
+            rec["approval_verified"] = False
+            rec["plan_errors"].append(app_err)
+        else:
+            rec["approval_verified"] = True
+    for el in shape.get("elements") if isinstance(shape.get("elements"), list) else []:
+        if not isinstance(el, dict):
+            continue
+        for asset_rel in _referenced_asset_paths(el):
+            if asset_rel.startswith("data:image/"):
+                continue
+            if "://" in asset_rel or asset_rel.startswith("data:"):
+                rec["plan_errors"].append(f"{el.get('id', '?')}: unsupported image URL scheme: {asset_rel}")
+                continue
+            ap = Path(asset_rel)
+            if ap.is_absolute():
+                rec["plan_errors"].append(f"{el.get('id', '?')}: image path must be inside plan dir: {asset_rel}")
+                continue
+            target = base_dir / ap
+            try:
+                resolved_target = target.resolve()
+            except OSError:
+                rec["plan_errors"].append(f"{el.get('id', '?')}: image path unreadable: {asset_rel}")
+                continue
+            if target.is_symlink() or not resolved_target.is_relative_to(base_dir) or not resolved_target.is_file():
+                rec["plan_errors"].append(f"{el.get('id', '?')}: image not found or escapes plan dir: {asset_rel}")
+
+    receipt = work / "prep_receipt.json"
+    rec["fps_checked_against_prep"] = False
+    prep_fps: float | None = None
+    why = ""
+    try:
+        receipt_text: str | None = receipt.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        receipt_text = None
+    except OSError as e:
+        receipt_text, why = "", f"unreadable: {e.strerror or e}"
+    except UnicodeDecodeError:
+        receipt_text, why = "", "unreadable: not UTF-8"
+    if receipt_text is not None:
+        try:
+            raw = json.loads(receipt_text).get("fps") if receipt_text else None
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                prep_fps = float(raw)
+            elif not why:
+                why = f"fps is {raw!r}"
+        except (ValueError, AttributeError, OverflowError) as e:
+            why = f"unreadable: {type(e).__name__}"
+        if prep_fps is None or not math.isfinite(prep_fps) or prep_fps <= 0:
+            rec["plan_errors"].append(f"prep_receipt.json gives no valid fps ({why or prep_fps})")
+        elif not core._num(fps):
+            pass
+        elif abs(prep_fps - fps) > 1e-6:
+            rec["fps_checked_against_prep"] = True
+            rec["plan_errors"].append(f"plan fps {fps} != prep fps {prep_fps:g}")
+        else:
+            rec["fps_checked_against_prep"] = True
+
+    missing = [m.name for m in mattes if not m.is_file()]
+    if missing:
+        rec["plan_errors"].append(f"{len(missing)} matte frames missing (first {missing[0]})")
+    faces = None
+    try:
+        faces = core.read_faces(work, len(frames))
+    except ValueError as err:
+        rec["plan_errors"].append(str(err))
+    probe = None
+    if shape and not missing and not any(e.startswith("qa.face_rows") for e in rec["plan_errors"]):
+        r0, r1 = plan["qa"]["face_rows"]
+        probe = core.face_probe_row(mattes[:: max(1, len(mattes) // 30)])
+        if probe is not None and not r0 <= probe <= r1:
+            rec["plan_errors"].append(
+                f"qa.face_rows [{r0}, {r1}] miss head row {probe} (matte top + 10%)"
+            )
+    if rec["plan_errors"]:
+        rec.update(core.gates(rec))
+        return rec
+
+    w, h = plan["size"]
+    qa = plan["qa"]
+    rows = tuple(qa["face_rows"])
+    safe, floor = core.effective_safe(qa["safe"], w, h)
+    runtime = dict(
+        plan,
+        base_dir=str(base_dir),
+        n_frames=len(frames),
+        frames_url=(work / "frames").resolve().as_uri() + "/",
+        track=core.head_track(mattes, rows),
+    )
+    (work / "layers").mkdir(exist_ok=True)
+    (work / "out").mkdir(exist_ok=True)
+    for old in [*(work / "layers").glob("*/*.png"), *(work / "out").glob("*.png")]:
+        old.unlink()
+    runtime_path = work / "plan_runtime.json"
+    runtime_path.write_text(json.dumps(runtime), encoding="utf-8")
+    r = subprocess.run(
+        ["node", str(HERE / "render.js"), str(runtime_path), str(work / "layers"), f"--base-dir={base_dir}"],
+        capture_output=True,
+        text=True,
+        cwd=HERE,
+        env=station.node_env(HERE),
+        check=False,
+    )
+    if r.returncode:
+        raise RuntimeError((r.stderr or r.stdout)[-2000:])
+    rec.update(json.loads(r.stdout.strip().splitlines()[-1]))
+    layers = rec["render"].values()
+    texts = [t for lay in layers for t in lay.get("text_px", [])]
+    smallest = min(texts, key=lambda t: t[1]) if texts else (None, None)
+    rec["text"] = {
+        "min_px": smallest[1],
+        "smallest_id": smallest[0],
+        "required_px": core.min_text_px(w, h),
+        "images_not_measured": sorted(i for lay in layers for i in lay.get("images", [])),
+    }
+    peak, at, ids = core.concurrency(plan["elements"], fps, len(frames))
+    rec["max_concurrent_graphics"] = peak
+    rec["busiest"] = {"t": at, "ids": ids}
+
+    cam = plan.get("camera", {})
+    rec["camera_edge_frames"] = core.camera_edge_frames(cam, w, h, fps, len(frames))
+    outd = work / "out"
+    outd.mkdir(exist_ok=True)
+    t0 = time.time()
+    cuts = core.freeze_cuts(plan.get("transitions"), frames, mattes, fps, plan.get("grade"))
+    jobs = [
+        (i, str(f), str(mattes[i]), str(work / "layers"), str(outd), i / fps, rows, tuple(safe), cam, plan.get("grade"), cuts, plan.get("flash"), faces[i] if faces else [])
+        for i, f in enumerate(frames)
+    ]
+    workers = max(1, int(station.load().get("workers", 1)))
+    if workers > 1:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            done = list(pool.map(_composite_frame, jobs, chunksize=8))
+    else:
+        done = [_composite_frame(j) for j in jobs]
+    face = [d[0] for d in done]
+    outside = [d[1] for d in done]
+    others = [d[2] for d in done]
+    rec["composite_workers"] = workers
+    rec["composite_ms_per_frame"] = round((time.time() - t0) * 1000 / len(frames))
+    rec["qa"] = {
+        "face_rows": list(rows),
+        "face_probe_row": probe,
+        "safe_rect_plan": list(qa["safe"]),
+        "safe_floor": list(floor) if floor else None,
+        "face_covered_by_graphics_max": round(max(face), 4),
+        "face_covered_frames_over_2pct": sum(c > 0.02 for c in face),
+        "faces_measured": faces is not None,
+        "faces_found": sum(len(fr) for fr in faces) if faces is not None else None,
+        "faces_covered_max": round(max(others), 4),
+        "faces_covered_frames_over_2pct": sum(c > 0.02 for c in others),
+        "safe_rect": list(safe),
+        "graphics_px_outside_safe_max": max(outside),
+        "frames_with_graphics_outside_safe": sum(o > 0 for o in outside),
+    }
+
+    left, right = core.mix_sfx(plan.get("sfx", []), plan["duration"])
+    sfx_wav = work / "sfx.wav"
+    core.write_wav(sfx_wav, left, right)
+    speech = work / "base.mp4"
+    rec["has_speech"] = speech.exists() and _has_audio(speech)
+    bed = music_track(work, plan, plan_path.resolve().parent)
+    if bed is not None:
+        m_lufs = _integrated_lufs(["-i", str(bed)])
+        s_ref = _integrated_lufs(["-i", str(speech)]) if rec["has_speech"] else None
+        target = (s_ref - MUSIC_UNDER_SPEECH_LU) if s_ref is not None else -20.0
+        gain = round(target - m_lufs, 2) if m_lufs is not None else -20.0
+        rec["music"] = {**plan["music"], "gain_db": gain, "bed_lufs": m_lufs}
+        mvol = f"volume={gain}dB"
+    sfx_gain = core.SFX_GAIN
+    sfx_vol = SFX_VOLUME
+    s_lufs: float | None = None
+    if rec["has_speech"]:
+        s_lufs = _integrated_lufs(["-i", str(speech)], "volume=1.0")
+        raw_sfx_lufs = _integrated_lufs(["-i", str(sfx_wav)], SFX_VOLUME)
+        if s_lufs is not None and raw_sfx_lufs is not None and (s_lufs - raw_sfx_lufs) < SFX_UNDER_SPEECH_LU:
+            sfx_gain = round(core.SFX_GAIN * (10 ** ((s_lufs - SFX_UNDER_SPEECH_LU - raw_sfx_lufs) / 20.0)), 4)
+            sfx_gain = max(0.01, min(core.SFX_GAIN, sfx_gain))
+            sfx_vol = f"volume={sfx_gain}"
+        rec["sfx_gain"] = sfx_gain
+    if rec["has_speech"] and bed is not None:
+        audio_in = ["-i", str(speech), "-i", str(sfx_wav), "-i", str(bed)]
+        mix = f"[1:a]{TO48},asplit=2[a0][sk];[sk]{sc_pad(plan['duration'])}[sc];[2:a]{sfx_vol}[a1];[3:a]{TO48},{mvol}[m0];[m0][sc]{DUCK}[md];[a0][a1][md]amix=inputs=3:normalize=0"
+        x_lufs = _graph_lufs(
+            ["-i", str(speech), "-i", str(sfx_wav), "-i", str(bed)],
+            f"[0:a]{TO48},{sc_pad(plan['duration'])}[sc];[1:a]{sfx_vol}[x];[2:a]{TO48},{mvol}[m0];[m0][sc]{DUCK}[md];[x][md]amix=inputs=2:normalize=0[o]",
+        )
+        rec["speech_lufs"], rec["sfx_lufs"] = s_lufs, x_lufs
+        rec["speech_minus_sfx_lu"] = round(s_lufs - x_lufs, 2) if s_lufs is not None and x_lufs is not None else None
+    elif bed is not None:
+        audio_in = ["-i", str(sfx_wav), "-i", str(bed)]
+        mix = f"[1:a]{sfx_vol}[a1];[2:a]{TO48},{mvol}[m0];[a1][m0]amix=inputs=2:normalize=0"
+    elif rec["has_speech"]:
+        audio_in = ["-i", str(speech), "-i", str(sfx_wav)]
+        mix = f"[1:a]volume=1.0[a0];[2:a]{sfx_vol}[a1];[a0][a1]amix=inputs=2:normalize=0"
+        x_lufs = _integrated_lufs(["-i", str(sfx_wav)], sfx_vol)
+        rec["speech_lufs"], rec["sfx_lufs"] = s_lufs, x_lufs
+        rec["speech_minus_sfx_lu"] = round(s_lufs - x_lufs, 2) if s_lufs is not None and x_lufs is not None else None
+    else:
+        audio_in = ["-i", str(sfx_wav)]
+        mix = "[1:a]anull"
+
+    norm, rec["loudnorm_passes"], rec["loudness_mode"] = normalize(audio_in, mix, plan["duration"])
+    out.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y", "-framerate", str(fps), "-i", str(outd / "%05d.png"), *audio_in,
+            "-filter_complex", f"{mix},{norm}[a]", "-map", "0:v", "-map", "[a]", "-c:v", "libx264",
+            "-crf", "16", "-preset", "slow", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+            "-shortest", str(out),
+        ],
+        check=True,
+    )
+
+    probe_out = _run(
+        ["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(out)]
+    ).stdout.strip()
+    black_or_freeze_events, planned_black = scan_black_freeze(out, plan.get("black", []))
+    rec.update(
+        {
+            "frames_in_file": int(probe_out or 0),
+            "loudness_lufs": _integrated_lufs(["-i", str(out)]),
+            "true_peak_dbtp": true_peak_dbtp(["-i", str(out)]),
+            "black_or_freeze_events": black_or_freeze_events,
+            "planned_black": planned_black,
+            "flash_screen": flash_screen(out),
+            "sync": core.sync_table(plan["elements"], words, fps),
+            "output_sha256": _sha(out),
+        }
+    )
+    rec.update(core.gates(rec))
+    return rec
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="eyecanndy build", description="Build finished MP4 and binary QC receipt.")
+    ap.add_argument("work", type=Path)
+    ap.add_argument("plan", type=Path)
+    ap.add_argument("out", type=Path)
+    ap.add_argument("--require-approval", type=Path, default=None, help="verify matching stills_approval.json before building")
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as exc:
+        return 2 if exc.code else 0
+
+    rec = build(args.work, args.plan, args.out, require_approval=args.require_approval)
+    (args.work / "build_receipt.json").write_text(json.dumps(rec, indent=1, ensure_ascii=False), encoding="utf-8")
+    keys = ("status", "gates", "qa", "loudness_lufs", "speech_minus_sfx_lu", "frames_in_file")
+    print(json.dumps({k: rec.get(k) for k in keys}, ensure_ascii=False))
+    return 0 if rec["status"] == "OFFLINE_VERIFIED" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

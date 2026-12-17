@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eyecanndy-studio"
+version = "2.0.0"
+description = "227-entry audited film-technique atlas + deterministic AI video compositor, constructor UI, and 12-gate QC engine."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT AND OFL-1.1" }
+keywords = ["video-editing", "motion-graphics", "ffmpeg", "playwright", "davinci-resolve", "wcag"]
+dependencies = [
+  "pillow>=10.0",
+  "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+ml = [
+  "faster-whisper>=1.0",
+  "rembg>=2.0",
+  "onnxruntime>=1.17",
+]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.6",
+]
+
+[project.scripts]
+eyecanndy = "eyecanndy.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["eyecanndy*"]
+
+[tool.setuptools.package-data]
+eyecanndy = [
+  "comp.html",
+  "render.js",
+  "fonts/*",
+  "styles/*.json",
+  "resolve/*.py",
+]

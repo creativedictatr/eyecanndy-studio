@@ -1,0 +1,23 @@
+.cache/
+.ruff_cache/
+__pycache__/
+.claude/
+kaynak-gorsel/gorsel/
+# sandbox placeholders
+.bash_profile
+.bashrc
+.gitconfig
+.gitmodules
+.idea
+.mcp.json
+.profile
+.ripgreprc
+.vscode
+.zprofile
+.zshrc
+AGENT_STOP
+*.egg-info/
+.pytest_cache/
+dist/
+build/
+node_modules/

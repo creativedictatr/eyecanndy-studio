@@ -13,13 +13,17 @@ from eyecanndy import (
     autoedit,
     autoplan,
     build,
+    effects,
     faces,
     flash_screen,
     inbox,
     parity,
+    qc,
     rea_bridge,
+    realtor,
     resolve_handoff,
     review,
+    skills_cli,
     station,
     still,
     studio,
@@ -27,7 +31,7 @@ from eyecanndy import (
 
 
 def _cmd_atlas(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(prog="eyecanndy atlas", description="Search or plan with the 227-entry film atlas.")
+    ap = argparse.ArgumentParser(prog="eyecanndy atlas", description="Search, inspect, or plan with the 227-entry film atlas.")
     sub = ap.add_subparsers(dest="sub", required=True)
     s = sub.add_parser("search")
     s.add_argument("query", nargs="?", default=None)
@@ -35,6 +39,8 @@ def _cmd_atlas(argv: list[str]) -> int:
     s.add_argument("--role")
     s.add_argument("--ffmpeg", action="store_true")
     s.add_argument("--limit", type=int, default=20)
+    sh = sub.add_parser("show")
+    sh.add_argument("id")
     p = sub.add_parser("plan")
     p.add_argument("brief")
     a = ap.parse_args(argv)
@@ -46,8 +52,29 @@ def _cmd_atlas(argv: list[str]) -> int:
             has_ffmpeg=True if a.ffmpeg else None,
             limit=a.limit,
         )
-        rows = [{"id": t["id"], "name": t["name"], "family": t["family"], "role": t.get("short_form_role"), "ffmpeg": bool(t.get("ffmpeg"))} for t in hits]
+        rows = [
+            {
+                "id": t["id"],
+                "name": t["name"],
+                "family": t["family"],
+                "role": t.get("short_form_role"),
+                "ffmpeg": bool(t.get("ffmpeg")),
+                "inputs": effects.effect_input_mode(t),
+                "has_web": bool(t.get("web_mechanism")),
+                "kinetik_effect": t.get("kinetik_effect"),
+                "has_risk_notes": bool(t.get("risk_notes")),
+            }
+            for t in hits
+        ]
         print(json.dumps({"count": len(rows), "techniques": rows}, indent=1, ensure_ascii=False))
+        return 0
+    if a.sub == "show":
+        tech = effects.inspect_technique(a.id)
+        if tech is None:
+            print(json.dumps({"error": f"technique not found: {a.id}"}, ensure_ascii=False), file=sys.stderr)
+            return 2
+        payload = {**tech, "inputs": effects.effect_input_mode(tech)}
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
         return 0
     print(json.dumps(atlas_bridge.shot_plan(a.brief), indent=1, ensure_ascii=False))
     return 0
@@ -101,15 +128,19 @@ def main(argv: list[str] | None = None) -> int:
         "doctor": lambda rest: station.main(["doctor", *rest]),
         "atlas": _cmd_atlas,
         "compare": parity.main,
+        "effect": effects.main,
         "studio": studio.main,
         "autoedit": autoedit.main,
         "autocut": autocut.main,
         "plan": _cmd_plan,
+        "qc": qc.main,
+        "realtor": realtor.main,
         "stills": _cmd_stills,
         "build": build.main,
         "review": review.main,
         "inbox": inbox.main,
         "resolve": resolve_handoff.main,
+        "skills": skills_cli.main,
         "flash-scan": flash_screen.main,
         "fetch-faces": lambda rest: faces.main(["fetch", *rest]),
     }

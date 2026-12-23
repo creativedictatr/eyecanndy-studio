@@ -24,13 +24,21 @@ SCANNED_ROOTS = (
     "scripts",
     "skills",
     "docs",
+    "examples",
     "tests",
+    ".github",
+    ".claude-plugin",
+    "AGENTS.md",
     "README.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "CHANGELOG.md",
+    "THIRD_PARTY_NOTICES.md",
     "pyproject.toml",
     "LICENSE",
 )
 
-TEXT_SUFFIXES = {".py", ".js", ".html", ".md", ".toml", ".sh", ".json", ".txt", ""}
+TEXT_SUFFIXES = {".py", ".js", ".html", ".md", ".toml", ".sh", ".json", ".txt", ".yml", ".yaml", ""}
 MEDIA_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".mov", ".mkv", ".wav", ".mp3", ".webm"}
 
 
@@ -110,3 +118,10 @@ def test_resolve_handoff_find_run_supports_stills_first_build(tmp_path: Path) ->
         encoding="utf-8",
     )
     assert resolve_handoff.find_run(run_dir) == (plan_p, rec_p, master_p)
+
+
+def test_license_is_canonical_mit() -> None:
+    lic = (REPO_ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert lic.startswith("MIT License\n")
+    assert "Third-party assets" not in lic
+    assert (REPO_ROOT / "THIRD_PARTY_NOTICES.md").is_file()

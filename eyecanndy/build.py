@@ -20,14 +20,14 @@ from eyecanndy import core, music, station
 
 HERE = Path(__file__).resolve().parent
 FLASH_SCREEN = HERE / "flash_screen.py"
-LOUDNORM = "loudnorm=I=-14:TP=-1.5:LRA=11"
+LOUDNORM = "loudnorm=I=-14:TP=-2.5:LRA=11"
 SFX_VOLUME = f"volume={core.SFX_GAIN}"
 MUSIC_UNDER_SPEECH_LU = 8.0
 SFX_UNDER_SPEECH_LU = 8.0
 PLANNED_BLACK_TOL_S = 0.05
 DUCK = "sidechaincompress=threshold=0.05:ratio=3:attack=20:release=400"
 TARGET_I = -14.0
-LIMIT_DBFS = -2.0
+LIMIT_DBFS = -2.5
 
 
 def sc_pad(duration: float | str) -> str:
@@ -172,6 +172,13 @@ def normalize(audio_in: list[str], mix: str, duration: float | None = None) -> t
         ).stderr
 
     measure = run(LOUDNORM)
+    m_sil = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", measure, flags=re.DOTALL)
+    if m_sil:
+        try:
+            if not math.isfinite(float(json.loads(m_sil.group(0))["input_i"])):
+                return "anull", 0, "silent_passthrough"
+        except (KeyError, ValueError, TypeError):
+            pass
     norm, passes = second_pass(measure)
     if passes == 1:
         return norm, 1, "one_pass"
@@ -267,7 +274,7 @@ def _check_approval(approval_path: Path, plan_sha256: str) -> str | None:
     return None
 
 
-def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | None = None) -> dict:
+def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | None = None, allow_silent: bool = False) -> dict:
     work, plan_path, out = work.resolve(), plan_path.resolve(), out.resolve()
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
     shape = plan if isinstance(plan, dict) else {}
@@ -467,39 +474,52 @@ def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | No
             sfx_gain = max(0.01, min(core.SFX_GAIN, sfx_gain))
             sfx_vol = f"volume={sfx_gain}"
         rec["sfx_gain"] = sfx_gain
-    if rec["has_speech"] and bed is not None:
-        audio_in = ["-i", str(speech), "-i", str(sfx_wav), "-i", str(bed)]
-        mix = f"[1:a]{TO48},asplit=2[a0][sk];[sk]{sc_pad(plan['duration'])}[sc];[2:a]{sfx_vol}[a1];[3:a]{TO48},{mvol}[m0];[m0][sc]{DUCK}[md];[a0][a1][md]amix=inputs=3:normalize=0"
-        x_lufs = _graph_lufs(
-            ["-i", str(speech), "-i", str(sfx_wav), "-i", str(bed)],
-            f"[0:a]{TO48},{sc_pad(plan['duration'])}[sc];[1:a]{sfx_vol}[x];[2:a]{TO48},{mvol}[m0];[m0][sc]{DUCK}[md];[x][md]amix=inputs=2:normalize=0[o]",
+    no_audio = not rec["has_speech"] and bed is None and not plan.get("sfx")
+    if no_audio:
+        rec["loudnorm_passes"], rec["loudness_mode"] = 0, "silent_no_audio"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            [
+                "ffmpeg", "-v", "error", "-y", "-framerate", str(fps), "-i", str(outd / "%05d.png"),
+                "-c:v", "libx264", "-crf", "16", "-preset", "slow", "-pix_fmt", "yuv420p", "-an",
+                str(out),
+            ],
+            check=True,
         )
-        rec["speech_lufs"], rec["sfx_lufs"] = s_lufs, x_lufs
-        rec["speech_minus_sfx_lu"] = round(s_lufs - x_lufs, 2) if s_lufs is not None and x_lufs is not None else None
-    elif bed is not None:
-        audio_in = ["-i", str(sfx_wav), "-i", str(bed)]
-        mix = f"[1:a]{sfx_vol}[a1];[2:a]{TO48},{mvol}[m0];[a1][m0]amix=inputs=2:normalize=0"
-    elif rec["has_speech"]:
-        audio_in = ["-i", str(speech), "-i", str(sfx_wav)]
-        mix = f"[1:a]volume=1.0[a0];[2:a]{sfx_vol}[a1];[a0][a1]amix=inputs=2:normalize=0"
-        x_lufs = _integrated_lufs(["-i", str(sfx_wav)], sfx_vol)
-        rec["speech_lufs"], rec["sfx_lufs"] = s_lufs, x_lufs
-        rec["speech_minus_sfx_lu"] = round(s_lufs - x_lufs, 2) if s_lufs is not None and x_lufs is not None else None
     else:
-        audio_in = ["-i", str(sfx_wav)]
-        mix = "[1:a]anull"
+        if rec["has_speech"] and bed is not None:
+            audio_in = ["-i", str(speech), "-i", str(sfx_wav), "-i", str(bed)]
+            mix = f"[1:a]{TO48},asplit=2[a0][sk];[sk]{sc_pad(plan['duration'])}[sc];[2:a]{sfx_vol}[a1];[3:a]{TO48},{mvol}[m0];[m0][sc]{DUCK}[md];[a0][a1][md]amix=inputs=3:normalize=0"
+            x_lufs = _graph_lufs(
+                ["-i", str(speech), "-i", str(sfx_wav), "-i", str(bed)],
+                f"[0:a]{TO48},{sc_pad(plan['duration'])}[sc];[1:a]{sfx_vol}[x];[2:a]{TO48},{mvol}[m0];[m0][sc]{DUCK}[md];[x][md]amix=inputs=2:normalize=0[o]",
+            )
+            rec["speech_lufs"], rec["sfx_lufs"] = s_lufs, x_lufs
+            rec["speech_minus_sfx_lu"] = round(s_lufs - x_lufs, 2) if s_lufs is not None and x_lufs is not None else None
+        elif bed is not None:
+            audio_in = ["-i", str(sfx_wav), "-i", str(bed)]
+            mix = f"[1:a]{sfx_vol}[a1];[2:a]{TO48},{mvol}[m0];[a1][m0]amix=inputs=2:normalize=0"
+        elif rec["has_speech"]:
+            audio_in = ["-i", str(speech), "-i", str(sfx_wav)]
+            mix = f"[1:a]volume=1.0[a0];[2:a]{sfx_vol}[a1];[a0][a1]amix=inputs=2:normalize=0"
+            x_lufs = _integrated_lufs(["-i", str(sfx_wav)], sfx_vol)
+            rec["speech_lufs"], rec["sfx_lufs"] = s_lufs, x_lufs
+            rec["speech_minus_sfx_lu"] = round(s_lufs - x_lufs, 2) if s_lufs is not None and x_lufs is not None else None
+        else:
+            audio_in = ["-i", str(sfx_wav)]
+            mix = "[1:a]anull"
 
-    norm, rec["loudnorm_passes"], rec["loudness_mode"] = normalize(audio_in, mix, plan["duration"])
-    out.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        [
-            "ffmpeg", "-v", "error", "-y", "-framerate", str(fps), "-i", str(outd / "%05d.png"), *audio_in,
-            "-filter_complex", f"{mix},{norm}[a]", "-map", "0:v", "-map", "[a]", "-c:v", "libx264",
-            "-crf", "16", "-preset", "slow", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-            "-shortest", str(out),
-        ],
-        check=True,
-    )
+        norm, rec["loudnorm_passes"], rec["loudness_mode"] = normalize(audio_in, mix, plan["duration"])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            [
+                "ffmpeg", "-v", "error", "-y", "-framerate", str(fps), "-i", str(outd / "%05d.png"), *audio_in,
+                "-filter_complex", f"{mix},{norm}[a]", "-map", "0:v", "-map", "[a]", "-c:v", "libx264",
+                "-crf", "16", "-preset", "slow", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                "-shortest", str(out),
+            ],
+            check=True,
+        )
 
     probe_out = _run(
         ["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(out)]
@@ -508,16 +528,17 @@ def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | No
     rec.update(
         {
             "frames_in_file": int(probe_out or 0),
-            "loudness_lufs": _integrated_lufs(["-i", str(out)]),
-            "true_peak_dbtp": true_peak_dbtp(["-i", str(out)]),
+            "loudness_lufs": None if no_audio else _integrated_lufs(["-i", str(out)]),
+            "true_peak_dbtp": None if no_audio else true_peak_dbtp(["-i", str(out)]),
             "black_or_freeze_events": black_or_freeze_events,
             "planned_black": planned_black,
             "flash_screen": flash_screen(out),
             "sync": core.sync_table(plan["elements"], words, fps),
             "output_sha256": _sha(out),
+            "allow_silent": bool(allow_silent),
         }
     )
-    rec.update(core.gates(rec))
+    rec.update(core.gates(rec, allow_silent=allow_silent))
     return rec
 
 
@@ -527,16 +548,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("plan", type=Path)
     ap.add_argument("out", type=Path)
     ap.add_argument("--require-approval", type=Path, default=None, help="verify matching stills_approval.json before building")
+    ap.add_argument("--allow-silent", action="store_true", help="skip loudness_in_band when build has no audio stream")
     try:
         args = ap.parse_args(argv)
     except SystemExit as exc:
         return 2 if exc.code else 0
 
-    rec = build(args.work, args.plan, args.out, require_approval=args.require_approval)
+    rec = build(args.work, args.plan, args.out, require_approval=args.require_approval, allow_silent=args.allow_silent)
     (args.work / "build_receipt.json").write_text(json.dumps(rec, indent=1, ensure_ascii=False), encoding="utf-8")
     keys = ("status", "gates", "qa", "loudness_lufs", "speech_minus_sfx_lu", "frames_in_file")
     print(json.dumps({k: rec.get(k) for k in keys}, ensure_ascii=False))
-    return 0 if rec["status"] == "OFFLINE_VERIFIED" else 1
+    return 0 if rec["status"] in ("OFFLINE_VERIFIED", "OFFLINE_VERIFIED_WITH_SKIPS") else 1
 
 
 if __name__ == "__main__":

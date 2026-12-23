@@ -1,0 +1,21 @@
+{
+  "name": "eyecanndy-studio",
+  "owner": {
+    "name": "No3214",
+    "url": "https://github.com/creativedictatr"
+  },
+  "metadata": {
+    "description": "Eyecanndy Studio: 227-entry audited film-technique atlas, 83 runnable FFmpeg effects, real-estate 3D tour builder, deterministic Chromium compositor, and standalone SDR video QC.",
+    "version": "2.2.0"
+  },
+  "plugins": [
+    {
+      "name": "eyecanndy-studio",
+      "source": "./",
+      "description": "Bundles three agent skills (eyecanndy-studio, eyecanndy-effects, eyecanndy-realtor) backed by the Eyecanndy CLI, 227-technique atlas, 83 executable FFmpeg routes, multi-room B-roll tour assembly, and WCAG/EBU R128 QC.",
+      "version": "2.2.0",
+      "category": "video",
+      "keywords": ["video-editing", "film-techniques", "ffmpeg", "real-estate-video", "video-qc", "wcag", "davinci-resolve"]
+    }
+  ]
+}

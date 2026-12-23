@@ -740,12 +740,14 @@ def _text_ok(text: dict | None) -> bool:
     return text.get("min_px") is None or text["min_px"] >= text["required_px"]
 
 
-def gates(rec: dict) -> dict:
+def gates(rec: dict, *, allow_silent: bool | None = None) -> dict:
     qa = rec.get("qa", {})
     fl = rec.get("flash_screen") or {}
     txt = rec.get("text")
     sync = rec.get("sync")
     speech_applicable = rec.get("has_speech") is not False
+    eff_allow_silent = bool(rec.get("allow_silent")) if allow_silent is None else bool(allow_silent)
+    silent_allowed = eff_allow_silent and rec.get("loudness_mode") == "silent_no_audio"
 
     g = {
         "plan_valid": rec.get("plan_errors") == [],
@@ -756,10 +758,14 @@ def gates(rec: dict) -> dict:
         "face_clear": qa.get("face_covered_frames_over_2pct", 1) == 0
         and (not qa.get("faces_measured") or qa.get("faces_covered_frames_over_2pct", 1) == 0),
         "inside_safe": qa.get("graphics_px_outside_safe_max", 1) == 0,
-        "loudness_in_band": rec.get("loudness_lufs") is not None
-        and -16.0 <= rec["loudness_lufs"] <= -12.0
-        and rec.get("true_peak_dbtp") is not None
-        and rec["true_peak_dbtp"] <= TRUE_PEAK_MAX,
+        "loudness_in_band": True
+        if silent_allowed
+        else (
+            rec.get("loudness_lufs") is not None
+            and -16.0 <= rec["loudness_lufs"] <= -12.0
+            and rec.get("true_peak_dbtp") is not None
+            and rec["true_peak_dbtp"] <= TRUE_PEAK_MAX
+        ),
         "no_black_or_freeze": rec.get("black_or_freeze_events", 1) == 0,
         "no_flash_hazard": fl.get("verdict") == "PASS",
         "speech_dominant": rec.get("n_words") == 0
@@ -806,10 +812,10 @@ def gates(rec: dict) -> dict:
             "threshold": "0 opaque pixels outside aspect safe rect",
         },
         "loudness_in_band": {
-            "status": "PASS" if g["loudness_in_band"] else "FAIL",
-            "applicable": True,
+            "status": "SKIPPED" if silent_allowed else ("PASS" if g["loudness_in_band"] else "FAIL"),
+            "applicable": not silent_allowed,
             "measured": {"lufs": rec.get("loudness_lufs"), "true_peak_dbtp": rec.get("true_peak_dbtp")},
-            "threshold": f"-16.0..-12.0 LUFS and <= {TRUE_PEAK_MAX} dBTP",
+            "threshold": "skipped (--allow-silent)" if silent_allowed else f"-16.0..-12.0 LUFS and <= {TRUE_PEAK_MAX} dBTP",
         },
         "no_black_or_freeze": {
             "status": "PASS" if g["no_black_or_freeze"] else "FAIL",
@@ -849,15 +855,21 @@ def gates(rec: dict) -> dict:
         },
     }
 
-    warnings = [w for w in (rec.get("warnings") or []) if not w.startswith("face_clear:")]
+    warnings = [w for w in (rec.get("warnings") or []) if not w.startswith(("face_clear:", "loudness_in_band:"))]
     if not qa.get("faces_measured"):
         warnings.append("face_clear: faces not measured; passer-by check did not run")
     elif qa.get("faces_found") == 0:
         warnings.append("face_clear: face detector found no face; treat as unmeasured")
+    if silent_allowed:
+        warnings.append("loudness_in_band: skipped under allow_silent (no audio stream)")
+    gate_map = {k: "PASS" if v else "FAIL" for k, v in g.items()}
+    if silent_allowed:
+        gate_map["loudness_in_band"] = "SKIPPED"
+    ok_status = "OFFLINE_VERIFIED_WITH_SKIPS" if silent_allowed else "OFFLINE_VERIFIED"
     return {
-        "gates": {k: "PASS" if v else "FAIL" for k, v in g.items()},
+        "gates": gate_map,
         "gate_details": details,
         "verification_scope": "offline_automated",
-        "status": "OFFLINE_VERIFIED" if all(g.values()) else "FAIL",
+        "status": ok_status if all(g.values()) else "FAIL",
         "warnings": warnings,
     }

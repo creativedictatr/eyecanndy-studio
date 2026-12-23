@@ -356,6 +356,16 @@ pre{{background:#090b10;border:1px solid #253044;border-radius:10px;padding:14px
     return target
 
 
+def _default_person(w: int, h: int) -> dict:
+    return {
+        "head_top": round(0.18 * h),
+        "bottom": round(0.95 * h),
+        "cx": round(0.5 * w),
+        "face_rows": [round(0.20 * h), round(0.42 * h)],
+        "probe": round(0.28 * h),
+    }
+
+
 def run(
     raw: Path,
     out: Path,
@@ -370,6 +380,9 @@ def run(
     transition: str | None = None,
     direction_path: Path | None = None,
     stills_only: bool = False,
+    broll: bool = False,
+    cuts_override: list[float] | None = None,
+    allow_silent: bool = False,
 ) -> dict:
     from eyecanndy.prep import prep
 
@@ -384,8 +397,11 @@ def run(
             profile["format"] = fmt
         if transition is None and direction.get("transition"):
             transition = direction["transition"]
-        if music_src is None and direction.get("music"):
-            music_src = direction["music"]
+        dir_music = str(direction.get("music") or "").strip()
+        if music_src is None and dir_music and dir_music.lower() != "none":
+            music_src = dir_music
+    if music_src is not None and str(music_src).strip().lower() in ("", "none"):
+        music_src = None
     if card:
         profile["person_card"] = card
     if transition:
@@ -398,11 +414,23 @@ def run(
     cmd += ["-i", str(raw), "-c:v", "libx264", "-crf", "14", "-preset", "medium", "-pix_fmt", "yuv420p"]
     subprocess.run([*cmd, "-c:a", "aac", "-b:a", "192k", str(window)], check=True)
     duration, fps = autocut._probe(window)
-    pcm = pcm16k(window)
-    raw_words = transcribe(window, pcm=pcm)
-    (out / "raw_words.json").write_text(json.dumps(raw_words, ensure_ascii=False), encoding="utf-8")
-    words, asr_warnings = screen_asr(raw_words, pcm)
-    cut = autocut.cut_plan(words, duration, profile.get("cut"), fps)
+    if broll:
+        raw_words: list[dict] = []
+        asr_warnings: list[str] = []
+        (out / "raw_words.json").write_text("[]", encoding="utf-8")
+        cut = {
+            "keep": [[0.0, round(duration, 4)]],
+            "words": [],
+            "dropped": [],
+            "duration": round(duration, 4),
+            "profile": profile.get("cut") or {},
+        }
+    else:
+        pcm = pcm16k(window)
+        raw_words = transcribe(window, pcm=pcm)
+        (out / "raw_words.json").write_text(json.dumps(raw_words, ensure_ascii=False), encoding="utf-8")
+        words, asr_warnings = screen_asr(raw_words, pcm)
+        cut = autocut.cut_plan(words, duration, profile.get("cut"), fps)
     old = out / "cut_plan.json"
     same_cut = old.exists() and json.loads(old.read_text(encoding="utf-8"))["keep"] == cut["keep"]
     old.write_text(json.dumps(cut, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -416,14 +444,22 @@ def run(
     reuse = same_cut and (work / "words.json").exists() and abs(mattes_now - expected) <= 1
     if not reuse:
         autocut.render_cut(window, cut["keep"], out / "cut.mp4", fps)
-        prep(str(out / "cut.mp4"), work, 0.0, cut["duration"], size, None, None, fps=fps)
-    cut_words = plan_words(cut)
+        prep_kwargs: dict[str, object] = {"fps": fps, "broll": True} if broll else {"fps": fps}
+        prep(str(out / "cut.mp4"), work, 0.0, cut["duration"], size, None, None, **prep_kwargs)
+    cut_words = [] if broll else plan_words(cut)
     (work / "words.json").write_text(json.dumps(cut_words, ensure_ascii=False), encoding="utf-8")
     mattes = sorted((work / "matte").glob("*.png"))
-    person = autoplan.person_box(mattes[:: max(1, len(mattes) // 30)])
+    person = _default_person(w, h) if broll else autoplan.person_box(mattes[:: max(1, len(mattes) // 30)])
     seg = [b - a for a, b in cut["keep"]]
-    cuts = [round(sum(seg[:k]), 4) for k in range(1, len(seg))]
-    face_note, boxes = face_boxes(work, len(mattes))
+    if cuts_override:
+        cuts = sorted({round(float(c), 4) for c in cuts_override if 0.05 < float(c) < cut["duration"] - 0.05})
+    else:
+        cuts = [round(sum(seg[:k]), 4) for k in range(1, len(seg))]
+    face_note, boxes = (
+        ({"measured": False, "reason": "skipped in broll mode"}, None)
+        if broll
+        else face_boxes(work, len(mattes))
+    )
     plan = autoplan.make_plan(cut_words, len(mattes), fps, (w, h), person, profile, cuts, boxes)
     if music_src:
         plan["music"] = music.plan_music(music_src, cuts, plan["duration"], Path.cwd())
@@ -473,11 +509,15 @@ def run(
     for r in range(rounds):
         plan_path = out / f"plan_r{r}.json"
         plan_path.write_text(json.dumps(plan, indent=1, ensure_ascii=False), encoding="utf-8")
-        rec = build(work, plan_path, out / f"out_r{r}.mp4")
+        rec = (
+            build(work, plan_path, out / f"out_r{r}.mp4", allow_silent=True)
+            if allow_silent
+            else build(work, plan_path, out / f"out_r{r}.mp4")
+        )
         (out / f"receipt_r{r}.json").write_text(json.dumps(rec, indent=1, ensure_ascii=False), encoding="utf-8")
-        failing = [k for k, v in rec["gates"].items() if v != "PASS"]
+        failing = [k for k, v in rec["gates"].items() if v not in ("PASS", "SKIPPED")]
         history.append({"round": r, "status": rec["status"], "failing": failing})
-        if rec["status"] == "OFFLINE_VERIFIED":
+        if rec["status"] in ("OFFLINE_VERIFIED", "OFFLINE_VERIFIED_WITH_SKIPS"):
             break
         nxt = autoplan.repair(plan, rec)
         if nxt is None:
@@ -547,6 +587,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--transition", choices=[*sorted(core.TRANSITIONS), "mix"])
     ap.add_argument("--yon", type=Path, help="optional direction markdown file (yon.md)")
     ap.add_argument("--stills-only", action="store_true", help="render key stills + approval sheet before encoding full video")
+    ap.add_argument("--broll", action="store_true", help="skip speech ASR and person matte segmentation (property/product B-roll)")
+    ap.add_argument("--allow-silent", action="store_true", help="skip loudness_in_band when silent B-roll has no audio stream")
     ap.add_argument("--start", type=float, default=0.0)
     ap.add_argument("--end", type=float)
     ap.add_argument("--size", default=None)
@@ -562,11 +604,11 @@ def main(argv: list[str] | None = None) -> int:
     size = a.size or ("1920x1080" if fmt == "podcast_16x9" else "1080x1920")
     card = json.loads(a.card.read_text(encoding="utf-8")) if a.card else None
     rec = run(
-        a.raw, a.out, a.start, a.end, size, a.profile, a.rounds, fmt, card, a.music, a.transition, a.yon, a.stills_only
+        a.raw, a.out, a.start, a.end, size, a.profile, a.rounds, fmt, card, a.music, a.transition, a.yon, a.stills_only, broll=a.broll, allow_silent=a.allow_silent
     )
     keys = [k for k in ("status", "warnings", "rounds", "output", "stills_sheet", "approval_html") if k in rec]
     print(json.dumps({k: rec[k] for k in keys}, ensure_ascii=False))
-    return 0 if rec.get("status") in ("OFFLINE_VERIFIED", "STILLS_READY") else 1
+    return 0 if rec.get("status") in ("OFFLINE_VERIFIED", "OFFLINE_VERIFIED_WITH_SKIPS", "STILLS_READY") else 1
 
 
 if __name__ == "__main__":

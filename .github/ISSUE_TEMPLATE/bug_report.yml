@@ -1,0 +1,27 @@
+name: Bug Report
+description: Report an unexpected failure, false positive/negative in QC, or compositing defect.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe what went wrong and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction (offline or synthetic clip)
+      description: Exact CLI command (e.g. `eyecanndy qc ...`), ffmpeg lavfi snippet, or Python snippet. Please do not upload private/unlicensed media.
+      render: bash
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment (`eyecanndy doctor` summary, OS, FFmpeg version)
+      description: Run `python3 -m eyecanndy doctor` and paste only the OS, FFmpeg, and Chromium versions (omit local paths if private).
+    validations:
+      required: false

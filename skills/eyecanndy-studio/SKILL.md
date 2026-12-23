@@ -1,45 +1,45 @@
 ---
 name: eyecanndy-studio
-description: "Turn raw talking-head, product, property, documentary, or podcast video into deterministic verified edits with Eyecanndy Studio's 227-technique atlas, interactive Constructor UI, Canvas 2D/SVG/CSS-3D overlays, stills-first preview gate, and 12 binary QC checks. Turkish cues: eyecanndy studio, video kurgula, reklam videosu, 3D kurgu, kolaj video, stills çıkar, eyecanndy atlas."
+description: "Turn raw talking-head, product, real-estate B-roll, documentary, or podcast footage into deterministic verified edits with Eyecanndy Studio's 227-technique atlas, 83 runnable FFmpeg effects, real-estate tour assembler, interactive Constructor UI, Canvas 2D/SVG/CSS-3D compositor, stills-first preview gate, and standalone `eyecanndy qc` gate. Do not use for non-video coding tasks or bypassing human review before publishing. Turkish cues: eyecanndy studio, video kurgula, reklam videosu, 3D kurgu, kolaj video, stills çıkar, eyecanndy atlas."
 ---
 
 # Eyecanndy Studio Skill
 
-Zero After Effects required. Deterministic compositor (headless Playwright Chromium Canvas 2D + SVG + CSS 3D), beat-matched sound-last audio mixing (-14 LUFS target, <= -1.0 dBTP), and 12 binary QC gates backed by a 227-entry film-technique atlas.
+Zero After Effects required. Unified Python + FFmpeg + headless Playwright Chromium pipeline combining standalone delivery QC, 83 executable atlas effects, multi-room B-roll real-estate editing, and 12 deterministic compositor presets.
+
+## Specialized Companion Capabilities
+
+- Use `eyecanndy-effects` when selecting film techniques from the 227-entry atlas, running `eyecanndy effect apply`, or checking 59 safety `risk_notes`.
+- Use `eyecanndy-realtor` for real-estate (`emlakçı`) B-roll or broker tours (`eyecanndy realtor assemble`, bilingual `listing.md`, `realtor_3d`).
+- Run `eyecanndy skills list` or `eyecanndy skills install --target all` when bundling these skills for supported local tools.
 
 ## Non-Negotiable Workflow
 
 1. **Probe host hardware once**
-   Run `eyecanndy doctor` to verify `ffmpeg`, `node` + `playwright`, encoders (`nvenc` / `videotoolbox` / `libx264`), face detector weights, and worker count.
+   Run `eyecanndy doctor` to verify `ffmpeg`, `ffprobe`, `node` + pinned `playwright@1.63.0`, hardware encoders (`nvenc` / `videotoolbox` / `libx264`), YuNet face weights, and optional ML packages (`[ml]`).
 
-2. **Query the 227-entry atlas first**
-   When the user asks for an effect or pacing pattern:
-   - `eyecanndy atlas search "<query>" [--family ...] [--role ...] [--ffmpeg]`
-   - `eyecanndy atlas plan "<editing brief>"`
-   Read `ffmpeg`, `web_mechanism`, and `short_form_role` before inventing custom parameters.
+2. **Query the 227-entry atlas & runnable effects first**
+   ```bash
+   eyecanndy atlas search "<query>" [--family ...] [--role ...] [--ffmpeg]
+   eyecanndy atlas show <id>
+   eyecanndy atlas plan "<editing brief>"
+   eyecanndy effect apply <id> INPUT.mp4 OUT.mp4 [--second B.mp4] --qc
+   ```
 
 3. **Constructor & Stills-First Gate (Never Blind-Render Full Video First)**
-   - Generate the Constructor UI with real frame previews: `eyecanndy studio build CLIP.mp4` (or standalone `eyecanndy studio library ./studio_ui` when browsing without footage).
-   - Export `picks.json` (and optional `yon.md` brief with Turkish/English directives like `Format: ad_pro`, `Transition: whip`, `Widgets: balance, searchbar`).
-   - Run stills-first preview **before** full video encoding:
+   - Optional interactive picker UI: `eyecanndy studio build CLIP.mp4` (or `eyecanndy studio library ./studio_ui` offline).
+   - Run stills-first preview (`--broll` skips Whisper/rembg for speech-free B-roll footage):
      ```bash
-     eyecanndy autoedit CLIP.mp4 ./out_dir --format ad_pro --stills-only --yon yon.md
+     eyecanndy autoedit CLIP.mp4 ./out_dir --format ad_pro --stills-only --yon yon.md [--broll]
      ```
-   - Visually inspect `./out_dir/stills_sheet.png` and `./out_dir/approval.html`, then set `"status": "approved"` inside `./out_dir/stills_approval.json` after confirming safe placement, font size, or format in `yon.md` before full build.
+   - Inspect `./out_dir/stills_sheet.png` and `./out_dir/approval.html`, confirm safe placement, then set `"status": "approved"` in `./out_dir/stills_approval.json`.
 
-4. **Verified Build & Binary QC Gates**
-   Run `eyecanndy build ./out_dir/work ./out_dir/plan_r0.json ./out_dir/final.mp4` (or omit `--stills-only` after review).
-   Delivery requires **ALL 12 binary gates** in `build_receipt.json` to report `PASS` (`status: OFFLINE_VERIFIED`):
-   - `no_flash_hazard`: Automated SDR screening aid referencing ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1 thresholds (<= 3 flashes/s, HDR rejected); not Harding FPA / PEAT certification.
-   - `face_clear`: Checks overlay avoidance across speaker `face_rows` and detected faces in `faces.json` (not face anonymization or blurring).
-   - `inside_safe`: Zero opaque overlay pixels outside aspect-aware safe margins (9:16, 4:5, 1:1, 16:9).
-   - `loudness_in_band`: `-16.0` to `-12.0 LUFS` (`-14.0` target) with true peak `<= -1.0 dBTP`.
-   - `speech_dominant`: Speech stays at least `+6.0 LU` above music + SFX bed.
-   - `text_readable`, `uncluttered` (`<= 4` concurrent overlays), `no_black_or_freeze`, `sync_ok`, `frames_match`, `no_black_edges`, `plan_valid`.
-   - `OFFLINE_VERIFIED` reflects automated offline/synthetic gate checks only and still requires human visual/audio review before publishing.
+4. **Verified Build, Standalone QC & Delivery Gates**
+   - Full compositor build: `eyecanndy build ./out_dir/work ./out_dir/plan_r0.json ./out_dir/final.mp4 --require-approval ./out_dir/stills_approval.json`.
+   - Standalone QC on any rendered `.mp4`/`.mov`: `eyecanndy qc final.mp4 [--allow-silent] [--skip-flash] [--out qc_report.json]`.
+   - Delivery requires all 12 binary gates in `build_receipt.json` to report `PASS` (`status: OFFLINE_VERIFIED`): `no_flash_hazard` (SDR ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1, HDR rejected unless opted out), `face_clear`, `inside_safe`, `loudness_in_band` (`-16..-12 LUFS`, `<= -1.0 dBTP`), `speech_dominant` (`>= +6 LU` when speech exists), `text_readable`, `uncluttered` (`<= 4`), `no_black_or_freeze`, `sync_ok`, `frames_match`, `no_black_edges`, `plan_valid`.
 
-5. **12 Supported Presets**
-   - Flagship: `ad_pro` (3D fly-through + live balance/search/chart/chat/clock/comment widgets), `realtor_3d` (helical frosted `ribbon3d` + 3D `orbit_cards` + extruded `text3d`), `vox_collage` (torn-paper collage + highlighter sweep), `podcast_16x9` (16:9 lower-third + waveform). Preset names such as `vox_collage` and `realtor_3d` are descriptive genre labels unaffiliated with any third-party trademark.
-   - Classic & Editorial: `luxe`, `glow`, `ring`, `kinetic`, `fast`, `story`, `tutorial`, `news`.
-   - Optional offline analysis & verification: `eyecanndy analyze run CLIP.mp4 ./out_rea --write-drafts` maps offline `rea-video` breakdowns (`--no-vlm --no-stems`, API keys scrubbed) onto atlas techniques as clean-room drafts (`evidence_only: true`, `release_ready: false`); `eyecanndy compare determinism ./plan_runtime.json ./det_out` checks byte-identical frame parity across Chromium runs.
-   - Export clean NLE layers + stems anytime with `eyecanndy resolve ./out_dir [--install]` or EDL/FCPXML/OTIO files written alongside `cut_plan.json`.
+5. **12 Presets, NLE Handoff & Clean-Room Analysis**
+   - Flagship presets: `ad_pro`, `realtor_3d`, `vox_collage`, `podcast_16x9` (descriptive genre labels only). Classic presets: `luxe`, `glow`, `ring`, `kinetic`, `fast`, `story`, `tutorial`, `news`.
+   - Export NLE layers (`ProRes 4444` alpha + `WAV` stems + `EDL`/`FCPXML`/`OTIO`): `eyecanndy resolve ./out_dir [--install]`.
+   - Offline breakdown / frame determinism: `eyecanndy analyze run CLIP.mp4 ./out_rea --write-drafts` (`evidence_only: true`) and `eyecanndy compare determinism ./plan_runtime.json ./det_out`.

@@ -1542,8 +1542,8 @@ def _realtor_3d(
     elements: list[dict] = []
     x_mid = round(w / 2)
     face_end = person["face_rows"][1]
-    rib_r = max(120, min(round(0.28 * w), round(max_w / (2.35 * 1.12) - 6)))
-    rib_h = min(460, max(240, round((lim_y1 - lim_y0) * 0.40)))
+    rib_r = max(48, min(round(0.28 * w), round(max_w / (2.35 * 1.12) - 6)))
+    rib_h = min(460, max(120, round((lim_y1 - lim_y0) * 0.40)))
     rib_y = round(max(lim_y0 + rib_h * 0.52 + 12, min(lim_y1 - rib_h * 0.52 - 20, face_end + 190)))
     rib_words = " ".join(_bare(x["w"]) for x in words[:6]) if words else ""
     rib_text = (direction.get("headline") or rib_words or "ARCHITECTURAL TOUR").upper()[:36]
@@ -1557,7 +1557,7 @@ def _realtor_3d(
         "radius": rib_r,
         "h": rib_h,
         "turns": 1.15,
-        "speed": 0.35,
+        "speed": 0.25,
         "tint": "rgba(56,189,248,0.28)",
         "t_in": 0.0,
         "t_out": round(duration, 3),
@@ -1575,18 +1575,19 @@ def _realtor_3d(
     else:
         ring_words = [{"text": tok, "t": round(k * 0.12, 3)} for k, tok in enumerate(["PROPERTY", "TOUR"])]
 
-    if ring_words and t_ring_end >= 0.5:
+    emit_ring = bool(ring_words and duration >= 1.8 and t_ring_end >= 0.5)
+    if emit_ring:
         ring_el: dict = {
             "id": "t3d_ring",
             "type": "text3d",
             "layer": "both",
             "mode": "ring",
             "x": round(person["cx"]),
-            "y": round(max(lim_y0 + 95, min(lim_y1 - 120, face_end + 25))),
-            "radius": max(140, min(round(0.28 * w), round(max_w / (2.3 * 1.12)))),
+            "y": round(max(lim_y0 + 56, min(lim_y1 - 80, face_end + 25))),
+            "radius": max(56, min(round(0.28 * w), round(max_w / (2.3 * 1.12) - 8))),
             "tilt": 16,
-            "spin": 1.5,
-            "size": 40,
+            "spin": 0.65,
+            "size": max(18, min(40, round(w * 0.042))),
             "extrude": 6,
             "front_below": face_end,
             "words": ring_words,
@@ -1599,11 +1600,12 @@ def _realtor_3d(
         elements.append(ring_el)
 
     cw = min(220, round(max_w * 0.30))
-    orb_r = max(120, min(round(0.24 * w), round((max_w / 1.12 - cw) / 2 - 12)))
-    orb_pad_y = round(orb_r * 0.22 + 106)
-    orb_y = round(max(lim_y0 + orb_pad_y, min(lim_y1 - orb_pad_y - (52 if words else 0), max(face_end + 140, rib_y + 70))))
+    orb_h = min(188, max(88, round((lim_y1 - lim_y0) * 0.24)))
+    orb_r = max(48, min(round(0.24 * w), round((max_w / 1.12 - cw) / 2 - 12)))
+    orb_pad_y = round(orb_r * 0.22 + orb_h * 0.56)
+    orb_y = round(max(lim_y0 + orb_pad_y, min(lim_y1 - orb_pad_y - (52 if words else 0), max(face_end + round(0.08 * h), rib_y + round(0.04 * h)))))
     cards = _extract_property_cards(words, direction)
-    orb_in = round(min(t_ring_end, max(0.2, duration - 0.6)), 3)
+    orb_in = round(min(t_ring_end, max(0.2, duration - 0.6)), 3) if emit_ring else 0.0
     if duration - orb_in >= 0.25:
         elements.append({
             "id": "orb0",
@@ -1612,7 +1614,7 @@ def _realtor_3d(
             "x": x_mid,
             "y": orb_y,
             "w": cw,
-            "h": 188,
+            "h": orb_h,
             "radius": orb_r,
             "tilt": 0.22,
             "speed": 0.55,

@@ -345,13 +345,15 @@ def assemble_tour(
             stills_only=stills_only,
             broll=True,
             cuts_override=cuts,
+            allow_silent=allow_silent,
         )
         studio_out_path = Path(studio_res["output"]) if studio_res.get("output") else None
         studio_status = studio_res.get("status")
+        valid_full = ("OFFLINE_VERIFIED", "OFFLINE_VERIFIED_WITH_SKIPS")
         studio_ok = (
             studio_status == "STILLS_READY"
             if stills_only
-            else (studio_status == "OFFLINE_VERIFIED" and studio_out_path is not None and studio_out_path.is_file())
+            else (studio_status in valid_full and studio_out_path is not None and studio_out_path.is_file())
         )
         manifest["studio"] = {
             "status": studio_status,
@@ -365,7 +367,7 @@ def assemble_tour(
                 target_for_qc = studio_out_path
         else:
             studio_failed = True
-            if studio_status in ("OFFLINE_VERIFIED", "STILLS_READY"):
+            if studio_status in (*valid_full, "STILLS_READY"):
                 manifest["status"] = "STUDIO_OUTPUT_MISSING"
             else:
                 manifest["status"] = str(studio_status or "STUDIO_FAILED")
@@ -444,7 +446,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     print(json.dumps(res, indent=2, ensure_ascii=False, allow_nan=False))
-    if args.studio_out and res.get("studio", {}).get("status") not in ("OFFLINE_VERIFIED", "STILLS_READY"):
+    if args.studio_out and res.get("studio", {}).get("status") not in ("OFFLINE_VERIFIED", "OFFLINE_VERIFIED_WITH_SKIPS", "STILLS_READY"):
         return 1
     return int(res.get("exit_code", 0))
 

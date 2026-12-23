@@ -382,6 +382,7 @@ def run(
     stills_only: bool = False,
     broll: bool = False,
     cuts_override: list[float] | None = None,
+    allow_silent: bool = False,
 ) -> dict:
     from eyecanndy.prep import prep
 
@@ -508,11 +509,15 @@ def run(
     for r in range(rounds):
         plan_path = out / f"plan_r{r}.json"
         plan_path.write_text(json.dumps(plan, indent=1, ensure_ascii=False), encoding="utf-8")
-        rec = build(work, plan_path, out / f"out_r{r}.mp4")
+        rec = (
+            build(work, plan_path, out / f"out_r{r}.mp4", allow_silent=True)
+            if allow_silent
+            else build(work, plan_path, out / f"out_r{r}.mp4")
+        )
         (out / f"receipt_r{r}.json").write_text(json.dumps(rec, indent=1, ensure_ascii=False), encoding="utf-8")
-        failing = [k for k, v in rec["gates"].items() if v != "PASS"]
+        failing = [k for k, v in rec["gates"].items() if v not in ("PASS", "SKIPPED")]
         history.append({"round": r, "status": rec["status"], "failing": failing})
-        if rec["status"] == "OFFLINE_VERIFIED":
+        if rec["status"] in ("OFFLINE_VERIFIED", "OFFLINE_VERIFIED_WITH_SKIPS"):
             break
         nxt = autoplan.repair(plan, rec)
         if nxt is None:
@@ -583,6 +588,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--yon", type=Path, help="optional direction markdown file (yon.md)")
     ap.add_argument("--stills-only", action="store_true", help="render key stills + approval sheet before encoding full video")
     ap.add_argument("--broll", action="store_true", help="skip speech ASR and person matte segmentation (property/product B-roll)")
+    ap.add_argument("--allow-silent", action="store_true", help="skip loudness_in_band when silent B-roll has no audio stream")
     ap.add_argument("--start", type=float, default=0.0)
     ap.add_argument("--end", type=float)
     ap.add_argument("--size", default=None)
@@ -598,11 +604,11 @@ def main(argv: list[str] | None = None) -> int:
     size = a.size or ("1920x1080" if fmt == "podcast_16x9" else "1080x1920")
     card = json.loads(a.card.read_text(encoding="utf-8")) if a.card else None
     rec = run(
-        a.raw, a.out, a.start, a.end, size, a.profile, a.rounds, fmt, card, a.music, a.transition, a.yon, a.stills_only, broll=a.broll
+        a.raw, a.out, a.start, a.end, size, a.profile, a.rounds, fmt, card, a.music, a.transition, a.yon, a.stills_only, broll=a.broll, allow_silent=a.allow_silent
     )
     keys = [k for k in ("status", "warnings", "rounds", "output", "stills_sheet", "approval_html") if k in rec]
     print(json.dumps({k: rec[k] for k in keys}, ensure_ascii=False))
-    return 0 if rec.get("status") in ("OFFLINE_VERIFIED", "STILLS_READY") else 1
+    return 0 if rec.get("status") in ("OFFLINE_VERIFIED", "OFFLINE_VERIFIED_WITH_SKIPS", "STILLS_READY") else 1
 
 
 if __name__ == "__main__":

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
+import errno
 import json
 import os
 import re
@@ -140,6 +142,25 @@ def _remove_path(path: Path) -> None:
         shutil.rmtree(path)
 
 
+def _atomic_exchange_linux(a: Path, b: Path) -> bool:
+    """Atomically swap two sibling paths via Linux renameat2(RENAME_EXCHANGE)."""
+    if sys.platform != "linux":
+        return False
+    libc = ctypes.CDLL(None, use_errno=True)
+    fn = getattr(libc, "renameat2", None)
+    if fn is None:
+        return False
+    fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    fn.restype = ctypes.c_int
+    rc = fn(-100, os.fsencode(a), -100, os.fsencode(b), 2)
+    if rc == 0:
+        return True
+    err = ctypes.get_errno()
+    if err in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
+        return False
+    raise OSError(err, os.strerror(err))
+
+
 def _copy_skill_tree(src: Path, dst: Path, *, force: bool = False) -> None:
     if _paths_overlap(src, dst):
         raise SkillsError(f"destination overlaps bundled skill source: {_display_path(dst)}")
@@ -161,21 +182,24 @@ def _copy_skill_tree(src: Path, dst: Path, *, force: bool = False) -> None:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(item, target)
         if dst.is_symlink() or dst.exists():
-            bak_path = Path(tempfile.mkdtemp(prefix=f".tmp_bak_{dst.name}_", dir=str(dst.parent)))
-            bak_path.rmdir()
-            dst.replace(bak_path)
-            backup = bak_path
-        try:
+            if not _atomic_exchange_linux(stage, dst):
+                bak_path = Path(tempfile.mkdtemp(prefix=f".tmp_bak_{dst.name}_", dir=str(dst.parent)))
+                bak_path.rmdir()
+                dst.replace(bak_path)
+                backup = bak_path
+                try:
+                    stage.replace(dst)
+                except Exception:
+                    if backup is not None and (backup.is_symlink() or backup.exists()) and not (dst.is_symlink() or dst.exists()):
+                        backup.replace(dst)
+                    raise
+                if backup is not None and (backup.is_symlink() or backup.exists()):
+                    _remove_path(backup)
+        else:
             stage.replace(dst)
-        except Exception:
-            if backup is not None and (backup.is_symlink() or backup.exists()) and not (dst.is_symlink() or dst.exists()):
-                backup.replace(dst)
-            raise
-        if backup is not None and (backup.is_symlink() or backup.exists()):
-            _remove_path(backup)
     finally:
-        if stage.exists():
-            shutil.rmtree(stage)
+        if stage.is_symlink() or stage.exists():
+            _remove_path(stage)
 
 
 def install_skills(

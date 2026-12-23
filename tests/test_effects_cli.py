@@ -190,9 +190,18 @@ def test_apply_effect_portrait_aspect_and_mismatched_dual_error(tmp_path: Path, 
         assert r_bad_t["exit_code"] == 2 and r_bad_t["status"] == "ERROR"
 
     monkeypatch.setattr(effects.Path, "home", classmethod(lambda cls: tmp_path))
+    r_dry = effects.apply_effect("vignette", p1, tmp_path / "dry_home.mp4", dry_run=True)
+    dry_json = json.dumps(r_dry)
+    assert r_dry["exit_code"] == 0 and str(tmp_path) not in dry_json and "~/dry_home.mp4" in dry_json
+
+    r_home_ok = effects.apply_effect("vignette", p1, tmp_path / "ok_home.mp4")
+    ok_json = json.dumps(r_home_ok)
+    assert r_home_ok["exit_code"] == 0 and str(tmp_path) not in ok_json and "~/ok_home.mp4" in ok_json
+
     blocked_parent = tmp_path / "regular_file_blocker"
     blocked_parent.write_text("x", encoding="utf-8")
     r_mkdir = effects.apply_effect("vignette", p1, blocked_parent / "out.mp4")
+    mkdir_json = json.dumps(r_mkdir)
     assert r_mkdir["exit_code"] == 2 and r_mkdir["status"] == "ERROR"
     assert "failed to execute ffmpeg" in r_mkdir["error"]
-    assert str(tmp_path) not in r_mkdir["error"] and "~/regular_file_blocker" in r_mkdir["error"]
+    assert str(tmp_path) not in mkdir_json and "~/regular_file_blocker" in mkdir_json

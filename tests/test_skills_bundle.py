@@ -197,7 +197,21 @@ def test_skills_cli_idempotent_force_overlap_and_display_paths(tmp_path: Path, c
     capsys.readouterr()
     assert ext_link.resolve() == (skills_cli.skills_root() / "eyecanndy-effects").resolve()
 
-    # 4b. Atomic rollback preserves existing symlink if stage.replace(dst) fails during --copy --force
+    # 4b. Atomic Linux RENAME_EXCHANGE swap replaces symlink with dir in one syscall, leaving no .tmp_*
+    assert (
+        cli.main(["skills", "install", "--target", str(ext_target), "--skill", "eyecanndy-effects", "--copy", "--force"])
+        == 0
+    )
+    capsys.readouterr()
+    assert not (ext_target / "eyecanndy-effects").is_symlink()
+    assert (ext_target / "eyecanndy-effects" / "SKILL.md").is_file()
+    assert not list(ext_target.glob(".tmp_*"))
+
+    # 4c. Portable fallback rollback preserves existing symlink if stage.replace(dst) fails
+    fallback_target = tmp_path / "fallback_links"
+    fallback_target.mkdir()
+    fb_link = fallback_target / "eyecanndy-effects"
+    os.symlink(skills_cli.skills_root() / "eyecanndy-effects", fb_link, target_is_directory=True)
     orig_replace = Path.replace
 
     def fail_stage_swap(self: Path, target_p: Path):
@@ -205,15 +219,17 @@ def test_skills_cli_idempotent_force_overlap_and_display_paths(tmp_path: Path, c
             raise OSError("simulated atomic stage swap failure")
         return orig_replace(self, target_p)
 
+    monkeypatch.setattr(skills_cli, "_atomic_exchange_linux", lambda a, b: False)
     monkeypatch.setattr(Path, "replace", fail_stage_swap)
     assert (
-        cli.main(["skills", "install", "--target", str(ext_target), "--skill", "eyecanndy-effects", "--copy", "--force"])
+        cli.main(["skills", "install", "--target", str(fallback_target), "--skill", "eyecanndy-effects", "--copy", "--force"])
         == 2
     )
     capsys.readouterr()
     monkeypatch.setattr(Path, "replace", orig_replace)
-    assert ext_link.is_symlink() and ext_link.resolve() == (skills_cli.skills_root() / "eyecanndy-effects").resolve()
-    assert not list(ext_target.glob(".tmp_*"))
+    monkeypatch.undo()
+    assert fb_link.is_symlink() and fb_link.resolve() == (skills_cli.skills_root() / "eyecanndy-effects").resolve()
+    assert not list(fallback_target.glob(".tmp_*"))
 
     # 5. Source-target overlap guard rejects bundled skills/ dir and symlink-to-skills/ parents
     bundled_root = skills_cli.skills_root()

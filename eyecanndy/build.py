@@ -20,14 +20,14 @@ from eyecanndy import core, music, station
 
 HERE = Path(__file__).resolve().parent
 FLASH_SCREEN = HERE / "flash_screen.py"
-LOUDNORM = "loudnorm=I=-14:TP=-1.5:LRA=11"
+LOUDNORM = "loudnorm=I=-14:TP=-2.5:LRA=11"
 SFX_VOLUME = f"volume={core.SFX_GAIN}"
 MUSIC_UNDER_SPEECH_LU = 8.0
 SFX_UNDER_SPEECH_LU = 8.0
 PLANNED_BLACK_TOL_S = 0.05
 DUCK = "sidechaincompress=threshold=0.05:ratio=3:attack=20:release=400"
 TARGET_I = -14.0
-LIMIT_DBFS = -2.0
+LIMIT_DBFS = -2.5
 
 
 def sc_pad(duration: float | str) -> str:
@@ -274,7 +274,7 @@ def _check_approval(approval_path: Path, plan_sha256: str) -> str | None:
     return None
 
 
-def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | None = None) -> dict:
+def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | None = None, allow_silent: bool = False) -> dict:
     work, plan_path, out = work.resolve(), plan_path.resolve(), out.resolve()
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
     shape = plan if isinstance(plan, dict) else {}
@@ -535,9 +535,10 @@ def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | No
             "flash_screen": flash_screen(out),
             "sync": core.sync_table(plan["elements"], words, fps),
             "output_sha256": _sha(out),
+            "allow_silent": bool(allow_silent),
         }
     )
-    rec.update(core.gates(rec))
+    rec.update(core.gates(rec, allow_silent=allow_silent))
     return rec
 
 
@@ -547,16 +548,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("plan", type=Path)
     ap.add_argument("out", type=Path)
     ap.add_argument("--require-approval", type=Path, default=None, help="verify matching stills_approval.json before building")
+    ap.add_argument("--allow-silent", action="store_true", help="skip loudness_in_band when build has no audio stream")
     try:
         args = ap.parse_args(argv)
     except SystemExit as exc:
         return 2 if exc.code else 0
 
-    rec = build(args.work, args.plan, args.out, require_approval=args.require_approval)
+    rec = build(args.work, args.plan, args.out, require_approval=args.require_approval, allow_silent=args.allow_silent)
     (args.work / "build_receipt.json").write_text(json.dumps(rec, indent=1, ensure_ascii=False), encoding="utf-8")
     keys = ("status", "gates", "qa", "loudness_lufs", "speech_minus_sfx_lu", "frames_in_file")
     print(json.dumps({k: rec.get(k) for k in keys}, ensure_ascii=False))
-    return 0 if rec["status"] == "OFFLINE_VERIFIED" else 1
+    return 0 if rec["status"] in ("OFFLINE_VERIFIED", "OFFLINE_VERIFIED_WITH_SKIPS") else 1
 
 
 if __name__ == "__main__":

@@ -223,7 +223,7 @@ def test_realtor_silence_phone_cta_mixed_resolutions_and_manifest_hygiene(tmp_pa
     _make_broll_clip(c_land, 0.0, duration=1.5, size="480x270")
     _make_broll_clip(c_port, 1.5, duration=1.5, size="270x480")
 
-    def fake_build_copy_base(work, plan_p, out_p):
+    def fake_build_copy_base(work, plan_p, out_p, *args, **kwargs):
         shutil.copy2(Path(work) / "base.mp4", out_p)
         return {"status": "OFFLINE_VERIFIED", "gates": {"no_black_or_freeze": "PASS"}, "warnings": []}
 
@@ -290,10 +290,11 @@ def test_realtor_silence_phone_cta_mixed_resolutions_and_manifest_hygiene(tmp_pa
     )
     assert res_override["music"] == "synth"
     assert res_override["qc"]["metrics"]["has_audio"] is True
+    assert res_override["qc"]["metrics"]["true_peak_dbtp"] <= -1.2
     assert res_override["qc"]["status"] == "PASS"
 
     # 4. Studio failure and missing-output inconsistencies set exit_code=1 cleanly without masking via raw QC
-    monkeypatch.setattr(autoedit, "build", lambda work, plan_p, out_p: {"status": "FAIL", "gates": {"inside_safe": "FAIL"}, "warnings": []})
+    monkeypatch.setattr(autoedit, "build", lambda work, plan_p, out_p, *args, **kwargs: {"status": "FAIL", "gates": {"inside_safe": "FAIL"}, "warnings": []})
     res_fail = realtor.assemble_tour(
         [c_land, c_port],
         tmp_path / "mixed_studio_fail.mp4",
@@ -309,7 +310,7 @@ def test_realtor_silence_phone_cta_mixed_resolutions_and_manifest_hygiene(tmp_pa
     assert "qc" not in res_fail
     assert json.loads((tmp_path / "tour_manifest.json").read_text(encoding="utf-8"))["exit_code"] == 1
 
-    monkeypatch.setattr(autoedit, "build", lambda work, plan_p, out_p: {"status": "OFFLINE_VERIFIED", "gates": {}, "warnings": []})
+    monkeypatch.setattr(autoedit, "build", lambda work, plan_p, out_p, *args, **kwargs: {"status": "OFFLINE_VERIFIED", "gates": {}, "warnings": []})
     res_missing_out = realtor.assemble_tour(
         [c_land, c_port],
         tmp_path / "mixed_studio_missing_out.mp4",

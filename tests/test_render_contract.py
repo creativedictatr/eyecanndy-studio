@@ -354,7 +354,7 @@ def test_realtor_broll_full_12_gates_pass(tmp_path: Path) -> None:
 
 
 def test_realtor_broll_silent_studio_never_adds_synth_music(tmp_path: Path) -> None:
-    from eyecanndy import qc, realtor
+    from eyecanndy import realtor
 
     c1 = tmp_path / "01_hallway.mp4"
     subprocess.run(
@@ -385,15 +385,18 @@ def test_realtor_broll_silent_studio_never_adds_synth_music(tmp_path: Path) -> N
         yon=listing,
         studio_out=studio_silent,
         stills_only=False,
-        run_qc=False,
+        run_qc=True,
+        allow_silent=True,
     )
     plan0 = json.loads((studio_silent / "plan_r0.json").read_text(encoding="utf-8"))
     rec0 = json.loads((studio_silent / "receipt_r0.json").read_text(encoding="utf-8"))
     assert "music" not in plan0 and "music" not in rec0
     assert rec0["loudness_lufs"] is None and rec0["loudness_mode"] == "silent_no_audio"
-    assert res["music"] == "none" and res["exit_code"] == 1 and res["status"] == "FAIL"
-    silent_qc = qc.audit_video(studio_silent / "out_r0.mp4", allow_silent=True)
-    assert silent_qc["status"] == "PASS_WITH_SKIPS"
-    assert silent_qc["metrics"]["has_audio"] is False
-    assert silent_qc["gates"]["no_flash_hazard"] == "PASS"
-    assert silent_qc["gates"]["no_black_or_freeze"] == "PASS"
+    assert res["music"] == "none" and res["exit_code"] == 0
+    assert res["status"] == "OFFLINE_VERIFIED_WITH_SKIPS"
+    assert rec0["gates"]["loudness_in_band"] == "SKIPPED"
+    assert all(v == "PASS" for k, v in rec0["gates"].items() if k != "loudness_in_band")
+    assert res["qc"]["status"] == "PASS_WITH_SKIPS"
+    assert res["qc"]["metrics"]["has_audio"] is False
+    strict = core.gates({**rec0, "allow_silent": False})
+    assert strict["status"] == "FAIL" and strict["gates"]["loudness_in_band"] == "FAIL"

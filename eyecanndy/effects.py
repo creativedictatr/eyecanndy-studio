@@ -334,8 +334,8 @@ def apply_effect(
         "family": tech["family"],
         "short_form_role": tech.get("short_form_role"),
         "risk_notes": tech.get("risk_notes"),
-        "output": str(out),
-        "argv": argv,
+        "output": _scrub_home(str(out)),
+        "argv": [_scrub_home(tok) for tok in argv],
         **route_meta,
     }
     if dry_run:

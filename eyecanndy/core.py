@@ -740,13 +740,14 @@ def _text_ok(text: dict | None) -> bool:
     return text.get("min_px") is None or text["min_px"] >= text["required_px"]
 
 
-def gates(rec: dict, *, allow_silent: bool = False) -> dict:
+def gates(rec: dict, *, allow_silent: bool | None = None) -> dict:
     qa = rec.get("qa", {})
     fl = rec.get("flash_screen") or {}
     txt = rec.get("text")
     sync = rec.get("sync")
     speech_applicable = rec.get("has_speech") is not False
-    silent_allowed = bool(allow_silent or rec.get("allow_silent")) and rec.get("loudness_mode") == "silent_no_audio"
+    eff_allow_silent = bool(rec.get("allow_silent")) if allow_silent is None else bool(allow_silent)
+    silent_allowed = eff_allow_silent and rec.get("loudness_mode") == "silent_no_audio"
 
     g = {
         "plan_valid": rec.get("plan_errors") == [],

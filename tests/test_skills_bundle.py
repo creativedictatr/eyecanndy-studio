@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 from eyecanndy import __main__ as cli
@@ -198,11 +199,25 @@ def test_skills_cli_idempotent_force_overlap_and_display_paths(tmp_path: Path, c
     assert ext_link.resolve() == (skills_cli.skills_root() / "eyecanndy-effects").resolve()
 
     # 4b. Atomic Linux RENAME_EXCHANGE swap replaces symlink with dir in one syscall, leaving no .tmp_*
-    assert (
-        cli.main(["skills", "install", "--target", str(ext_target), "--skill", "eyecanndy-effects", "--copy", "--force"])
-        == 0
-    )
+    real_exchange = skills_cli._atomic_exchange_linux
+    exchange_calls: list[bool] = []
+
+    def spy_exchange(stage_p: Path, dst_p: Path) -> bool:
+        ok = real_exchange(stage_p, dst_p)
+        exchange_calls.append(ok)
+        return ok
+
+    monkeypatch.setattr(skills_cli, "_atomic_exchange_linux", spy_exchange)
+    try:
+        assert (
+            cli.main(["skills", "install", "--target", str(ext_target), "--skill", "eyecanndy-effects", "--copy", "--force"])
+            == 0
+        )
+    finally:
+        monkeypatch.setattr(skills_cli, "_atomic_exchange_linux", real_exchange)
     capsys.readouterr()
+    if sys.platform == "linux":
+        assert exchange_calls == [True]
     assert not (ext_target / "eyecanndy-effects").is_symlink()
     assert (ext_target / "eyecanndy-effects" / "SKILL.md").is_file()
     assert not list(ext_target.glob(".tmp_*"))

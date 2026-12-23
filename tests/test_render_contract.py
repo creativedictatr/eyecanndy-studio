@@ -398,5 +398,6 @@ def test_realtor_broll_silent_studio_never_adds_synth_music(tmp_path: Path) -> N
     assert all(v == "PASS" for k, v in rec0["gates"].items() if k != "loudness_in_band")
     assert res["qc"]["status"] == "PASS_WITH_SKIPS"
     assert res["qc"]["metrics"]["has_audio"] is False
-    strict = core.gates({**rec0, "allow_silent": False})
+    assert core.gates(rec0)["status"] == "OFFLINE_VERIFIED_WITH_SKIPS"
+    strict = core.gates(rec0, allow_silent=False)
     assert strict["status"] == "FAIL" and strict["gates"]["loudness_in_band"] == "FAIL"

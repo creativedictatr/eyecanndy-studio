@@ -267,7 +267,7 @@ def assemble_tour(
         parts: list[Path] = []
         for idx, (info, count) in enumerate(zip(infos, counts, strict=True)):
             # tpad holds the last picture when a clip has fewer pictures than its length promises.
-            fit = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,setpts=PTS-STARTPTS,fps={rate},tpad=stop_mode=clone:stop=-1"
+            fit = f"scale={w}:{h}:force_original_aspect_ratio=increase:{core.EXACT_COLOURS},crop={w}:{h},setsar=1,setpts=PTS-STARTPTS,fps={rate},tpad=stop_mode=clone:stop=-1"
             parts.append(tmp / f"part_{idx:03d}.mp4")
             _encode([info.path], f"[0:V:0]{autoedit.picture_filter(info)},{fit}", parts[-1], f"Reading {info.path.name}", frames=count)
         joined = parts[0]

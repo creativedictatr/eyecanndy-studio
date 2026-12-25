@@ -104,8 +104,8 @@ def picture_filter(info: media.VideoInfo) -> str:
     w, h = info.width // 2 * 2, info.height // 2 * 2
     hdr = media.sdr_filter(info)
     if hdr:
-        return f"{hdr},scale={w}:{h},setsar=1"
-    return f"scale={w}:{h}:in_color_matrix={info.matrix}:out_color_matrix=bt709:out_range=tv,setsar=1,format=yuv420p"
+        return f"{hdr},scale={w}:{h}:{core.EXACT_COLOURS},setsar=1"
+    return f"scale={w}:{h}:in_color_matrix={info.matrix}:out_color_matrix=bt709:out_range=tv:{core.EXACT_COLOURS},setsar=1,format=yuv420p"
 
 
 def hdr_warning(info: media.VideoInfo) -> list[str]:

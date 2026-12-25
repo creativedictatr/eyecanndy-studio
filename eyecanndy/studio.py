@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from eyecanndy import atlas_bridge, autoedit, autoplan, media, preflight
+from eyecanndy import atlas_bridge, autoedit, autoplan, core, media, preflight
 from eyecanndy.build import _read_json
 from eyecanndy.errors import UserError
 
@@ -272,9 +272,9 @@ def _sha(p: Path) -> str:
 
 
 def _still(info: media.VideoInfo, at: float, dst: Path) -> None:
-    shown = media.sdr_filter(info)
+    shown = media.sdr_filter(info) or f"scale={core.EXACT_COLOURS}"
     media.run_ok(
-        ["ffmpeg", "-v", "error", "-y", "-ss", str(at), "-i", media.arg(info.path), *(["-vf", shown] if shown else []), "-frames:v", "1", "-q:v", "3", media.arg(dst)],
+        ["ffmpeg", "-v", "error", "-y", "-ss", str(at), "-i", media.arg(info.path), "-vf", shown, "-frames:v", "1", "-q:v", "3", media.arg(dst)],
         f"taking a picture from {info.path.name}",
     )
 

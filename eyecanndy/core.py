@@ -309,7 +309,8 @@ def composite(base: Image.Image, back: Image.Image, front: Image.Image, matte: I
 
 
 # FFmpeg's quick colour conversion rounds down, and footage goes through three conversions on its way to the finished
-# video: together they darken it by three to four levels. With these flags it stays below one.
+# video: together they darken it by three to four levels. With these flags it stays below one. The quick conversion of
+# FFmpeg 8.0 is also broken: at 1080, 854 and 360 px width it leaves 8 black columns at the right edge.
 EXACT_COLOURS = "flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp"
 
 

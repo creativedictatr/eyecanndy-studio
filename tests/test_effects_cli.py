@@ -274,6 +274,22 @@ def test_text_is_drawn_exactly_as_typed(text: str, tmp_path: Path, monkeypatch, 
     assert typed.max() > 230 and np.abs(typed - read).mean() < 0.5
 
 
+@pytest.mark.parametrize("width", [1080, 854, 360])
+def test_a_plain_picture_stays_plain_up_to_its_edges(width: int, tmp_path: Path) -> None:
+    """FFmpeg 8.0 leaves 8 black columns, or bright specks, where it converts colours with its quick method."""
+    src = tmp_path / "grey.mp4"
+    _ff("-f", "lavfi", "-i", f"color=c=0x808080:s={width}x640:r=10:d=1", src)
+    off = {}
+    for fx in ("halation", "echo-print", "haze", "duotone", "thermal", "distortion", "slow-zoom", "stop-motion"):
+        out = tmp_path / f"{fx}.mp4"
+        assert effects.apply_effect(fx, src, out)["exit_code"] == 0
+        see = _picture(out, 0.5)
+        far = np.abs(see - np.median(see, axis=(0, 1))).max()
+        if far > 12:
+            off[fx] = int(far)
+    assert not off
+
+
 @pytest.mark.parametrize("size", [(640, 360), (360, 640)])
 def test_long_text_stays_inside_the_picture(size: tuple[int, int], tmp_path: Path, drawtext: None) -> None:
     src = tmp_path / "black.mp4"

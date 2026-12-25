@@ -274,9 +274,7 @@ def _extract_frames(info: media.VideoInfo, out_dir: Path, fps: float) -> list[st
     if info.hdr:
         chain.append(media.sdr_filter(info))
         warnings.append(f"{info.path.name} is an HDR clip ({info.hdr}). It was converted to normal colours first, so small colour differences say little.")
-    turned = info.rotation in (90, 270)
-    if (info.width, info.height) != ((info.coded_height, info.coded_width) if turned else (info.coded_width, info.coded_height)):
-        chain.append(f"scale={info.width}:{info.height}")
+    chain.append(f"scale={info.width}:{info.height}:{core.EXACT_COLOURS},format=rgb24")
     cmd = ["ffmpeg", "-hide_banner", "-nostats", "-v", "level+warning", "-i", media.arg(info.path), "-map", "0:V:0", "-vf", ",".join(chain)]
     log = flash_screen.complaints(media.run_ok([*cmd, out_dir / "%05d.png"], f"reading {info.path.name}").stderr)
     if flash_screen.CUT_SHORT.search(log) or flash_screen.DAMAGED.search(log):

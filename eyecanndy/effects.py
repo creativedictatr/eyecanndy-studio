@@ -45,6 +45,7 @@ INSETS = ("screen-in-screen", "creator-cutout-over-broll")  # the second clip ke
 BACKWARDS = ("reverse-motion", "boomerang", "infinite-loop")
 RETIMED = ("slow-motion", "fast-motion", "step-print", "jump-cut", "speed-ramp", *BACKWARDS)
 SILENT = ("hyperlapse", "timelapse")
+TO_709 = f"scale=out_color_matrix=bt709:out_range=tv:{core.EXACT_COLOURS}"
 
 # What an editor should know before trusting the name of an effect.
 NOTES = {
@@ -327,7 +328,7 @@ def _key(fx: str, graph: str, first: media.VideoInfo, second: media.VideoInfo, k
     reach = min(0.19, 0.85 * math.hypot(u - 128, v - 128) / (255 * math.sqrt(2)))
     graph = re.sub(r"chromakey=[^,]*", f"chromakey=0x{y:02X}{u:02X}{v:02X}:{reach * 0.74:.3f}:{reach * 0.26:.3f}:yuv=1", graph)
     # despill works in RGB. Say how to come back, or the person changes colour.
-    return graph.replace("despill=green", f"despill={spill},scale=out_color_matrix=bt709:out_range=tv,format=yuva420p")
+    return graph.replace("despill=green", f"despill={spill},{TO_709},format=yuva420p")
 
 
 # --- one graph from recipe, clips and options -------------------------------------------------
@@ -352,7 +353,7 @@ def _prepared(info: media.VideoInfo, size: tuple[int, int], rate: Fraction, fram
     else:
         k = max(Fraction(w, iw), Fraction(h, ih))
         tw, th = math.ceil(iw * k), math.ceil(ih * k)
-    chain = [*_colours(info), f"scale={tw}:{th}", "setsar=1"]
+    chain = [*_colours(info), f"scale={tw}:{th}:{core.EXACT_COLOURS}", "setsar=1"]
     if (tw, th) != (w, h):
         chain.append(f"crop={w}:{h}")
     chain.append("format=yuv420p")  # otherwise the next filter may ask for another format and change the colours
@@ -364,7 +365,7 @@ def _prepared(info: media.VideoInfo, size: tuple[int, int], rate: Fraction, fram
 def _finish(rate: Fraction, frames: int) -> str:
     return (
         f"fps={rate},tpad=stop_mode=clone:stop_duration=1,trim=end_frame={frames},"
-        f"scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setsar=1,{media.BT709}"
+        f"{TO_709},format=yuv420p,setsar=1,{media.BT709}"
     )
 
 
@@ -378,6 +379,20 @@ def _heard(k: int, info: media.VideoInfo, seconds: float, *, stereo: bool = Fals
 
 def _number(value: float) -> str:
     return f"{value:.6f}".rstrip("0").rstrip(".")
+
+
+def _every_other(piece: float, d: float) -> str:
+    """Sound filters that keep the first, third, fifth ... piece. `aselect` would be shorter, but FFmpeg 8.0 ignores it."""
+    cuts = [k * piece for k in range(1, math.ceil(d / piece - 1e-6))]
+    if not cuts:
+        return "anull"
+    names = [f"[p{k}]" for k in range(len(cuts) + 1)]
+    kept, left = names[::2], names[1::2]
+    each = [f"{name}asetpts=PTS-STARTPTS{name[:-1]}k]" for name in kept]
+    return ";".join(
+        [f"asegment=timestamps={'|'.join(map(_number, cuts))}{''.join(names)}", *(f"{name}anullsink" for name in left), *each]
+        + [f"{''.join(f'{name[:-1]}k]' for name in kept)}concat=n={len(kept)}:v=0:a=1"]
+    )
 
 
 def _retime(fx: str, graph: str, sound: str, d: float, fps: float) -> tuple[str, str, float]:
@@ -405,12 +420,9 @@ def _retime(fx: str, graph: str, sound: str, d: float, fps: float) -> tuple[str,
     if fx == "jump-cut":
         period = min(2.0, d / 2)
         half = _number(period / 2)
-        graph, sound = (
-            g.replace("mod(t,2),1)", f"mod(t,{_number(period)}),{half})").replace("floor(T/2)", f"floor(T/{_number(period)})*{half}")
-            for g in (graph, sound)
-        )
+        graph = graph.replace("mod(t,2),1)", f"mod(t,{_number(period)}),{half})").replace("floor(T/2)", f"floor(T/{_number(period)})*{half}")
         whole, rest = divmod(d, period)
-        return graph, sound, whole * period / 2 + min(rest, period / 2)
+        return graph, _every_other(period / 2, d), whole * period / 2 + min(rest, period / 2)
     if fx == "speed-ramp":
         k, k2 = _number(min(1, d / 3)), _number(2 * min(1, d / 3))
         graph = graph.replace("lt(T,1)", f"lt(T,{k})").replace("lt(T,2)", f"lt(T,{k2})").replace("3/TB", f"3*{k}/TB")
@@ -623,7 +635,7 @@ def build_ffmpeg_argv(
     elif voices:
         parts += [f"{_heard(k, clip, length, stereo=True)}[s{n}]" for n, (k, clip, length) in enumerate(voices, 1)]
         parts.append(f"{sound},apad,atrim=end={long:.6f}[a]")
-    argv = ["ffmpeg", "-v", "error", "-y", *source, "-filter_complex", ";".join(parts), "-map", "[v]"]
+    argv = ["ffmpeg", "-v", "error", "-y", *source, "-filter_complex", ";".join([f"sws_{core.EXACT_COLOURS}", *parts]), "-map", "[v]"]
     # The coder is named because the new default of FFmpeg 9 never finishes with some mono sounds at this rate.
     argv += ["-map", "[a]", *media.AAC] if voices else ["-an"]
     argv += ["-c:v", "libx264", "-crf", "18", *media.H264_COMPAT, media.arg(out_p)]

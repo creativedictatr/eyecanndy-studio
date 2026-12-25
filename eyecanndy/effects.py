@@ -624,7 +624,8 @@ def build_ffmpeg_argv(
         parts += [f"{_heard(k, clip, length, stereo=True)}[s{n}]" for n, (k, clip, length) in enumerate(voices, 1)]
         parts.append(f"{sound},apad,atrim=end={long:.6f}[a]")
     argv = ["ffmpeg", "-v", "error", "-y", *source, "-filter_complex", ";".join(parts), "-map", "[v]"]
-    argv += ["-map", "[a]", "-c:a", "aac", "-b:a", "192k"] if voices else ["-an"]
+    # The coder is named because the new default of FFmpeg 9 never finishes with some mono sounds at this rate.
+    argv += ["-map", "[a]", "-c:a", "aac", "-aac_coder", "twoloop", "-b:a", "192k"] if voices else ["-an"]
     argv += ["-c:v", "libx264", "-crf", "18", *media.H264_COMPAT, media.arg(out_p)]
     meta["route"] = "approximation" if fx in NOTES else "recipe"
     if a:

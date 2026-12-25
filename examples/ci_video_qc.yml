@@ -12,6 +12,8 @@ permissions:
 jobs:
   video-qc:
     runs-on: ubuntu-latest
+    # The check usually takes less time than the video runs. Give long videos more minutes.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 

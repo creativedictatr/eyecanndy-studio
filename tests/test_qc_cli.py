@@ -139,7 +139,7 @@ def test_qc_missing_and_hdr_return_exit_2(tmp_path: Path, capsys) -> None:
     assert rc_missing == 2
     err = json.loads(capsys.readouterr().out)
     assert err["status"] == "ERROR"
-    assert err["gates"]["container_valid"] == "FAIL"
+    assert err["gates"]["container_valid"] == "ERROR"  # a file that is not there has not failed a check
 
     hdr = tmp_path / "hdr.mp4"
     subprocess.run(
@@ -208,7 +208,7 @@ def test_qc_rejects_same_file_out_nan_and_ffprobe_failure(tmp_path: Path, capsys
     def _boom(*args, **kwargs):
         raise FileNotFoundError("ffprobe missing")
 
-    monkeypatch.setattr(qc.subprocess, "run", _boom)
+    monkeypatch.setattr(subprocess, "run", _boom)
     probe_err = qc.audit_video(clip)
     assert probe_err["status"] == "ERROR"
     assert probe_err["exit_code"] == 2
@@ -216,7 +216,7 @@ def test_qc_rejects_same_file_out_nan_and_ffprobe_failure(tmp_path: Path, capsys
     def _timeout(*args, **kwargs):
         raise subprocess.TimeoutExpired(cmd="ffprobe", timeout=60)
 
-    monkeypatch.setattr(qc.subprocess, "run", _timeout)
+    monkeypatch.setattr(subprocess, "run", _timeout)
     timeout_err = qc.audit_video(clip)
     assert timeout_err["status"] == "ERROR"
     assert timeout_err["exit_code"] == 2

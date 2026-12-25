@@ -3151,7 +3151,7 @@
     "definition": "Two whip pans joined in their blur, so the camera seems to swing out of one place and land in another. Seen in Oblé Reed - WESTON.",
     "how_to_shoot": "Shoot the out-whip and in-whip in the same direction at the same speed, shutter at 270-360 degrees for longer smear.",
     "how_to_edit": "Cut on the blurriest frames; add directional blur over the join. In the ffmpeg route (xfade slideleft plus avgblur) set offset to the length of the first clip minus 0.3 s and move the blur window with it; both clips need the same size and frame rate.",
-    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v][1:v]xfade=transition=slideleft:duration=0.3:offset=2,avgblur=sizeX=90:sizeY=1:enable='between(t,1.95,2.35)'\" -pix_fmt yuv420p out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v][1:v]xfade=transition=slideleft:duration=0.3:offset=2,fillborders=left=2:mode=smear,avgblur=sizeX=90:sizeY=1:enable='between(t,1.95,2.35)'\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Horizontal slide of sections with a brief skew/blur during the motion.",
     "web_null_reason": null,
     "kinetik_effect": null,

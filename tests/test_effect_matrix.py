@@ -114,22 +114,27 @@ def _decode(path: Path) -> tuple[np.ndarray, float]:
     return np.fromfile(raw_v, "uint8").reshape(-1, 64, 64), raw_a.stat().st_size / 16000 if raw_a.exists() else 0.0
 
 
-def _look(fx: str, out: Path, size: tuple[int, int], rate: str, seconds: float, *, held: int = 0) -> list[str]:
-    """Every broken promise about the picture of one output, in words. The last picture may be `held` pictures too long."""
+def _look(fx: str, out: Path, size: tuple[int, int], rate: str, seconds: float, *, pasted: bool = False) -> list[str]:
+    """Every broken promise about the picture of one output, in words.
+
+    A pasted command leaves two things to FFmpeg: the end may be 0.1 s off, and version 8 and
+    newer store slowed pictures once, at their own rate, instead of repeating them. Both play as they should.
+    """
     info, (pictures, sound) = media.probe(out), _decode(out)
-    long = len(pictures) / info.fps
+    slack = 0.12 if pasted else 0.06
+    long = info.duration_s if pasted else len(pictures) / info.fps
     wrong = []
     if (info.codec, info.pix_fmt) != ("h264", "yuv420p"):
         wrong.append(f"{info.codec} {info.pix_fmt}")
     if (info.width, info.height) != size:
         wrong.append(f"size {info.width}x{info.height}, not {size[0]}x{size[1]}")
-    if info.rate_arg != rate:
+    if info.rate_arg != rate and not (pasted and info.rate_arg == {"slow-motion": "15/2", "step-print": "15"}.get(fx)):
         wrong.append(f"rate {info.rate_arg}, not {rate}")
-    if not -1.6 < (long - seconds) * info.fps < 1.6 + held:
+    if abs(long - seconds) > (slack if pasted else 1.6 / info.fps):
         wrong.append(f"{long:.2f} s of picture, not {seconds:.2f}")
     if pictures[len(pictures) // 2].max() < 60:
         wrong.append("black")
-    if info.has_audio and not -0.06 - held / info.fps < sound - long < 0.06:
+    if info.has_audio and abs(sound - long) > slack:
         wrong.append(f"{sound:.2f} s of sound under {long:.2f} s of picture")
     return wrong
 
@@ -199,7 +204,7 @@ def test_every_recipe_works_as_pasted(tmp_path: Path) -> None:
         if r.returncode:
             return f"{fx}: {r.stderr[-200:]}"
         seconds = fixed.get(fx) or SECONDS.get(fx, lambda d: d)(3)
-        wrong = [w for w in _look(fx, folder / "out.mp4", _size(fx, first), "30", seconds, held=2) if fx not in fixed or "of sound" not in w]
+        wrong = [w for w in _look(fx, folder / "out.mp4", _size(fx, first), "30", seconds, pasted=True) if fx not in fixed or "of sound" not in w]
         return f"{fx}: {'; '.join(wrong)}" if wrong else ""
 
     lacking = {"drawtext"} - media.filters()

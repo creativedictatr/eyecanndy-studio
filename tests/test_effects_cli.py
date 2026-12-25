@@ -458,3 +458,13 @@ def test_the_list_says_what_each_effect_needs() -> None:
     assert rows["title-card"]["needs"] == ["text"] and rows["vignette"]["needs"] == []
     assert rows["timelapse"]["sound"] == "dropped" and rows["180-degree-rule"]["note"].startswith("Mirrors")
     assert set(effects.NOTES) <= set(rows)
+
+
+def test_a_whip_between_two_grey_clips_stays_grey(tmp_path: Path) -> None:
+    """FFmpeg 6 takes one column from beside the picture when the slide starts, and the blur made a green bar of it."""
+    grey = tmp_path / "grey.mp4"
+    _ff("-f", "lavfi", "-i", f"color=c=0x808080:s=360x640:r=30:d=1,format=yuv420p,{media.BT709}", "-crf", 6, grey)
+    assert effects.apply_effect("whip-transition", grey, tmp_path / "o.mp4", second=grey)["exit_code"] == 0
+    raw = tmp_path / "o.rgb"
+    _ff("-i", tmp_path / "o.mp4", "-f", "rawvideo", "-pix_fmt", "rgb24", raw)
+    assert np.abs(np.fromfile(raw, "uint8").astype(int) - 128).max() <= 4

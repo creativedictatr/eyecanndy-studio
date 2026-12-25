@@ -50,10 +50,10 @@ SILENT = ("hyperlapse", "timelapse")
 NOTES = {
     "pan": "Moves a window over the picture, enlarged 1.4 times. It shows less of the scene, not more like a turning camera.",
     "tilt": "Moves a window over the picture, enlarged 1.4 times. It shows less of the scene, not more like a turning camera.",
-    "split-diopter": "Blurs the left part of the picture. It does not know what is near and what is far.",
+    "split-diopter": "Blurs a soft upright band at two thirds of the width, like the edge of such a lens. Near and far must already be sharp.",
     "tilt-shift": "Blurs the top and the bottom of the picture. It works best on a scene filmed from above.",
     "magnification": "Enlarges a round area in the middle of the picture and does not follow a subject.",
-    "masking": "Shows the first clip through a round window in the middle and does not follow a subject.",
+    "masking": "Shows the second clip through a round window in the middle of the first and does not follow a subject.",
     "duplication": "Shows the middle of the picture twice, the right copy 0.6 s later. It does not cut out a person.",
     "slit-scan": "Builds the picture from 30 strips, each 1/30 s later than the one above. It shows only where something moves.",
     "thermal": "Colours the picture by brightness. It does not measure heat.",

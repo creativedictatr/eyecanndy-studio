@@ -658,7 +658,7 @@ def run(
         [
             "ffmpeg", "-v", "error", "-y", *_seek(start, end), "-i", media.arg(raw), "-map", "0:V:0", *sound,
             "-map_metadata", "-1",  # a phone writes the place of recording into the file
-            "-vf", f"{picture},fps={info.rate_arg}", "-c:v", "libx264", "-crf", "14", "-preset", "medium", *media.H264_COMPAT, *media.BT709_TAGS, window,
+            "-vf", f"{picture},fps={info.rate_arg},{media.BT709}", "-c:v", "libx264", "-crf", "14", "-preset", "medium", *media.H264_COMPAT, window,
         ],
         f"Reading {raw.name}",
     )

@@ -321,8 +321,8 @@ def test_an_english_only_default_model_is_mentioned(tmp_path: Path, no_browser, 
 def test_hdr_footage_is_converted_and_the_receipt_says_so(tmp_path: Path, no_browser) -> None:
     clip = tmp_path / "phone.mp4"
     # Limited-range code 721 is the HLG signal 0.75, the level of white paper. Unconverted it is a mid grey.
-    tags = ["-color_trc", "arib-std-b67", "-colorspace", "bt2020nc", "-color_primaries", "bt2020", "-color_range", "tv"]
-    _ff("-f", "lavfi", "-i", "color=c=gray:s=180x320:r=30:d=0.6,format=yuv420p10le,geq=lum=721:cb=512:cr=512", "-c:v", "libx264", *tags, str(clip))
+    hlg = "setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc"
+    _ff("-f", "lavfi", "-i", f"color=c=gray:s=180x320:r=30:d=0.6,format=yuv420p10le,geq=lum=721:cb=512:cr=512,{hlg}", "-c:v", "libx264", str(clip))
     rec = _run(clip, tmp_path / "out")
     assert min(_mean(tmp_path / "out" / "work" / "frames" / "00005.png")) > 220
     window = media.probe(tmp_path / "out" / "raw_window.mp4")

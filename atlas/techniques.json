@@ -158,7 +158,7 @@
     "kinetik_effect": null,
     "prompt_hint": "slow tilt up from the ground to reveal the subject's full height",
     "short_form_role": "none",
-    "short_form_reason": "Tilt is a basic camera movement used anywhere in a clip, not specifically a payoff (inferred; Neon and Jev agree)",
+    "short_form_reason": "A basic camera movement for any part of a clip (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -266,7 +266,7 @@
     ],
     "family": "camera move",
     "kind": "technique",
-    "definition": "A forward camera move that never seems to arrive, because repeating architecture or a hidden cut loops the push. Seen in Infinite Arches.",
+    "definition": "A forward camera move that never seems to arrive, because repeating architecture or a hidden cut loops the push. Seen in Coach - Life Has Different Paths.",
     "how_to_shoot": "Push 1-3 m through a repeating structure (arches, doors, corridor) on a 24-35 mm lens; end on the frame that matches the first one, checked with an onion-skin overlay.",
     "how_to_edit": "Hide the loop point on a matching frame; crossfade 4-8 frames if the match is off (ffmpeg xfade or a Resolve cross dissolve).",
     "ffmpeg": null,
@@ -449,7 +449,7 @@
     "aliases": [
       "truck left",
       "truck right",
-      "crab",
+      "crab shot",
       "lateral dolly"
     ],
     "family": "camera move",
@@ -627,7 +627,7 @@
     "name": "Camera Roll",
     "aliases": [
       "barrel roll",
-      "roll",
+      "roll shot",
       "whip roll"
     ],
     "family": "camera move",
@@ -684,7 +684,7 @@
     "family": "camera move",
     "kind": "technique",
     "definition": "The camera is carried in the hands, so breathing and footsteps show in the frame, giving immediacy and a sense that a real person is there. Seen in #LoveYourz.",
-    "how_to_shoot": "Shoulder rig or bare hands with a 18-28 mm lens so the shake stays readable; shutter at 1/48 for 24 fps; let the operator react to the action.",
+    "how_to_shoot": "Shoulder rig or bare hands with an 18-28 mm lens so the shake stays readable; shutter at 1/48 for 24 fps; let the operator react to the action.",
     "how_to_edit": "Add shake to locked-off shots with a noise-driven crop offset; stabilise partially when it is too much. ffmpeg route uses crop (tested command in the ffmpeg field).",
     "ffmpeg": "ffmpeg -i in.mp4 -vf \"crop=iw*0.9:ih*0.9:'(iw-ow)/2+sin(t*7)*8+sin(t*13)*4':'(ih-oh)/2+cos(t*9)*6'\" out.mp4",
     "web_mechanism": null,
@@ -719,7 +719,7 @@
     "family": "camera move",
     "kind": "technique",
     "definition": "A body-worn stabiliser lets the operator walk freely while the image floats smoothly, as if carried on air. Seen in Beethoven.",
-    "how_to_shoot": "Steadicam vest and arm or a 3-axis gimbal (DJI RS-class); walk heel-to-toe on a 18-35 mm lens and keep the horizon at 0 degrees.",
+    "how_to_shoot": "Steadicam vest and arm or a 3-axis gimbal (DJI RS-class); walk heel-to-toe on an 18-35 mm lens and keep the horizon at 0 degrees.",
     "how_to_edit": "Warp Stabilizer (Premiere Pro, After Effects) at 5-10% smoothing rescues small bumps; long takes need nothing.",
     "ffmpeg": null,
     "web_mechanism": "Same as tracking: sticky subject over smoothly scrolling environment layers.",
@@ -796,7 +796,7 @@
     "kinetik_effect": null,
     "prompt_hint": "snorricam rig: camera strapped to the actor's chest, face locked in frame while the street sways behind",
     "short_form_role": "none",
-    "short_form_reason": "Snorricam is a continuous body-rigged framing style for whole shots, not an opening hook (inferred; Neon and Jev agree)",
+    "short_form_reason": "A body-rigged framing for whole shots (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -861,7 +861,7 @@
     "kinetik_effect": null,
     "prompt_hint": "camera rigged to the car door, car stays still in frame while the road rushes past",
     "short_form_role": "none",
-    "short_form_reason": "Bolting the camera to a moving object is a continuous framing style, not a hook (inferred; Neon and Jev agree)",
+    "short_form_reason": "A framing that lasts as long as the camera rides on the object (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -892,7 +892,7 @@
     ],
     "family": "camera move",
     "kind": "technique",
-    "definition": "In post, a point on the subject is tracked and pinned to frame centre, so the subject hangs still while the whole frame swings around it. Seen in Locked-on diver.",
+    "definition": "In post, a point on the subject is tracked and pinned to frame centre, so the subject hangs still while the whole frame swings around it. Seen in A$AP Rocky - D.M.B.",
     "how_to_shoot": "Shoot 4K or wider for a 1080p delivery so the tracker has room; keep a high-contrast tracking point on the subject.",
     "how_to_edit": "Track the point (Resolve point tracker, After Effects tracker) and apply the inverse move; crop or fill the exposed edges.",
     "ffmpeg": null,
@@ -934,7 +934,8 @@
     "aliases": [
       "locked-off",
       "fixed cam (Genery)",
-      "tripod shot"
+      "tripod shot",
+      "static camera"
     ],
     "family": "camera move",
     "kind": "technique",
@@ -1047,7 +1048,8 @@
     "aliases": [
       "drone shot",
       "helicopter shot",
-      "establishing aerial"
+      "establishing aerial",
+      "drone"
     ],
     "family": "camera move",
     "kind": "technique",
@@ -1081,8 +1083,8 @@
         ],
         "maker": null,
         "date": null,
-        "licence": "pdm",
-        "root_scenario": "T15"
+        "licence": "Public Domain Mark",
+        "root_scenario": "a photograph taken from high above"
       },
       {
         "site": "wellcomecollection.org",
@@ -1093,8 +1095,8 @@
         ],
         "maker": null,
         "date": null,
-        "licence": "pdm",
-        "root_scenario": "T15"
+        "licence": "Public Domain Mark",
+        "root_scenario": "a photograph taken from high above"
       }
     ],
     "risk_notes": []
@@ -1225,7 +1227,7 @@
     ],
     "family": "camera move",
     "kind": "technique",
-    "definition": "A camera records every direction at once; the view is chosen later, allowing impossible moves or a spherical tiny-planet projection. Seen in © The Mill.",
+    "definition": "A camera records every direction at once; the view is chosen later, allowing impossible moves or a spherical tiny-planet projection. Seen in Ben Claremont - It's Time.",
     "how_to_shoot": "Dual-lens 360 camera on a thin pole (the pole vanishes); keep the subject a metre away from the stitch line.",
     "how_to_edit": "Reframe in the maker's app or apply a stereographic projection for a tiny planet. ffmpeg route uses v360 (tested command in the ffmpeg field).",
     "ffmpeg": "ffmpeg -i in.mp4 -vf \"v360=input=equirect:output=sg:pitch=-90:h_fov=300:v_fov=300\" out.mp4",
@@ -1310,7 +1312,7 @@
     "id": "falling",
     "name": "Falling / Flying",
     "aliases": [
-      "flying",
+      "flying person",
       "free fall"
     ],
     "family": "camera move",
@@ -1596,7 +1598,7 @@
     "kinetik_effect": null,
     "prompt_hint": "quick zoom in and back out on the beat",
     "short_form_role": "none",
-    "short_form_reason": "Pulsing in and out accents beats or reactions anywhere rather than specifically opening a short (inferred; Neon and Jev agree)",
+    "short_form_reason": "Pulsing in and out accents beats or reactions anywhere in a clip (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -1838,7 +1840,7 @@
     ],
     "family": "lens/optics",
     "kind": "technique",
-    "definition": "Focus moves during the shot from one subject to another at a different distance, steering the viewer's eye without a cut. Seen in Danny Brown - Y.B.P..",
+    "definition": "Focus moves during the shot from one subject to another at a different distance, steering the viewer's eye without a cut. Seen in Danny Brown - Y.B.P.",
     "how_to_shoot": "Follow-focus with marks for both distances; a focus puller times the rack (about 1-2 seconds) to a line or a look, lens at f/1.4-f/2.8.",
     "how_to_edit": "Fake with two layers blurring in opposite directions over 1-2 seconds (ffmpeg gblur keyed per layer, or Resolve Lens Blur).",
     "ffmpeg": null,
@@ -1847,7 +1849,7 @@
     "kinetik_effect": null,
     "prompt_hint": "rack focus from the hand in the foreground to the face in the background",
     "short_form_role": "none",
-    "short_form_reason": "Rack focus shifts attention within one shot rather than joining two separate shots (inferred; Neon and Jev agree)",
+    "short_form_reason": "It moves attention inside one shot; it does not join two (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -1886,7 +1888,7 @@
     "kinetik_effect": "spotlight",
     "prompt_hint": "attention shifts from one character to the other as focus and light move",
     "short_form_role": "none",
-    "short_form_reason": "Shifting attention within a single shot is internal staging, not a shot-joining transition (inferred; Neon and Jev agree)",
+    "short_form_reason": "It moves attention inside one shot; it does not join two (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -2018,7 +2020,7 @@
     "kinetik_effect": null,
     "prompt_hint": "close-up on the face, eyes in sharp focus",
     "short_form_role": "none",
-    "short_form_reason": "Close-up is foundational framing used throughout vertical videos rather than a dedicated hook (inferred; Neon and Jev agree)",
+    "short_form_reason": "A basic framing for any part of a clip (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -2153,7 +2155,7 @@
     "kinetik_effect": null,
     "prompt_hint": "extreme wide establishing shot, lone figure in a vast desert",
     "short_form_role": "none",
-    "short_form_reason": "Can set the place at the start or show scale at the end (inferred; council run 7)",
+    "short_form_reason": "Can set the place at the start or show scale at the end (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -2174,8 +2176,8 @@
         ],
         "maker": "National Aeronautics and Space Administration (NASA)",
         "date": "April 1972",
-        "licence": "institution flag: public domain",
-        "root_scenario": "T11"
+        "licence": "public domain, as stated by the museum",
+        "root_scenario": "a panorama: one very wide view of a place"
       },
       {
         "site": "www.metmuseum.org",
@@ -2186,8 +2188,8 @@
         ],
         "maker": "Félix Bonfils",
         "date": "ca. 1880",
-        "licence": "institution flag: public domain",
-        "root_scenario": "T11"
+        "licence": "public domain, as stated by the museum",
+        "root_scenario": "a panorama: one very wide view of a place"
       }
     ],
     "risk_notes": []
@@ -2196,7 +2198,7 @@
     "id": "high-angle",
     "name": "High Angle",
     "aliases": [
-      "looking down"
+      "camera looking down"
     ],
     "family": "composition",
     "kind": "technique",
@@ -2228,13 +2230,13 @@
     "id": "low-angle",
     "name": "Low Angle",
     "aliases": [
-      "looking up",
+      "camera looking up",
       "hero angle"
     ],
     "family": "composition",
     "kind": "technique",
     "definition": "The camera looks up at the subject from below, making them seem bigger, stronger or threatening. Seen in Harley-Davidson: Breathe.",
-    "how_to_shoot": "Camera 30-60 cm below eye line tilted up; a 18-24 mm lens exaggerates it.",
+    "how_to_shoot": "Camera 30-60 cm below eye line tilted up; an 18-24 mm lens exaggerates it.",
     "how_to_edit": "Use for reveals of power; slow it to 80% for weight if shot at 30 fps or more.",
     "ffmpeg": null,
     "web_mechanism": null,
@@ -2274,7 +2276,7 @@
     "kinetik_effect": null,
     "prompt_hint": "trunk shot: characters look down into the open car boot at the camera",
     "short_form_role": "none",
-    "short_form_reason": "Trunk shot is a genre-specific framing angle rather than a dedicated opening hook (inferred; Neon and Jev agree)",
+    "short_form_reason": "A genre framing inside a scene (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -2456,7 +2458,7 @@
     ],
     "family": "composition",
     "kind": "technique",
-    "definition": "The horizon is tilted so the frame sits at a slant, signalling unease, madness or disorder; the tilt is static, not a roll. Seen in PeeWee's Big Adventure.",
+    "definition": "The horizon is tilted so the frame sits at a slant, signalling unease, madness or disorder; the tilt is static, not a roll. Seen in Pee-wee's Big Adventure.",
     "how_to_shoot": "Roll the camera 10-30 degrees on the head and hold it there.",
     "how_to_edit": "Rotate in post and scale to fill. ffmpeg route uses crop, rotate, scale (tested command in the ffmpeg field).",
     "ffmpeg": "ffmpeg -i in.mp4 -vf \"rotate=0.25:ow=iw:oh=ih,scale=iw*1.3:ih*1.3,crop=iw/1.3:ih/1.3\" out.mp4",
@@ -2472,7 +2474,7 @@
         "url": "https://eyecannndy.com/technique/dutch-angle",
         "label": "Dutch Angle",
         "example_titles": [
-          "PeeWee's Big Adventure",
+          "Pee-wee's Big Adventure",
           "Riot & Set it off",
           "Latto - Sunday Service"
         ]
@@ -2639,7 +2641,7 @@
     "kinetik_effect": null,
     "prompt_hint": "first-person POV through the character's eyes, hands visible",
     "short_form_role": "none",
-    "short_form_reason": "First-person POV is a perspective framing style for an entire clip, not a hook (inferred; Neon and Jev agree)",
+    "short_form_reason": "A point of view held for a whole shot or clip (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -2794,7 +2796,7 @@
     "kinetik_effect": null,
     "prompt_hint": "character seen only in the mirror reflection, real person out of frame",
     "short_form_role": "none",
-    "short_form_reason": "Framing through a mirror or window is a composition choice, not a cut transition (inferred; Neon and Jev agree)",
+    "short_form_reason": "A framing through a mirror or window, for any part of a clip (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -2937,7 +2939,7 @@
         "url": "https://eyecannndy.com/technique/fourth-wall#frame-play",
         "label": "Frame play",
         "example_titles": [
-          "Cowboy Bepop (TV Series)",
+          "Cowboy Bebop (TV Series)",
           "Bad Boys (Fan Art)",
           "Yung Jake - Unfollow"
         ]
@@ -2970,7 +2972,7 @@
     "kinetik_effect": null,
     "prompt_hint": "character wipes the camera lens clean with a sleeve",
     "short_form_role": "none",
-    "short_form_reason": "Touching or wiping the lens works inside one shot as well as between shots (inferred; council run 7)",
+    "short_form_reason": "Touching or wiping the lens works inside one shot as well as between shots (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -3042,7 +3044,7 @@
         "url": "https://eyecannndy.com/technique/match-cut",
         "label": "Match Cut",
         "example_titles": [
-          "Cowboy Bepop (TV Series)",
+          "Cowboy Bebop (TV Series)",
           "Colorbond - Made by Australia",
           "Delta - Runways"
         ]
@@ -3146,7 +3148,7 @@
     ],
     "family": "edit/transition",
     "kind": "technique",
-    "definition": "Two whip pans joined in their blur, so the camera seems to swing out of one place and land in another. Seen in Oblé Reed - WESTON..",
+    "definition": "Two whip pans joined in their blur, so the camera seems to swing out of one place and land in another. Seen in Oblé Reed - WESTON.",
     "how_to_shoot": "Shoot the out-whip and in-whip in the same direction at the same speed, shutter at 270-360 degrees for longer smear.",
     "how_to_edit": "Cut on the blurriest frames; add directional blur over the join. ffmpeg route uses avgblur, xfade (tested command in the ffmpeg field).",
     "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v][1:v]xfade=transition=slideleft:duration=0.3:offset=2,avgblur=sizeX=24:sizeY=1:enable='between(t,1.95,2.35)'\" out.mp4",
@@ -3309,7 +3311,7 @@
     ],
     "family": "edit/transition",
     "kind": "technique",
-    "definition": "A push toward a device display that ends inside the content it was showing, using the display as the doorway between scenes; it also works in reverse. Seen in Transition clip.",
+    "definition": "A push toward a device display that ends inside the content it was showing, using the display as the doorway between scenes; it also works in reverse. Seen in Yuh - Can Do it.",
     "how_to_shoot": "Shoot a push to the screen on a 35-50 mm lens; shoot the screen content full frame separately at the same frame rate.",
     "how_to_edit": "Track the screen corners (Mocha or the After Effects corner pin), put the content on it, then scale up to 100% of the frame over 12-24 frames.",
     "ffmpeg": null,
@@ -3326,7 +3328,6 @@
         "label": "Screen Transition",
         "example_titles": [
           "Yuh - Can Do it",
-          "Transition clip",
           "AJR - The DJ Is Crying For Help"
         ]
       },
@@ -3348,7 +3349,7 @@
     ],
     "family": "edit/transition",
     "kind": "technique",
-    "definition": "A chain of linked transitions with no clear start or end, each scene handing off to the next until it loops back to the first. Seen in Art by Paul Trillo.",
+    "definition": "A chain of linked transitions with no clear start or end, each scene handing off to the next until it loops back to the first. Seen in Scott Pilgrim vs. the World.",
     "how_to_shoot": "Plan every hand-off shot together on one storyboard; end each on the element that starts the next, 8-12 frames on both sides.",
     "how_to_edit": "Hide each join with a 4-8 frame mask; return to shot 1 at the end so the piece loops.",
     "ffmpeg": null,
@@ -3504,9 +3505,9 @@
     "id": "cut-in",
     "name": "Cut-In",
     "aliases": [
-      "insert",
-      "cut-out",
-      "detail insert"
+      "insert shot",
+      "detail insert",
+      "cut back to the wide shot"
     ],
     "family": "edit/transition",
     "kind": "technique",
@@ -3591,7 +3592,7 @@
     ],
     "family": "edit/transition",
     "kind": "technique",
-    "definition": "A shot only a few frames long cut into another, so an image flickers past almost too fast to read, like a memory. Seen in Unknown Source.",
+    "definition": "A shot only a few frames long cut into another, so an image flickers past almost too fast to read, like a memory. Seen in Halfprice - Fitting room.",
     "how_to_shoot": "Shoot the flash image separately; it lasts 2-6 frames on screen, so one clear composition is enough.",
     "how_to_edit": "Insert 2-6 frames; keep the main shot running around it.",
     "ffmpeg": null,
@@ -3608,8 +3609,7 @@
         "label": "Flash Cut",
         "example_titles": [
           "Halfprice - Fitting room",
-          "Typologies of New York City: A Crowdsourced Hyperlapse",
-          "Unknown Source"
+          "Typologies of New York City: A Crowdsourced Hyperlapse"
         ]
       },
       {
@@ -3628,7 +3628,7 @@
     "name": "Cross Dissolve",
     "aliases": [
       "dissolve",
-      "mix",
+      "mix dissolve",
       "lap dissolve"
     ],
     "family": "edit/transition",
@@ -3712,7 +3712,7 @@
     ],
     "family": "edit/transition",
     "kind": "technique",
-    "definition": "The frame is divided into panels that show different shots at once, for parallel action or comparison. Seen in 24.",
+    "definition": "The frame is divided into panels that show different shots at once, for parallel action or comparison. Seen in 24 (TV series).",
     "how_to_shoot": "Shoot each panel with the final layout in mind on the same lens and height, matching eye lines across panels, as in 24.",
     "how_to_edit": "Build a grid of scaled clips. ffmpeg route uses hstack, scale (tested command in the ffmpeg field).",
     "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v]scale=640:360[l];[1:v]scale=640:360[r];[l][r]hstack\" out.mp4",
@@ -3728,7 +3728,7 @@
         "url": "https://eyecannndy.com/technique/split-screen",
         "label": "Split Screen",
         "example_titles": [
-          "Cowboy Bepop (TV Series)",
+          "Cowboy Bebop (TV Series)",
           "Carly Gibert - WILLOW",
           "Fargo (TV Series)"
         ]
@@ -3748,7 +3748,7 @@
         "url": "https://genery.io/effects/split-screen",
         "label": "Split Screen",
         "example_titles": [
-          "24"
+          "24 (TV series)"
         ]
       }
     ],
@@ -3850,8 +3850,8 @@
         ],
         "maker": null,
         "date": null,
-        "licence": "pdm",
-        "root_scenario": "T10"
+        "licence": "Public Domain Mark",
+        "root_scenario": "a photomontage: many photographs joined into one picture"
       }
     ],
     "risk_notes": []
@@ -3861,9 +3861,10 @@
     "name": "Slow Motion",
     "aliases": [
       "slo-mo",
+      "slow mo",
       "overcranking",
       "ultra slow motion",
-      "high speed"
+      "high-speed filming"
     ],
     "family": "speed/time",
     "kind": "technique",
@@ -3876,7 +3877,7 @@
     "kinetik_effect": null,
     "prompt_hint": "slow motion water splash, shot at 240 fps",
     "short_form_role": "none",
-    "short_form_reason": "Plain slow motion is a general speed style used anywhere, not specifically a payoff (inferred; Neon and Jev agree)",
+    "short_form_reason": "A speed for any part of a clip (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -3894,7 +3895,6 @@
         "label": "Ultra Slow Motion",
         "example_titles": [
           "Mula B - Blokke Gepikt",
-          "Unknown source",
           "Festival of Slaps"
         ]
       },
@@ -3925,7 +3925,7 @@
     "kinetik_effect": null,
     "prompt_hint": "sped-up fast motion of the crowd, comic pace",
     "short_form_role": "none",
-    "short_form_reason": "Fast motion is a general pacing style for whole sequences rather than a transition (inferred; Neon and Jev agree)",
+    "short_form_reason": "A pace for whole sequences (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -4030,7 +4030,7 @@
     ],
     "family": "speed/time",
     "kind": "technique",
-    "definition": "Playback speed changes inside one shot, for example normal speed into slow motion and back, to stress a moment of action. Seen in 300.",
+    "definition": "Playback speed changes inside one shot, for example normal speed into slow motion and back, to stress a moment of action. Seen in 300 (film).",
     "how_to_shoot": "Shoot 60-120 fps (or more) so the slow section stays smooth when conformed to 24 fps, as in 300.",
     "how_to_edit": "Keyframe speed curves (Resolve retime curve, Premiere time remapping); ease the changes.",
     "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]trim=0:1,setpts=PTS-STARTPTS[a];[0:v]trim=1:2,setpts=4*(PTS-STARTPTS)[b];[0:v]trim=2:3,setpts=PTS-STARTPTS[c];[a][b][c]concat=n=3:v=1\" out.mp4",
@@ -4046,7 +4046,7 @@
         "url": "https://eyecannndy.com/technique/speed-ramping",
         "label": "Speed Ramp",
         "example_titles": [
-          "Cowboy Bepop (TV Series)",
+          "Cowboy Bebop (TV Series)",
           "Travis Scott - FE!N",
           "Nike - More than Warmth"
         ]
@@ -4056,7 +4056,7 @@
         "url": "https://genery.io/effects/speed-ramp",
         "label": "Speed Ramp",
         "example_titles": [
-          "300"
+          "300 (film)"
         ]
       }
     ],
@@ -4067,7 +4067,8 @@
     "name": "Freeze Frame",
     "aliases": [
       "still frame",
-      "hold frame"
+      "hold frame",
+      "freeze"
     ],
     "family": "speed/time",
     "kind": "technique",
@@ -4191,7 +4192,7 @@
         "url": "https://eyecannndy.com/technique/step-printing",
         "label": "Step-print",
         "example_titles": [
-          "Sampha - Sampha - Can't Go Back",
+          "Sampha - Can't Go Back",
           "Exeed Rx",
           "Allbirds - Introducing The Trail Runner SWT"
         ]
@@ -4218,7 +4219,7 @@
     "family": "speed/time",
     "kind": "technique",
     "definition": "Motion is shown with fewer distinct frames per second, like animation on twos, giving a jerky, hand-made rhythm. Seen in Spider-Man: Into the Spider-Verse.",
-    "how_to_shoot": "Shoot at 12 fps or shutter-angle a normal take.",
+    "how_to_shoot": "Shoot at 12 fps, or shoot normally and drop frames in the edit.",
     "how_to_edit": "Drop frames (hold every second frame) without blending. ffmpeg route uses fps (tested command in the ffmpeg field).",
     "ffmpeg": "ffmpeg -i in.mp4 -vf \"fps=12,fps=24\" out.mp4",
     "web_mechanism": "Quantise an animation's progress to steps (steps() timing function or rounding the scroll value).",
@@ -4267,7 +4268,7 @@
     "kinetik_effect": null,
     "prompt_hint": "stutter edit on the beat, the dancer's move repeating in jerky jumps",
     "short_form_role": "none",
-    "short_form_reason": "Beat-synced frame stuttering is a rhythmic edit style used throughout, not an opening hook (inferred; Neon and Jev agree)",
+    "short_form_reason": "A rhythm for whole passages cut to a beat (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -4396,7 +4397,7 @@
         "example_titles": [
           "The Matrix",
           "Halfprice - Fitting room",
-          "Phillips - Carousel"
+          "Philips - Carousel"
         ]
       },
       {
@@ -4417,7 +4418,7 @@
         "maker": "Eadweard Muybridge, born Kingston-upon-Thames, England 1830-died Kingston-upon-Thames, England 1904",
         "date": "ca. 1887",
         "licence": "CC0",
-        "root_scenario": "T02"
+        "root_scenario": "one movement split into a row of still photographs"
       },
       {
         "site": "americanart.si.edu",
@@ -4429,7 +4430,7 @@
         "maker": "Eadweard Muybridge, born Kingston-upon-Thames, England 1830-died Kingston-upon-Thames, England 1904",
         "date": "1887",
         "licence": "CC0",
-        "root_scenario": "T02"
+        "root_scenario": "one movement split into a row of still photographs"
       }
     ],
     "risk_notes": [
@@ -4478,7 +4479,7 @@
     ],
     "family": "speed/time",
     "kind": "technique",
-    "definition": "A clip whose last frame flows into its first, so it repeats forever without a visible join. Seen in @sheepfilms / Giphy.",
+    "definition": "A clip whose last frame flows into its first, so it repeats forever without a visible join. Spinning picture discs did the same in the 1830s.",
     "how_to_shoot": "Design the action to return to the start position; mark it on the monitor and hold the camera locked for 2-8 seconds.",
     "how_to_edit": "Trim at a matching frame, or crossfade the last 6-12 frames into the first (ffmpeg xfade); the ffmpeg field only repeats the clip 3 times.",
     "ffmpeg": "ffmpeg -stream_loop 2 -i in.mp4 -c copy out.mp4",
@@ -4509,7 +4510,7 @@
         "maker": "Simon von Stampfer, Austrian, 1792 - 1864",
         "date": "ca. 1835",
         "licence": "CC0",
-        "root_scenario": "T04"
+        "root_scenario": "a spinning disc whose drawings repeat with every turn"
       },
       {
         "site": "collection.cooperhewitt.org",
@@ -4521,7 +4522,7 @@
         "maker": "Simon von Stampfer, Austrian, 1792 - 1864",
         "date": "1833",
         "licence": "CC0",
-        "root_scenario": "T04"
+        "root_scenario": "a spinning disc whose drawings repeat with every turn"
       }
     ],
     "risk_notes": []
@@ -4532,7 +4533,7 @@
     "aliases": [
       "photo sequence",
       "still-photo edit",
-      "photography"
+      "photography style"
     ],
     "family": "speed/time",
     "kind": "style",
@@ -4545,7 +4546,7 @@
     "kinetik_effect": null,
     "prompt_hint": "edit made of still photographs and held frames with camera-flash cuts",
     "short_form_role": "none",
-    "short_form_reason": "A stills sequence can run through a whole piece (inferred; council run 7)",
+    "short_form_reason": "A stills sequence can run through a whole piece (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -4587,7 +4588,7 @@
     "kinetik_effect": null,
     "prompt_hint": "the room's colour shifts from cold blue to warm orange as the mood changes",
     "short_form_role": "none",
-    "short_form_reason": "Shifting palette to match mood is a grading look, not a shot-joining transition (inferred; Neon and Jev agree)",
+    "short_form_reason": "A grading look that follows the mood of a scene (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -4626,7 +4627,7 @@
     "kinetik_effect": null,
     "prompt_hint": "inverted negative colours, the street looking alien",
     "short_form_role": "none",
-    "short_form_reason": "Color inversion is a visual grading look with no fixed structural role (inferred; Neon and Jev agree)",
+    "short_form_reason": "A grading look with no fixed place in a clip (inferred)",
     "sources": [
       {
         "site": "genery.io",
@@ -4648,7 +4649,7 @@
     ],
     "family": "grade/texture",
     "kind": "technique",
-    "definition": "A grainy, glowing green image like the view through night-vision goggles. Seen in Art Glow GIF.",
+    "definition": "A grainy, glowing green image like the view through night-vision goggles. Seen in The Gentlemen (TV Series).",
     "how_to_shoot": "Infrared-capable camera with an 850 nm IR illuminator, or shoot dark and grade.",
     "how_to_edit": "Desaturate, tint green, lift blacks, add noise and a round vignette. ffmpeg route uses colorchannelmixer, format, noise, vignette (tested command in the ffmpeg field).",
     "ffmpeg": "ffmpeg -i in.mp4 -vf \"format=gray,colorchannelmixer=rr=0.2:gg=1:bb=0.2,noise=alls=25:allf=t,vignette\" out.mp4",
@@ -4713,7 +4714,7 @@
     ],
     "family": "grade/texture",
     "kind": "technique",
-    "definition": "Soft, hazy, slightly out-of-focus images with glowing highlights and gentle colours give a nostalgic, dream-like mood. Seen in Oblé Reed - WESTON..",
+    "definition": "Soft, hazy, slightly out-of-focus images with glowing highlights and gentle colours give a nostalgic, dream-like mood. Seen in Oblé Reed - WESTON.",
     "how_to_shoot": "Diffusion filter (Black Pro-Mist), haze machine, backlight.",
     "how_to_edit": "Blend a blurred copy over the image and lower contrast. ffmpeg route uses blend, format, gblur, split (tested command in the ffmpeg field).",
     "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]format=gbrp,split[a][b];[b]gblur=sigma=12[bb];[a][bb]blend=all_mode=screen:all_opacity=0.5,format=yuv420p\" out.mp4",
@@ -4774,14 +4775,16 @@
     "id": "glitch",
     "name": "Glitch",
     "aliases": [
-      "feedback",
+      "video feedback",
       "signal distortion",
-      "static",
-      "digital glitch"
+      "TV static",
+      "digital glitch",
+      "RGB split",
+      "chromatic aberration look"
     ],
     "family": "grade/texture",
     "kind": "technique",
-    "definition": "The image breaks on purpose: noise, rolling lines, colour channels sliding apart and blocky errors, like a failing screen or signal. Seen in Art by OsiRisORion.",
+    "definition": "The image breaks on purpose: noise, rolling lines, colour channels sliding apart and blocky errors, like a failing screen or signal. Seen in The Electric Hotel.",
     "how_to_shoot": "Shoot a CRT at 1/50 shutter, use circuit-bent gear, or record clean and break it in post.",
     "how_to_edit": "RGB split, displacement, noise and frame drops; keep the bursts short. ffmpeg route uses noise, rgbashift (tested command in the ffmpeg field).",
     "ffmpeg": "ffmpeg -i in.mp4 -vf \"rgbashift=rh=6:bh=-6,noise=alls=20:allf=t\" out.mp4",
@@ -4871,10 +4874,13 @@
     "id": "vintage-found-footage",
     "name": "Vintage / Found Footage",
     "aliases": [
+      "VHS",
       "VHS look",
+      "VHS tape",
       "found footage",
       "vintage graphics",
-      "old film look"
+      "old film look",
+      "retro look"
     ],
     "family": "grade/texture",
     "kind": "style",
@@ -4915,7 +4921,7 @@
         "label": "Vintage Graphics",
         "example_titles": [
           "Dougs Dougit infomercial",
-          "Sticky buddy nfomercial",
+          "Sticky Buddy infomercial",
           "Beethoven"
         ]
       }
@@ -4966,7 +4972,7 @@
     ],
     "family": "grade/texture",
     "kind": "style",
-    "definition": "Images are built from or reduced to big visible square pixels, like old video games; live action can be converted to the same look. Seen in Artist: Luis Miguel.",
+    "definition": "Images are built from or reduced to big visible square pixels, like old video games; live action can be converted to the same look. Seen in Studio - Xbox.",
     "how_to_shoot": "Draw in a pixel editor (Aseprite) at 320x180 or similar, or shoot live action for later conversion.",
     "how_to_edit": "Scale down with nearest neighbour, reduce colours, scale back up. ffmpeg route uses scale (tested command in the ffmpeg field).",
     "ffmpeg": "ffmpeg -i in.mp4 -vf \"scale=iw/12:ih/12,scale=iw*12:ih*12:flags=neighbor\" out.mp4",
@@ -5018,7 +5024,7 @@
     "kinetik_effect": null,
     "prompt_hint": "double exposure: profile silhouette filled with a forest landscape",
     "short_form_role": "none",
-    "short_form_reason": "Double exposure is a layered compositing look rather than a transition joining two shots (inferred; Neon and Jev agree)",
+    "short_form_reason": "A layered look inside one shot (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -5051,7 +5057,7 @@
     ],
     "family": "VFX/compositing",
     "kind": "technique",
-    "definition": "Part of the frame is cut out with a shape or traced outline and replaced with something else, such as a new sky, window view or background. Seen in Window masking animation.",
+    "definition": "Part of the frame is cut out with a shape or traced outline and replaced with something else, such as a new sky, window view or background. Seen in Empimic - Bittere Welt.",
     "how_to_shoot": "Shoot with clean edges and a contrasting background; a green screen 2-3 m behind the subject limits spill.",
     "how_to_edit": "Rotoscope or key a mask and composite the replacement inside it. ffmpeg route uses format, geq, overlay (tested command in the ffmpeg field).",
     "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[1:v]format=yuva420p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='if(lt(X,W/2),255,0)'[m];[0:v][m]overlay\" out.mp4",
@@ -5323,8 +5329,8 @@
         ],
         "maker": "Anonymous",
         "date": "ca. 1875",
-        "licence": "institution flag: public domain",
-        "root_scenario": "T08"
+        "licence": "public domain, as stated by the museum",
+        "root_scenario": "a mechanical valentine card made like a kaleidoscope"
       }
     ],
     "risk_notes": [
@@ -5340,7 +5346,7 @@
     ],
     "family": "VFX/compositing",
     "kind": "technique",
-    "definition": "A picture contains a smaller copy of itself, which contains another, repeating inward. Seen in Art by Paul Trillo.",
+    "definition": "A picture contains a smaller copy of itself, which contains another, repeating inward. Seen in Coach - Life Has Different Paths.",
     "how_to_shoot": "Shoot a screen showing the live feed (video feedback loop, 1-2 frame delay) or composite it.",
     "how_to_edit": "Scale and nest the frame inside itself several times. ffmpeg route uses overlay, scale, split (tested command in the ffmpeg field).",
     "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split=4[a][b][c][d];[b]scale=iw/2:ih/2[s1];[c]scale=iw/4:ih/4[s2];[d]scale=iw/8:ih/8[s3];[a][s1]overlay=(W-w)/2:(H-h)/2[v1];[v1][s2]overlay=(W-w)/2:(H-h)/2[v2];[v2][s3]overlay=(W-w)/2:(H-h)/2\" out.mp4",
@@ -5380,7 +5386,7 @@
     "how_to_shoot": "Shoot 100-300 overlapping stills (60-80% overlap) all around the subject in even, shadowless light.",
     "how_to_edit": "Reconstruct (photogrammetry, NeRF or splats), then render a camera path.",
     "ffmpeg": null,
-    "web_mechanism": "A WebGL viewer of the scan whose camera follows scroll (heavier than Kinetik's no-dependency rule).",
+    "web_mechanism": "A WebGL viewer of the scan whose camera follows scroll; it needs a 3D library such as Three.js.",
     "web_null_reason": null,
     "kinetik_effect": null,
     "prompt_hint": "virtual camera flies through a photogrammetry scan of the room",
@@ -5410,14 +5416,14 @@
     "id": "scale-shift",
     "name": "Scale Shift",
     "aliases": [
-      "giant",
+      "giant person",
       "miniature people",
       "big head",
       "forced scale"
     ],
     "family": "VFX/compositing",
     "kind": "technique",
-    "definition": "People or objects appear at the wrong size, giant in a city or tiny on a table, through forced perspective or compositing. Seen in Reaction GIF.",
+    "definition": "People or objects appear at the wrong size, giant in a city or tiny on a table, through forced perspective or compositing. Seen in AJR - Maybe Man.",
     "how_to_shoot": "Forced perspective with careful lens placement (a 14-24 mm lens at f/11 keeps near and far sharp), or shoot elements separately for compositing.",
     "how_to_edit": "Composite at the new scale in After Effects or Fusion; match light direction and add a contact shadow at 30-50% opacity.",
     "ffmpeg": null,
@@ -5453,7 +5459,6 @@
         "label": "Giant",
         "example_titles": [
           "AJR - Maybe Man",
-          "Reaction GIF",
           "KYLE - iSpy feat. Lil Yachty"
         ]
       },
@@ -5480,8 +5485,8 @@
     "id": "levitation",
     "name": "Levitation",
     "aliases": [
-      "floating",
-      "hover"
+      "floating in mid-air",
+      "hovering object"
     ],
     "family": "VFX/compositing",
     "kind": "technique",
@@ -5526,7 +5531,7 @@
     ],
     "family": "VFX/compositing",
     "kind": "technique",
-    "definition": "The subject sits in an empty space with no visible floor or walls, white, black or glowing. Seen in Face.",
+    "definition": "The subject sits in an empty space with no visible floor or walls, white, black or glowing. Seen in Cat People.",
     "how_to_shoot": "Cyclorama or infinity cove lit to an even 1 stop over key; or key and replace.",
     "how_to_edit": "Key or clean the background to pure colour (ffmpeg colorkey, Resolve qualifier); keep a soft contact shadow at 20-40% opacity.",
     "ffmpeg": null,
@@ -5609,7 +5614,7 @@
     ],
     "family": "VFX/compositing",
     "kind": "technique",
-    "definition": "Actors touch, swipe or pinch at the real world as if it were a phone screen, and the scene responds like an app. Seen in © Rafael Villegas.",
+    "definition": "Actors touch, swipe or pinch at the real world as if it were a phone screen, and the scene responds like an app. Seen in Graubünden - Best Version (DC).",
     "how_to_shoot": "Choreograph the hand gesture to the planned effect at 50-60 fps; lock the camera.",
     "how_to_edit": "Animate the scene change (slide, zoom) to start on the gesture frame and finish in 6-10 frames.",
     "ffmpeg": null,
@@ -5643,7 +5648,7 @@
     ],
     "family": "VFX/compositing",
     "kind": "technique",
-    "definition": "Images or clips made by AI models from prompts or reference material, often with a shifting, dreamlike consistency. Seen in Runway Generative AI.",
+    "definition": "Images or clips made by AI models from prompts or reference material, often with a shifting, dreamlike consistency. Seen in Flume feat. MAY-A - Say Nothing.",
     "how_to_shoot": "Collect 3-5 reference frames; write prompts with shot, lens (for example 35 mm) and motion terms from the prompt_hint fields.",
     "how_to_edit": "Edit generated clips like any footage, conform to 24 or 25 fps, and label AI material where platform rules require.",
     "ffmpeg": null,
@@ -5679,7 +5684,7 @@
     ],
     "family": "VFX/compositing",
     "kind": "technique",
-    "definition": "Animated textures are mapped onto buildings, murals or objects so they appear to move, ripple or come alive. Seen in AXEL DE STAMPA GIF.",
+    "definition": "Animated textures are mapped onto buildings, murals or objects so they appear to move, ripple or come alive. Seen in Nike - Rise of the kids.",
     "how_to_shoot": "Shoot the building or mural locked off with a clean plate, at 4K or 6K so the projected texture stays sharp.",
     "how_to_edit": "Track the surface (Mocha planar track) and map animation onto it.",
     "ffmpeg": null,
@@ -5806,8 +5811,8 @@
         ],
         "maker": null,
         "date": null,
-        "licence": "pdm",
-        "root_scenario": "T09"
+        "licence": "Public Domain Mark",
+        "root_scenario": "an early X-ray photograph, made in 1896"
       },
       {
         "site": "wellcomecollection.org",
@@ -5818,8 +5823,8 @@
         ],
         "maker": null,
         "date": null,
-        "licence": "pdm",
-        "root_scenario": "T09"
+        "licence": "Public Domain Mark",
+        "root_scenario": "an early X-ray photograph, made in 1896"
       }
     ],
     "risk_notes": []
@@ -5835,7 +5840,7 @@
     "family": "VFX/compositing",
     "kind": "technique",
     "definition": "The image bends, ripples or stretches as if seen through water or heat, without changing what is in it. Seen in KYLE - iSpy feat. Lil Yachty.",
-    "how_to_shoot": "Shoot through water, glass or heat haze on a 85-200 mm lens; or warp in post.",
+    "how_to_shoot": "Shoot through water, glass or heat haze on an 85-200 mm lens; or warp in post.",
     "how_to_edit": "Displacement or warp effects driven by noise. ffmpeg route uses format, geq (tested command in the ffmpeg field).",
     "ffmpeg": "ffmpeg -i in.mp4 -vf \"format=gbrp,geq=r='r(clip(X+8*sin(Y/12+T*4),0,W-1),Y)':g='g(clip(X+8*sin(Y/12+T*4),0,W-1),Y)':b='b(clip(X+8*sin(Y/12+T*4),0,W-1),Y)',format=yuv420p\" out.mp4",
     "web_mechanism": "SVG feTurbulence + feDisplacementMap whose scale follows pointer or scroll velocity.",
@@ -5918,7 +5923,7 @@
       "vector animation",
       "line art",
       "comic art",
-      "animation"
+      "cartoon"
     ],
     "family": "VFX/compositing",
     "kind": "style",
@@ -5969,7 +5974,6 @@
         "label": "Line Art",
         "example_titles": [
           "@emkayhaytch / Giphy",
-          "Source unknown `",
           "Animation by Matthias Brown"
         ]
       },
@@ -5999,7 +6003,7 @@
     "how_to_shoot": "Model, rig, animate, light and render in a 3D package.",
     "how_to_edit": "Composite render passes (beauty, AO, depth) in Nuke or Fusion; grade in Resolve.",
     "ffmpeg": null,
-    "web_mechanism": "WebGL scene (outside Kinetik's no-dependency rule) or pre-rendered sequence scrubbed by scroll.",
+    "web_mechanism": "A WebGL scene, which needs a 3D library such as Three.js, or a pre-rendered sequence scrubbed by scroll.",
     "web_null_reason": null,
     "kinetik_effect": null,
     "prompt_hint": "stylised 3D animation, soft lighting",
@@ -6241,7 +6245,8 @@
       "intertitles",
       "credits",
       "vintage titles",
-      "chapter card"
+      "chapter card",
+      "title"
     ],
     "family": "VFX/compositing",
     "kind": "technique",
@@ -6254,7 +6259,7 @@
     "kinetik_effect": "split",
     "prompt_hint": "black title card with white serif text, silent-film style",
     "short_form_role": "none",
-    "short_form_reason": "Opening titles, chapter cards and end credits all use it (inferred; council run 7)",
+    "short_form_reason": "Opening titles, chapter cards and end credits all use it (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -6438,7 +6443,7 @@
     "kinetik_effect": "spotlight",
     "prompt_hint": "a single hard spotlight on the performer in a dark room, haze in the beam",
     "short_form_role": "none",
-    "short_form_reason": "A spotlight is a dramatic lighting style used throughout scenes, not specifically a payoff (inferred; Neon and Jev agree)",
+    "short_form_reason": "A lighting look for a whole scene (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -6497,8 +6502,8 @@
         ],
         "maker": null,
         "date": null,
-        "licence": "pdm",
-        "root_scenario": "T07"
+        "licence": "Public Domain Mark",
+        "root_scenario": "a silhouette portrait: only the dark outline of the person is shown"
       },
       {
         "site": "www.artic.edu",
@@ -6509,8 +6514,8 @@
         ],
         "maker": "Auguste Edouart",
         "date": "September 23, 1841",
-        "licence": "institution flag: public domain",
-        "root_scenario": "T07"
+        "licence": "public domain, as stated by the museum",
+        "root_scenario": "a silhouette portrait: only the dark outline of the person is shown"
       }
     ],
     "risk_notes": []
@@ -6766,7 +6771,7 @@
     ],
     "family": "practical/in-camera",
     "kind": "technique",
-    "definition": "Live actors are shot one frame at a time while they hold poses, so they slide and glide in impossible ways. Seen in Oblé Reed - WESTON..",
+    "definition": "Live actors are shot one frame at a time while they hold poses, so they slide and glide in impossible ways. Seen in Oblé Reed - WESTON.",
     "how_to_shoot": "Actor holds a pose for each frame; move them one step between frames, 12 frames per second.",
     "how_to_edit": "Assemble at 12 fps; keep the jitter.",
     "ffmpeg": null,
@@ -6775,7 +6780,7 @@
     "kinetik_effect": null,
     "prompt_hint": "pixilation: the person glides across the floor without walking, stop-motion style",
     "short_form_role": "none",
-    "short_form_reason": "Pixilation is a stop-motion performance style for an entire sequence, not a dedicated hook (inferred; Neon and Jev agree)",
+    "short_form_reason": "A stop-motion style for a whole sequence (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -6836,7 +6841,7 @@
         "maker": null,
         "date": "ca. 1860",
         "licence": "CC0",
-        "root_scenario": "T03"
+        "root_scenario": "a paper strip of drawings for a spinning zoetrope drum"
       },
       {
         "site": "collection.cooperhewitt.org",
@@ -6848,7 +6853,7 @@
         "maker": null,
         "date": "ca. 1860",
         "licence": "CC0",
-        "root_scenario": "T03"
+        "root_scenario": "a paper strip of drawings for a spinning zoetrope drum"
       }
     ],
     "risk_notes": [
@@ -6893,18 +6898,6 @@
       },
       {
         "site": "www.artic.edu",
-        "url": "https://www.artic.edu/artworks/210767",
-        "label": "historical root",
-        "example_titles": [
-          "Types of Mojave Indians. This tribe inhabits the region of the lower Colorado, or western Arizona.Physically, they are the finest specimens in all the West, many of the males attaining to the height o"
-        ],
-        "maker": "Timothy O'Sullivan",
-        "date": "1871",
-        "licence": "institution flag: public domain",
-        "root_scenario": "T05"
-      },
-      {
-        "site": "www.artic.edu",
         "url": "https://www.artic.edu/artworks/145389",
         "label": "historical root",
         "example_titles": [
@@ -6912,8 +6905,8 @@
         ],
         "maker": "Carleton Watkins",
         "date": "1861/76",
-        "licence": "institution flag: public domain",
-        "root_scenario": "T05"
+        "licence": "public domain, as stated by the museum",
+        "root_scenario": "a stereograph: two views of one scene from slightly different places"
       }
     ],
     "risk_notes": [
@@ -6930,7 +6923,7 @@
     ],
     "family": "composition",
     "kind": "technique",
-    "definition": "The frame's shape changes during the film, for example a narrow box opening to widescreen at a turning point. Seen in Mommy.",
+    "definition": "The frame's shape changes during the film, for example a narrow box opening to widescreen at a turning point. Seen in Mommy (film).",
     "how_to_shoot": "Protect for both ratios when composing, for example 1:1 inside 1.85:1, as in Mommy.",
     "how_to_edit": "Animate the matte (letterbox or pillarbox) size. ffmpeg route uses crop, drawbox, overlay, split (tested command in the ffmpeg field).",
     "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[v][m];[m]crop=iw:ih*0.15:0:0,drawbox=c=black:t=fill,split[t][b];[v][t]overlay=0:'-h*min(t/2,1)'[v1];[v1][b]overlay=0:'H-h+h*min(t/2,1)'\" out.mp4",
@@ -6956,12 +6949,13 @@
         "url": "https://genery.io/effects/ratio-switch",
         "label": "Ratio Switch",
         "example_titles": [
-          "Mommy"
+          "Mommy (film)"
         ]
       },
       {
         "site": "film-grab.com",
         "url": "https://film-grab.com/browse-by-category/aspect-ratio/",
+        "label": "Aspect ratio",
         "example_titles": [],
         "note": "category listing of stills by aspect ratio; no definition taken"
       }
@@ -7011,7 +7005,7 @@
     ],
     "family": "grade/texture",
     "kind": "style",
-    "definition": "A look built from dream motifs: empty rooms, soft colours, odd familiar places that feel nostalgic and a little eerie. Seen in Infinite Doorway.",
+    "definition": "A look built from dream motifs: empty rooms, soft colours, odd familiar places that feel nostalgic and a little eerie. Seen in Dream Corp LLC.",
     "how_to_shoot": "Empty interiors, flat soft light, 18-24 mm lens, slow camera (moves of 10+ seconds).",
     "how_to_edit": "Lift blacks to about 10%, add soft glow and slight grain (ffmpeg noise or Resolve Film Grain).",
     "ffmpeg": null,
@@ -7053,7 +7047,7 @@
     ],
     "family": "grade/texture",
     "kind": "style",
-    "definition": "Deliberately low-quality, oddly edited photos and video with strange text, meant to feel confusing, lonely and nostalgic. Seen in Reaction GIF.",
+    "definition": "Deliberately low-quality, oddly edited photos and video with strange text, meant to feel confusing, lonely and nostalgic. Seen in Litterbug S1E7 (TV Series).",
     "how_to_shoot": "Old phone or webcam at 480p, direct flash, odd framing.",
     "how_to_edit": "Drop to 480p or lower (ffmpeg scale), add crude text overlays, flatten colours.",
     "ffmpeg": null,
@@ -7069,7 +7063,6 @@
         "url": "https://eyecannndy.com/technique/wierdcore",
         "label": "Weirdcore",
         "example_titles": [
-          "Reaction GIF",
           "Weirdcore Animation",
           "Litterbug S1E7 (TV Series)"
         ]
@@ -7087,7 +7080,7 @@
     "kind": "style",
     "definition": "A grim, controlled or ruined future world, shown with cold palettes, brutal architecture and oppressive framing. Seen in Tiny Cyberpunk 2077 by Flurdeh.",
     "how_to_shoot": "Industrial or brutalist locations, haze, hard top light at 5600 K or colder.",
-    "how_to_edit": "Cold, desaturated grade: saturation 60-70%, white balance pushed toward 6500 K or colder.",
+    "how_to_edit": "Cold, desaturated grade: saturation 60-70%, white balance shifted toward blue.",
     "ffmpeg": null,
     "web_mechanism": null,
     "web_null_reason": "A genre and look, not a motion technique.",
@@ -7118,7 +7111,7 @@
     ],
     "family": "grade/texture",
     "kind": "style",
-    "definition": "Every surface is busy with bold colour, pattern, texture and ornament; excess is the point. Seen in A$AP Rocky - D.M.B..",
+    "definition": "Every surface is busy with bold colour, pattern, texture and ornament; excess is the point. Seen in A$AP Rocky - D.M.B.",
     "how_to_shoot": "Dense production design, 3-5 layers of props in depth, saturated light (RGB fixtures at 100% saturation).",
     "how_to_edit": "Push saturation to 120-140%; layer graphics.",
     "ffmpeg": null,
@@ -7191,7 +7184,7 @@
     ],
     "family": "grade/texture",
     "kind": "style",
-    "definition": "The image mimics a drunk, drugged or dizzy mind: swaying frames, colour trails, warping and doubled vision. Seen in Untitled clip.",
+    "definition": "The image mimics a drunk, drugged or dizzy mind: swaying frames, colour trails, warping and doubled vision. Seen in Aminé - Charmander.",
     "how_to_shoot": "Snorricam, slow tilting, prism lens, 1/12 shutter for smear.",
     "how_to_edit": "Echo trails, warp, colour shifts, frame blending. ffmpeg route uses hue, lagfun (tested command in the ffmpeg field).",
     "ffmpeg": "ffmpeg -i in.mp4 -vf \"lagfun=decay=0.9,hue=h='t*60'\" out.mp4",
@@ -7218,7 +7211,6 @@
         "label": "Drug trip",
         "example_titles": [
           "A$AP Rocky - L$D",
-          "Untitled clip",
           "Quavo x Takeoff - Hotel Lobby"
         ]
       },
@@ -7248,7 +7240,7 @@
     "name": "Stylistic Suck",
     "aliases": [
       "intentionally bad",
-      "camp",
+      "camp style",
       "so-bad-it's-good"
     ],
     "family": "grade/texture",
@@ -7422,12 +7414,12 @@
     "name": "Behind the Scenes",
     "aliases": [
       "BTS",
-      "breakdown",
+      "effects breakdown",
       "making-of"
     ],
     "family": "composition",
     "kind": "subject",
-    "definition": "Footage showing how a shot or effect was made, the crew, rigs and the raw plate next to the final result. Seen in @actionvfx / Giphy.",
+    "definition": "Footage showing how a shot or effect was made, the crew, rigs and the raw plate next to the final result. Seen in Rema - Trouble Maker.",
     "how_to_shoot": "Second camera on a 24-35 mm lens recording the set and rig during the take.",
     "how_to_edit": "Before/after splits or wipes between raw and final (ffmpeg hstack or a 1-second wipe).",
     "ffmpeg": null,
@@ -7570,7 +7562,7 @@
     "name": "Cast Shadow",
     "aliases": [
       "shadow play",
-      "shadows",
+      "shadow on the wall",
       "shadow shot"
     ],
     "family": "practical/in-camera",
@@ -7765,7 +7757,7 @@
         "url": "https://en.wikipedia.org/wiki/Smash_cut",
         "label": "Smash cut",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": [
@@ -7798,14 +7790,14 @@
         "url": "https://en.wikipedia.org/wiki/J_cut",
         "label": "J cut",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       },
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Prelap",
         "label": "Prelap",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -7835,7 +7827,7 @@
         "url": "https://en.wikipedia.org/wiki/L_cut",
         "label": "L cut",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -7865,7 +7857,7 @@
         "url": "https://en.wikipedia.org/wiki/Cross-cutting",
         "label": "Cross-cutting",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -7894,7 +7886,7 @@
         "url": "https://en.wikipedia.org/wiki/Cutaway_%28filmmaking%29",
         "label": "Cutaway (filmmaking)",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -7924,7 +7916,7 @@
         "url": "https://en.wikipedia.org/wiki/Cutting_on_action",
         "label": "Cutting on action",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -7954,7 +7946,7 @@
         "url": "https://en.wikipedia.org/wiki/Axial_cut",
         "label": "Axial cut",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -7983,7 +7975,7 @@
         "url": "https://en.wikipedia.org/wiki/Eyeline_match",
         "label": "Eyeline match",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8012,7 +8004,7 @@
         "url": "https://en.wikipedia.org/wiki/Reaction_shot",
         "label": "Reaction shot",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8042,7 +8034,7 @@
         "url": "https://en.wikipedia.org/wiki/Shot/reverse_shot",
         "label": "Shot/reverse shot",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8072,7 +8064,7 @@
         "url": "https://en.wikipedia.org/wiki/180-degree_rule",
         "label": "180-degree rule",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": [
@@ -8103,7 +8095,7 @@
         "url": "https://en.wikipedia.org/wiki/Kuleshov_effect",
         "label": "Kuleshov effect",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8132,7 +8124,7 @@
         "url": "https://en.wikipedia.org/wiki/Supercut",
         "label": "Supercut",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": [
@@ -8164,11 +8156,11 @@
         "url": "https://en.wikipedia.org/wiki/Long_take",
         "label": "Long take",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": [
-      "Minutes of continuous handheld or gimbal movement can cause motion sickness; keep horizon level and avoid fast yaw (Jev vestibular check: REVIEW)."
+      "Minutes of continuous handheld or gimbal movement can cause motion sickness; keep the horizon level and avoid fast turns."
     ]
   },
   {
@@ -8196,7 +8188,7 @@
         "url": "https://en.wikipedia.org/wiki/Day_for_night",
         "label": "Day for night",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8226,7 +8218,7 @@
         "url": "https://en.wikipedia.org/wiki/Bleach_bypass",
         "label": "Bleach bypass",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8256,14 +8248,14 @@
         "url": "https://en.wikipedia.org/wiki/Low-key_lighting",
         "label": "Low-key lighting",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       },
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Low-key_photography",
         "label": "Low-key photography",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8292,7 +8284,7 @@
         "url": "https://en.wikipedia.org/wiki/High-key_lighting",
         "label": "High-key lighting",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8315,14 +8307,14 @@
     "kinetik_effect": "parallax",
     "prompt_hint": "slow push-in and drift across an old archive photograph toward one face",
     "short_form_role": "none",
-    "short_form_reason": "A whole-shot motion for archive B-roll, not one slot; the Neon cross-family review and the host agreed (inferred)",
+    "short_form_reason": "A move that lasts a whole shot, mostly over stills (inferred)",
     "sources": [
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Ken_Burns_effect",
         "label": "Ken Burns effect",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8353,7 +8345,7 @@
         "url": "https://en.wikipedia.org/wiki/Chroma_key",
         "label": "Chroma key",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8382,7 +8374,7 @@
         "url": "https://en.wikipedia.org/wiki/Deep_focus",
         "label": "Deep focus",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8404,14 +8396,14 @@
     "kinetik_effect": null,
     "prompt_hint": "runner on a city street with a huge sun behind, shot on a 400 mm lens from far away",
     "short_form_role": "none",
-    "short_form_reason": "An optical property of a shot, not a slot; Jev and the Neon review both said none (inferred)",
+    "short_form_reason": "An optical property of a whole shot (inferred)",
     "sources": [
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Telephoto_compression",
         "label": "Telephoto compression",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8441,14 +8433,14 @@
         "url": "https://en.wikipedia.org/wiki/Light_painting",
         "label": "Light painting",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       },
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Light_writing",
         "label": "Light writing",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8477,12 +8469,12 @@
         "url": "https://en.wikipedia.org/wiki/Zoom_burst",
         "label": "Zoom burst",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": [
       "A flashing burst repeated more than 3 times per second is a flash risk (WCAG 2.3.1).",
-      "Fast radial zoom streaks can cause motion sickness; keep a burst under 0.5 s and offer a reduced-motion version (Jev vestibular check: yes)."
+      "Fast radial zoom streaks can cause motion sickness; keep a burst under 0.5 s and offer a reduced-motion version."
     ]
   },
   {
@@ -8510,14 +8502,14 @@
         "url": "https://en.wikipedia.org/wiki/Splash_of_color",
         "label": "Splash of color",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       },
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Selective_color",
         "label": "Selective color",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8539,14 +8531,14 @@
     "kinetik_effect": null,
     "prompt_hint": "cartoon character's every step and fall timed exactly to the music beats",
     "short_form_role": "none",
-    "short_form_reason": "Beat sync paces the whole clip and does not join its end to its start; Neon review (inferred)",
+    "short_form_reason": "It paces the whole clip to the beat (inferred)",
     "sources": [
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Mickey_Mousing",
         "label": "Mickey Mousing",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8575,7 +8567,7 @@
         "url": "https://en.wikipedia.org/wiki/Walk_and_talk",
         "label": "Walk and talk",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": [
@@ -8606,16 +8598,16 @@
       {
         "site": "instagram.com",
         "url": "https://www.instagram.com/reel/Dg-hISYxnUz/",
-        "label": "reel watched 2026-12-16 (format only)",
+        "label": "Instagram reel",
         "example_titles": [],
-        "note": "on-screen format observed frame by frame; no caption, voice or text copied"
+        "note": "link only; its on-screen format is described in own words, no caption, voice or text copied"
       },
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Chroma_key",
         "label": "Chroma key",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8639,14 +8631,14 @@
     "kinetik_effect": null,
     "prompt_hint": "bold white text on a solid blue rectangle naming the product shown, centred in the upper third of a vertical video",
     "short_form_role": "none",
-    "short_form_reason": "Used on every shot of a list video, not in one slot; Jev agreed none in both orders at 0.93-0.94 (first draft said hook; inferred)",
+    "short_form_reason": "Used on every shot of a list video, not in one slot (inferred)",
     "sources": [
       {
         "site": "instagram.com",
         "url": "https://www.instagram.com/reel/Dg-hISYxnUz/",
-        "label": "reel watched 2026-12-16 (format only)",
+        "label": "Instagram reel",
         "example_titles": [],
-        "note": "on-screen format observed frame by frame; no caption, voice or text copied"
+        "note": "link only; its on-screen format is described in own words, no caption, voice or text copied"
       }
     ],
     "risk_notes": []
@@ -8670,14 +8662,14 @@
     "kinetik_effect": "stagger",
     "prompt_hint": "white single-word caption with dark outline in the lower middle of a vertical talking video, changing every half second",
     "short_form_role": "none",
-    "short_form_reason": "Runs under the whole voiceover, not in one slot; Jev agreed none in both orders at 0.96 (first draft said hook; inferred)",
+    "short_form_reason": "Runs under the whole voiceover, not in one slot (inferred)",
     "sources": [
       {
         "site": "instagram.com",
         "url": "https://www.instagram.com/reel/Dg-hISYxnUz/",
-        "label": "reel watched 2026-12-16 (format only)",
+        "label": "Instagram reel",
         "example_titles": [],
-        "note": "on-screen format observed frame by frame; no caption, voice or text copied"
+        "note": "link only; its on-screen format is described in own words, no caption, voice or text copied"
       }
     ],
     "risk_notes": [
@@ -8709,7 +8701,7 @@
         "url": "https://en.wikipedia.org/wiki/Three-point_lighting",
         "label": "Three-point lighting",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8732,14 +8724,14 @@
     "kinetik_effect": null,
     "prompt_hint": "moody vertical portrait with one bright cheek triangle under the shadowed eye and dark background",
     "short_form_role": "none",
-    "short_form_reason": "A look, light or optical property that holds over a whole shot, not one slot; host changed it from the worker draft (inferred)",
+    "short_form_reason": "A lighting look for a whole shot (inferred)",
     "sources": [
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Rembrandt_lighting",
         "label": "Rembrandt lighting",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8762,14 +8754,14 @@
     "kinetik_effect": null,
     "prompt_hint": "beauty close-up lit from centered above with a neat butterfly shadow under the nose and soft chin fill",
     "short_form_role": "none",
-    "short_form_reason": "A look, light or optical property that holds over a whole shot, not one slot; host changed it from the worker draft (inferred)",
+    "short_form_reason": "A lighting look for a whole shot (inferred)",
     "sources": [
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Portrait_photography",
         "label": "Portrait photography",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8792,14 +8784,14 @@
     "kinetik_effect": null,
     "prompt_hint": "night portrait bathed in saturated magenta light on the left cheek and deep electric blue on the right",
     "short_form_role": "none",
-    "short_form_reason": "A look, light or optical property that holds over a whole shot, not one slot; host changed it from the worker draft (inferred)",
+    "short_form_reason": "A lighting look for a whole shot (inferred)",
     "sources": [
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Bisexual_lighting",
         "label": "Bisexual lighting",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8829,7 +8821,7 @@
         "url": "https://en.wikipedia.org/wiki/Catch_light",
         "label": "Catch light",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8859,7 +8851,7 @@
         "url": "https://en.wikipedia.org/wiki/Squash_and_stretch",
         "label": "Squash and stretch",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8889,7 +8881,7 @@
         "url": "https://en.wikipedia.org/wiki/Anticipation_%28animation%29",
         "label": "Anticipation (animation)",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8919,7 +8911,7 @@
         "url": "https://en.wikipedia.org/wiki/Follow_through_and_overlapping_action",
         "label": "Follow through and overlapping action",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8949,7 +8941,7 @@
         "url": "https://en.wikipedia.org/wiki/Smear_frame",
         "label": "Smear frame",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8963,7 +8955,7 @@
     ],
     "family": "grade/texture",
     "kind": "technique",
-    "definition": "Developing color reversal slide film (E-6) in color negative print chemistry (C-41), or the reverse, producing steep contrast, shifted green-yellow highlights, and cyan-blue shadows.",
+    "definition": "Colour film developed in the chemicals made for another type, usually slide film (E-6) in the bath for negatives (C-41). The result has steep contrast, strong saturation and shifted colours, often green-yellow highlights and blue-cyan shadows.",
     "how_to_shoot": "Overexpose film by 1-2 stops on set or shoot clean 10-bit digital log footage under even daylight so aggressive color-channel S-curves do not clip skin highlights.",
     "how_to_edit": "Apply individual RGB curves lifting shadow blue by 15% and pushing midtone green up 8%, or run ffmpeg curves with the cross_process preset before adding subtle grain for 9:16 music reels.",
     "ffmpeg": "ffmpeg -i in.mp4 -vf \"curves=preset=cross_process,eq=contrast=1.12\" out.mp4",
@@ -8979,7 +8971,7 @@
         "url": "https://en.wikipedia.org/wiki/Cross_processing",
         "label": "Cross processing",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -9002,14 +8994,14 @@
     "kinetik_effect": null,
     "prompt_hint": "high-contrast editorial portrait rendered strictly in deep indigo shadows and bright coral highlights",
     "short_form_role": "none",
-    "short_form_reason": "A look, light or optical property that holds over a whole shot, not one slot; host changed it from the worker draft (inferred)",
+    "short_form_reason": "A grade for a whole shot or clip (inferred)",
     "sources": [
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Duotone",
         "label": "Duotone",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -9032,14 +9024,14 @@
     "kinetik_effect": "spotlight",
     "prompt_hint": "sculpted monochrome portrait with darkened background corners and gently brightened cheekbones and eyes",
     "short_form_role": "none",
-    "short_form_reason": "A look, light or optical property that holds over a whole shot, not one slot; host changed it from the worker draft (inferred)",
+    "short_form_reason": "A grading step for a whole shot (inferred)",
     "sources": [
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Dodging_and_burning",
         "label": "Dodging and burning",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -9062,14 +9054,14 @@
     "kinetik_effect": null,
     "prompt_hint": "macro product shot of a watch or sneaker razor-sharp from front bezel to rear strap with soft studio light",
     "short_form_role": "none",
-    "short_form_reason": "A look, light or optical property that holds over a whole shot, not one slot; host changed it from the worker draft (inferred)",
+    "short_form_reason": "An optical method for a whole shot (inferred)",
     "sources": [
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Focus_stacking",
         "label": "Focus stacking",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -9099,7 +9091,7 @@
         "url": "https://en.wikipedia.org/wiki/Rule_of_thirds",
         "label": "Rule of thirds",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -9129,7 +9121,7 @@
         "url": "https://en.wikipedia.org/wiki/Lead_room",
         "label": "Lead room",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []

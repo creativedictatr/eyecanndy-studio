@@ -41,7 +41,7 @@ def _cmd_atlas(argv: list[str]) -> int:
         prog="eyecanndy atlas",
         description="Look up 227 film techniques. The atlas is written in English, so use English words.",
     )
-    sub = ap.add_subparsers(dest="sub", required=True)
+    sub = ap.add_subparsers(dest="sub", required=True, metavar="{search,show,plan}")
     s = sub.add_parser("search", help="find techniques by words, family or role")
     s.add_argument("query", nargs="*", metavar="WORDS", help="English words; without any, every entry is listed")
     s.add_argument(

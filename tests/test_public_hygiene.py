@@ -17,7 +17,12 @@ FORBIDDEN_PATTERNS = (
     ("win-path", re.compile(r"C:\\Users\\[A-Za-z0-9._-]+")),
     ("internal-module", re.compile(r"\btools\.revenue\b")),
     ("internal-ledger", re.compile(r"\bS0\d-M\d\b")),
+    # Reviewers and private files of the atlas source. Joined from parts, so that this file does not name them.
+    ("internal-review", re.compile(r"\b(?:" + "|".join(("j" + "ev", "coun" + "cil", "kon" + "sey", "opus" + "_cc")) + r")\b", re.IGNORECASE)),
+    ("internal-file", re.compile("|".join(("kaynak" + "-gorsel", "wiki_" + "bosluk", "tools/" + "src_")), re.IGNORECASE)),
 )
+# Another product, without the name of the document that still carries it.
+INTERNAL_PRODUCT = re.compile("frame" + r"ops(?!_INTEGRATION\.md)", re.IGNORECASE)
 
 SCANNED_ROOTS = (
     "eyecanndy",
@@ -26,9 +31,11 @@ SCANNED_ROOTS = (
     "docs",
     "examples",
     "tests",
+    "atlas",
     ".github",
     ".claude-plugin",
     "AGENTS.md",
+    "APP-MAP.md",
     "README.md",
     "CONTRIBUTING.md",
     "SECURITY.md",
@@ -81,6 +88,11 @@ def test_no_private_identifiers_in_public_code() -> None:
                 if tok.lower() in low:
                     hits.append(f"{rel} contains external denylist token")
     assert hits == [], "\n".join(hits)
+
+
+def test_the_atlas_and_the_map_name_no_other_product() -> None:
+    files = [REPO_ROOT / "APP-MAP.md", *(REPO_ROOT / "atlas").iterdir()]
+    assert [p.name for p in files if INTERNAL_PRODUCT.search(p.read_text(encoding="utf-8"))] == []
 
 
 def test_no_media_or_cache_tracked_in_git() -> None:

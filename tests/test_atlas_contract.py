@@ -68,7 +68,7 @@ def test_python_api_and_bundle_export_contract(tmp_path: Path) -> None:
     rect_16x9 = safe_zones.safe_rect(1920, 1080)
     rect_9x16 = safe_zones.safe_rect(1080, 1920)
     assert (rect_16x9.x0, rect_16x9.y0, rect_16x9.x1, rect_16x9.y1) == (96, 65, 1824, 950)
-    assert (rect_9x16.x0, rect_9x16.y0, rect_9x16.x1, rect_9x16.y1) == (65, 269, 1015, 1536)
+    assert (rect_9x16.x0, rect_9x16.y0, rect_9x16.x1, rect_9x16.y1) == (120, 288, 888, 1248)
 
     missing_scan = flash_screen.scan_video(str(tmp_path / "does_not_exist.mp4"))
     assert missing_scan["verdict"] == "ERROR"

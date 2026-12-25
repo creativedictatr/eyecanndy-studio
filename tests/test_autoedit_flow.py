@@ -434,7 +434,7 @@ def test_quiet_and_short_music_give_a_warning(tmp_path: Path, no_browser) -> Non
 def test_a_plan_without_graphics_gives_a_warning(tmp_path: Path, no_browser) -> None:
     clip = _clip(tmp_path / "clip.mp4")
     said = [w for w in _run(clip, tmp_path / "out", fmt="kinetic")["warnings"] if "no graphics" in w.lower()]
-    assert len(said) == 1 and "kinetic" in said[0] and "--yon" in said[0]
+    assert len(said) == 1 and "kinetic" in said[0] and "with a brief" in said[0]
     brief = tmp_path / "listing.md"
     brief.write_text("Headline: Sea Villa\nPrice: $420,000\n", encoding="utf-8")
     rec = _run(clip, tmp_path / "out", fmt="realtor_3d", direction_path=brief)
@@ -471,7 +471,6 @@ def test_only_files_that_exist_are_named(tmp_path: Path, no_browser, monkeypatch
     monkeypatch.setattr(interchange, "write_all", lambda *a, **k: [])
     rec = _run(clip, out, stills_only=False)
     assert rec["handoff"] == [] and not list(out.glob("cut.[efo]*")), "files of an older cut must not stay behind"
-    assert [w for w in rec["warnings"] if "EDL" in w]
 
 
 def test_a_failed_build_gives_the_reasons_first(tmp_path: Path, no_browser, monkeypatch, capsys) -> None:

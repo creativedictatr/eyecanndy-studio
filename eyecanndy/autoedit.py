@@ -729,11 +729,8 @@ def run(
         if without > 0.25:
             warnings.append(f"The music track {Path(track['src']).name} is shorter than the video. The last {without:.1f} s have no music. Choose a longer track.")
     warnings += plan.get("warnings") or []
-    if not plan["elements"]:
-        warnings.append(
-            f"No graphics were planned, so the video shows none. The preset {fmt} takes its text from what is said"
-            + (". Without speech, write the text into a brief (eyecanndy autoedit --yon FILE) and use a preset that reads it, such as realtor_3d or ad_pro." if broll else ", and found nothing to show here.")
-        )
+    if cut_words and not plan["elements"]:  # without words the planner has said why
+        warnings.append(f"No graphics were planned, so the video shows none. The preset {fmt} takes its text from what is said, and found nothing to show here.")
 
     plan_path = out / "plan_r0.json"
     plan_text = json.dumps(plan, indent=1, ensure_ascii=False)

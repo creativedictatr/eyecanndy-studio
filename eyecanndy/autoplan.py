@@ -955,17 +955,46 @@ def _off_faces(
         )
         clear = next((c for c in candidates if not overlaps(c, half_h, boxes)), None)
         if clear is None and e.get("type") == "combo" and e.get("lines"):
-            for ln in e["lines"]:
-                ln["size"] = min(ln["size"], max(48, round(ln["size"] * 0.58)))
-            half_h = sum(ln["size"] for ln in e["lines"]) * 0.54 + 14.0
-            eff_y0 = max(lim_y0 + half_h, float(face_rows[1]) + half_h + 4.0) if (face_rows and y >= face_rows[1]) else (lim_y0 + half_h)
-            candidates = sorted(
-                [cand for offset in range(14, int(lim_y1 - eff_y0) + 14, 14) for cand in (y + offset, y - offset) if eff_y0 <= cand <= lim_y1 - half_h],
-                key=lambda c: abs(c - y),
-            )
-            clear = next((c for c in candidates if not overlaps(c, half_h, boxes)), None)
+            sizes = [ln["size"] for ln in e["lines"]]
+            for smaller in (0.58, 0.4):
+                for ln, was in zip(e["lines"], sizes, strict=True):
+                    ln["size"] = min(was, max(48, round(was * smaller)))
+                half_h = sum(ln["size"] for ln in e["lines"]) * 0.54 + 14.0
+                eff_y0 = max(lim_y0 + half_h, float(face_rows[1]) + half_h + 4.0) if (face_rows and y >= face_rows[1]) else (lim_y0 + half_h)
+                candidates = sorted(
+                    [cand for offset in range(4, int(lim_y1 - eff_y0) + 4, 4) for cand in (y + offset, y - offset) if eff_y0 <= cand <= lim_y1 - half_h],
+                    key=lambda c: abs(c - y),
+                )
+                clear = next((c for c in candidates if not overlaps(c, half_h, boxes)), None)
+                if clear is not None:
+                    break
+            else:
+                for ln, was in zip(e["lines"], sizes, strict=True):  # small letters would not free the face either
+                    ln["size"] = was
         if clear is not None:
             e["y"] = round(clear)
+
+
+def _covered_faces(elements: list[dict], faces: list, fps: float) -> list[str]:
+    """One sentence for every text that has to stand on another face, because the picture has no free row for it."""
+    notes = []
+    for e in (e for e in elements if e["layer"] == "front" and e["type"] in ("lead", "combo")):
+        up, down = _reach(e["lines"]) if e["type"] == "combo" else [0.6 * e["size"]] * 2
+        if any(b[1] < e["y"] + down and e["y"] - up < b[3] for f in faces[max(0, math.floor(e["t_in"] * fps)) : math.ceil(e["t_out"] * fps)] for b in f):
+            text = " ".join(x["w"] for x in e["words"]) if e["type"] == "lead" else " ".join(ln["text"] for ln in e["lines"])
+            notes.append(f"The text “{text}” at {e['t_in']:.1f} s covers another face, because the picture has no free row for it. Choose another preset or crop the clip.")
+    return notes
+
+
+def _drop_crowded_facts(elements: list[dict], faces: list, fps: float, notes: list[str]) -> None:
+    """Leave out a fact for which another face has left no free row: it would cover that face or the captions."""
+    for e in [e for e in elements if e["type"] == "combo" and str(e["id"]).startswith("fact")]:
+        top, end = e["y"] - e["h"] / 2, e["y"] + e["h"] / 2
+        near = [(b[1], b[3]) for f in faces[max(0, math.floor(e["t_in"] * fps)) : math.ceil(e["t_out"] * fps)] for b in f]
+        near += [(c["y"] - 0.6 * c["size"], c["y"] + 0.6 * c["size"]) for c in elements if c["type"] == "lead" and c["t_in"] < e["t_out"] and e["t_in"] < c["t_out"]]
+        if any(a < end and top < b for a, b in near):
+            elements.remove(e)
+            notes.append(f"{' '.join(ln['text'] for ln in e['lines'])} is not shown as a panel, because another face is in its place. The captions still show what is said.")
 
 
 def _calendar(words: list[dict], duration: float, person: dict, size: tuple[int, int], room: Room, year: int | None) -> dict | None:
@@ -989,7 +1018,9 @@ def _calendar(words: list[dict], duration: float, person: dict, size: tuple[int,
         beside = [(x0 + left) / 2 if left - x0 >= 2 * half + 16 else x0 + half, (right + x1) / 2 if x1 - right >= 2 * half + 16 else x1 - half]
         cell = 57 * ((first + day - 1) % 7 - 3) if day and day <= days else 0
         # The name of the month is at the left of the card, so the card goes left of the head unless that hides the day.
-        x = next((c for c in beside if abs(c + cell - person["cx"]) >= (right - left) / 2 + 30), max(beside, key=lambda c: abs(c + cell - person["cx"])))
+        x = next((c for c in beside if abs(c + cell - person["cx"]) >= (right - left) / 2 + 30), None)
+        if x is None:
+            return None  # the captions say the date, and a card that hides its marked day behind the head says nothing
         cal = {"id": "cal0", "type": "calendar", "layer": "back", "month": list(MONTHS)[month - 1][:3].upper(), "year": said or year, "days": days, "first_weekday": first, "x": round(x), "y": round(y0 + high / 2), "t_in": t_in, "t_out": t_out, "preset": "popIn", "sync": i}
         if day and day <= days:
             cal.update(day=day, t_mark=words[i + 1]["t0"])
@@ -1032,7 +1063,7 @@ def _ring(words: list[dict], ids: list[int], t_in: float, t_out: float, person: 
 
     for type_px in range(round(0.06 * s), math.ceil(1.3 * core.min_text_px(*size)) - 1, -2):
         rise = (chin + 1.2 * type_px - eyes) / 2
-        for radius in (0.34 * s, 0.31 * s, 0.28 * s, 0.25 * s):
+        for radius in (0.34 * s, 0.31 * s, 0.28 * s, 0.25 * s, 0.22 * s, 0.2 * s):
             if rise <= 0.9 * radius and free(type_px, radius, tilt := math.asin(rise / radius), eyes + rise):
                 e = emphasis(words, ids)
                 return {"id": "ring0", "type": "ring", "layer": "both", "x": round(person["cx"]), "y": round(eyes + rise), "radius": round(radius), "tilt": -round(math.degrees(tilt), 2), "spin": -round(pace / 0.22, 2), "size": type_px, "front_below": chin, "words": [{"text": t, "t": words[i]["t0"], **({"color": SKY["color"], "glow": SKY["glow"]} if i == e else {})} for i, t in zip(ids, texts, strict=True)], "t_in": t_in, "t_out": t_out, "preset": "slideUp", "sync": ids[0]}
@@ -1231,10 +1262,12 @@ def _luxe(
     faces: list | None = None,
     fps: float = 30.0,
     cuts: list[float] | None = None,
+    small_only: frozenset[int] = frozenset(),
 ) -> list[dict]:
     """Stressed words in a soft serif behind the speaker, facts on pills, and every other word in a thin caption.
 
-    The captions keep one line below the face. Pills and numbers stand under it, so nothing shares a place."""
+    The captions keep one line below the face. Pills and numbers stand under it, so nothing shares a place.
+    The words in `small_only` stay in the captions, because another face has left no free place for them."""
     (w, h), s, tr = size, min(size), is_turkish(words)
     box = room(0.0, duration)
     x0, lim_y0, x1, lim_y1 = box
@@ -1268,7 +1301,7 @@ def _luxe(
             last["i1"] = d["i1"]
         else:
             groups.append({"items": [{"text": d["text"], "t": d["t"], "icon": d["icon"]}], "i0": d["i0"], "i1": d["i1"], "dates": True})
-    groups.sort(key=lambda g: g["i0"])
+    groups = sorted((g for g in groups if g["i0"] not in small_only), key=lambda g: g["i0"])
     cta = call_to_action(words)
     if cta and not on_pills([cta]):
         cta = None
@@ -1288,7 +1321,7 @@ def _luxe(
     free = [[i for i in ids if i not in blocked] for ids in chunks]
     cands = []
     for k, ids in enumerate(free):
-        plain = [i for i in ids if not words[i].get("shown")]
+        plain = [i for i in ids if not words[i].get("shown") and i not in small_only]
         e = emphasis(words, plain) if plain else None
         weak = e is not None and keyword_score(words, e) <= 0 and len(_clean(words[e]["w"])) < 5 and _key(words[e]["w"]) not in BIG_WORDS
         if e is None or weak or any(st["t_in"] - 0.6 < words[e]["t0"] and words[ids[0]]["t0"] < max(words[g["i1"]]["t1"], st["items"][-1]["t"] + 0.6) for st, g in zip(stacks, groups, strict=True)):
@@ -1434,6 +1467,14 @@ def _luxe(
             for f in _drawn(e["t_in"], e["t_out"], fps, len(busy)):
                 busy[f].append([x0, e["y"] - chest, x1, e["y"] + chest])
         _off_faces([*bigs, *stacks], busy, fps, lim_y0, lim_y1, chest, face_rows=person["face_rows"])
+
+        def covers(e: dict) -> bool:
+            up, down = _reach(e["lines"]) if e["type"] == "combo" else [len(e["items"]) * PILL_PITCH / 2] * 2
+            return e["layer"] == "front" and any(b[1] < e["y"] + down and e["y"] - up < b[3] for f in _drawn(e["t_in"], e["t_out"], fps, len(busy)) for b in busy[f])
+
+        crowded = {heroes[int(e["id"][2:])] for e in bigs if covers(e)} | {g["i0"] for g, e in zip(groups, stacks, strict=False) if covers(e)}
+        if crowded:
+            return _luxe(words, duration, person, size, room, faces, fps, cuts, small_only | crowded)
     halos = []
     for e in bigs:
         if any(ln.get("count") for ln in e["lines"]):
@@ -2445,6 +2486,7 @@ def make_plan(
     if faces and look != "luxe":
         chest_span = max(math.ceil(core.min_text_px(w, h) * 1.4), round(0.045 * min(w, h)))
         _off_faces(elements, faces, fps, lim_y0, lim_y1, chest_span, face_rows=person["face_rows"])
+        _drop_crowded_facts(elements, faces, fps, warnings)
         # Prevent lead captions from landing on top of shifted ad_widget or collage_scene panels
         panels = [e for e in elements if e.get("layer") != "back" and e.get("type") in ("ad_widget", "collage_scene", "podcast_frame")]
         for c in (e for e in elements if e.get("type") == "lead"):
@@ -2455,6 +2497,8 @@ def make_plan(
                     if abs(c["y"] - p["y"]) < (c_h + p_h):
                         c["y"] = round(min(lim_y1 - c_h, p["y"] + p_h + c_h + 10))
 
+    if faces:
+        warnings += _covered_faces(elements, faces, fps)
     warnings += _unused(dir_cfg, fmt_name)
     if not words and not elements:
         warnings.append(f"The clip has no words and the preset {fmt_name} shows what is said, so the plan has no graphics. For a clip without speech use {', '.join(_USES)} with a brief.")

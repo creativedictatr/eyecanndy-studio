@@ -6,13 +6,15 @@ import json
 import subprocess
 from pathlib import Path
 
+from PIL import Image
+
 from eyecanndy import core, flash_screen, safe_zones
 
 
 def test_safe_rect_all_aspects() -> None:
     v = safe_zones.safe_rect(1080, 1920)
     assert v.aspect_class == "vertical_9_16"
-    assert (v.x0, v.y0, v.x1, v.y1) == (65, 269, 1015, 1536)
+    assert (v.x0, v.y0, v.x1, v.y1) == (120, 288, 888, 1248)
 
     p = safe_zones.safe_rect(1080, 1350)
     assert p.aspect_class == "portrait_4_5"
@@ -28,12 +30,21 @@ def test_safe_rect_all_aspects() -> None:
 
 def test_effective_safe_respects_wide_and_vertical() -> None:
     eff_v, floor_v = core.effective_safe([10, 10, 1070, 1910], 1080, 1920)
-    assert floor_v == (65, 269, 1015, 1536)
+    assert floor_v == (120, 288, 888, 1248)
     assert eff_v == floor_v
 
     eff_w, floor_w = core.effective_safe([20, 20, 1900, 1060], 1920, 1080)
     assert floor_w == (96, 65, 1824, 950)
     assert eff_w == floor_w
+
+
+def test_text_where_an_app_writes_its_caption_is_outside() -> None:
+    """At 1400 of 1920 the name and the caption of the post cover the picture. A plan cannot ask for more room."""
+    wide_open, _ = core.effective_safe([0, 0, 1080, 1920], 1080, 1920)
+    for y, inside in ((1150, True), (1400, False)):
+        drawn = Image.new("L", (1080, 1920), 0)
+        drawn.paste(255, (300, y, 700, y + 50))
+        assert (core.outside_safe(drawn, wide_open) == 0) is inside
 
 
 def test_flash_screen_pass_and_fail(tmp_path: Path, capsys) -> None:

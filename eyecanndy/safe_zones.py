@@ -9,12 +9,18 @@ LUFS_MAX = -12.0
 TARGET_LUFS = -14.0
 MAX_TRUE_PEAK_DBTP = -1.0
 
-# Minimum clearance percentages (top, bottom, left/right) per aspect class.
+# Clearance in percent (top, bottom, left, right) per aspect class.
+#
+# Upright video is shown under the name, the caption and the buttons of an app. The box is the area that the guides for
+# upright adverts leave free, in pixels of 1080x1920: TikTok 240 to 1260 and 120 to 960, Reels 269 to 1248 and 65 to
+# 1015, YouTube Shorts 288 to 1248 and 48 to 888. Numbers as listed on 2026-10-13 in packages/core/src/safeAreas.ts of
+# github.com/heygen-com/hyperframes. One thing is not covered: below 840 the buttons of TikTok can start at 780.
+# Apps move these things, and a normal post has less of them than an advert.
 SAFE_ZONE_PCT: dict[str, dict[str, float]] = {
-    "vertical_9_16": {"top": 14.0, "bottom": 20.0, "side": 6.0},
-    "portrait_4_5": {"top": 10.0, "bottom": 12.0, "side": 6.0},
-    "square_1_1": {"top": 8.0, "bottom": 10.0, "side": 6.0},
-    "landscape_16_9": {"top": 6.0, "bottom": 12.0, "side": 5.0},
+    "vertical_9_16": {"top": 15.0, "bottom": 35.0, "left": 100 / 9, "right": 160 / 9},
+    "portrait_4_5": {"top": 10.0, "bottom": 12.0, "left": 6.0, "right": 6.0},
+    "square_1_1": {"top": 8.0, "bottom": 10.0, "left": 6.0, "right": 6.0},
+    "landscape_16_9": {"top": 6.0, "bottom": 12.0, "left": 5.0, "right": 5.0},
 }
 
 
@@ -72,8 +78,8 @@ def safe_rect(width: int, height: int) -> SafeRect:
     """Compute the pixel safe rectangle for a video canvas size."""
     cls = classify_aspect(width, height)
     pct = SAFE_ZONE_PCT[cls]
-    x0 = round(width * pct["side"] / 100.0)
-    x1 = round(width * (100.0 - pct["side"]) / 100.0)
+    x0 = round(width * pct["left"] / 100.0)
+    x1 = round(width * (100.0 - pct["right"]) / 100.0)
     y0 = round(height * pct["top"] / 100.0)
     y1 = round(height * (100.0 - pct["bottom"]) / 100.0)
     return SafeRect(aspect_class=cls, width=width, height=height, x0=x0, y0=y0, x1=x1, y1=y1)

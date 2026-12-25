@@ -60,9 +60,8 @@ def test_universal_face_clear_avoids_bystander_faces_across_formats() -> None:
     size = (1080, 1920)
     fps = 30.0
     n_frames = round(3.4 * fps)
-    # Put a bystander face directly across the default chest caption band (y=860..1040)
-    bystander_box = [420, 860, 660, 1040]
-    faces = [[bystander_box] for _ in range(n_frames)]
+    # Put a bystander face directly across the default chest caption band. The two-line phrases of glow need more room.
+    tall_box, small_box = [420, 860, 660, 1040], [460, 860, 620, 980]
 
     glow_words = [
         {"w": "welcome", "t0": 0.1, "t1": 0.4},
@@ -75,7 +74,8 @@ def test_universal_face_clear_avoids_bystander_faces_across_formats() -> None:
     ]
 
     for fmt in ("story", "fast", "ad_pro", "realtor_3d", "vox_collage", "luxe", "glow"):
-        wds = glow_words if fmt == "glow" else SAMPLE_WORDS
+        wds, bystander_box = (glow_words, small_box) if fmt == "glow" else (SAMPLE_WORDS, tall_box)
+        faces = [[bystander_box] for _ in range(n_frames)]
         plan = autoplan.make_plan(
             wds,
             n_frames,
@@ -95,6 +95,13 @@ def test_universal_face_clear_avoids_bystander_faces_across_formats() -> None:
             ly0, ly1 = el["y"] - half, el["y"] + half
             overlaps = bystander_box[1] < ly1 and ly0 < bystander_box[3]
             assert not overlaps, f"{fmt} failed to shift {el['id']} off bystander face"
+        if fmt == "ad_pro":  # no row is left for the amount, and it must not cover the captions either
+            assert not [e for e in front_caps if e["id"].startswith("fact")]
+            assert any("$48,500 is not shown as a panel" in note for note in plan["warnings"])
+        assert not [note for note in plan.get("warnings", []) if "covers another face" in note]
+
+    plan = autoplan.make_plan(glow_words, n_frames, fps, size, _person(size), {"format": "glow", "year": 2026}, faces=[[tall_box]] * n_frames)
+    assert [note for note in plan["warnings"] if "covers another face" in note], "text that must stand on a face is told"
 
 
 def test_parse_direction_overrides_format_widgets_and_speaker() -> None:
@@ -158,7 +165,7 @@ def test_story_long_keyword_fits_safe_width_and_repair_shrinks_word_size() -> No
     n_frames = round(2.8 * fps)
     pip_box = [699, 159, 943, 528]
     faces = [[pip_box] for _ in range(n_frames)]
-    person = {"head_top": 163, "bottom": 1600, "cx": 540, "face_rows": [163, 683], "probe": 336}
+    person = {"head_top": 163, "bottom": 1600, "cx": 540, "face_rows": [163, 560], "probe": 336}
 
     plan = autoplan.make_plan(words, n_frames, fps, size, person, {"format": "story", "year": 2026}, faces=faces)
     kws = [e for e in plan["elements"] if e["type"] == "word"]

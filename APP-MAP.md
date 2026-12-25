@@ -10,7 +10,7 @@
 
 **Kontroller**
 
-[tests/test_core_and_elements.py](./tests/test_core_and_elements.py) · [tests/test_atlas_and_studio.py](./tests/test_atlas_and_studio.py) · [tests/test_render_contract.py](./tests/test_render_contract.py) · [tests/test_frameops_contract.py](./tests/test_frameops_contract.py) · [tests/test_public_hygiene.py](./tests/test_public_hygiene.py)
+[tests/test_core_and_elements.py](./tests/test_core_and_elements.py) · [tests/test_atlas_and_studio.py](./tests/test_atlas_and_studio.py) · [tests/test_render_contract.py](./tests/test_render_contract.py) · [tests/test_atlas_contract.py](./tests/test_atlas_contract.py) · [tests/test_public_hygiene.py](./tests/test_public_hygiene.py)
 
 **Görev haritası**
 
@@ -19,4 +19,4 @@
 | CLI ve zaman çizelgesi üretimi | [eyecanndy/__main__.py](./eyecanndy/__main__.py) | [eyecanndy/core.py](./eyecanndy/core.py) | [tests/test_core_and_elements.py](./tests/test_core_and_elements.py) |
 | Teknik atlası eşleme ve beceri | [atlas/README.md](./atlas/README.md) | [eyecanndy/atlas_bridge.py](./eyecanndy/atlas_bridge.py) | [tests/test_atlas_and_studio.py](./tests/test_atlas_and_studio.py) |
 | Otomatik planlama ve derleme | [eyecanndy/autoplan.py](./eyecanndy/autoplan.py) | [eyecanndy/build.py](./eyecanndy/build.py) | [tests/test_render_contract.py](./tests/test_render_contract.py) |
-| FrameOps sözleşmesi ve dış aktarım | [docs/FRAMEOPS_INTEGRATION.md](./docs/FRAMEOPS_INTEGRATION.md) | [scripts/export_public_bundle.py](./scripts/export_public_bundle.py) | [tests/test_public_hygiene.py](./tests/test_public_hygiene.py) |
+| Dış aktarım ve başka programlarla kullanım | [docs/FRAMEOPS_INTEGRATION.md](./docs/FRAMEOPS_INTEGRATION.md) | [scripts/export_public_bundle.py](./scripts/export_public_bundle.py) | [tests/test_public_hygiene.py](./tests/test_public_hygiene.py) |

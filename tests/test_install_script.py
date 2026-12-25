@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -308,19 +309,28 @@ def test_skill_links_never_go_into_a_real_folder(tmp_path: Path) -> None:
         assert all((machine.home / place / "skills" / skill).is_symlink() for skill in SKILLS)
 
 
-@pytest.mark.parametrize(
-    ("shell", "system", "profile"),
-    [("/bin/zsh", "Darwin", "~/.zshrc"), ("/bin/bash", "Darwin", "~/.bash_profile"), ("/usr/bin/bash", "Linux", "~/.bashrc"),
-     ("/usr/bin/fish", "Linux", "~/.config/fish/config.fish"), ("/bin/dash", "Linux", "~/.profile")],
-)  # fmt: skip
-def test_it_says_where_the_command_is_and_how_to_find_it(tmp_path: Path, shell: str, system: str, profile: str) -> None:
-    machine = Machine(tmp_path, without=("uname",))
-    machine.add("uname", f"echo {system}")
-    r = machine.install(SHELL=shell)
-    line = f'export PATH="{machine.data}/bin:$PATH"'
-    assert str(machine.data / "bin" / "eyecanndy") in r.stdout and profile in r.stdout and line in r.stdout
-    found = machine.run(machine.tools / "bash", "-c", f"{line}; command -v eyecanndy")
-    assert found.stdout.strip() == str(machine.data / "bin" / "eyecanndy")
+def test_it_says_where_the_command_is_and_how_to_find_it(tmp_path: Path) -> None:
+    cases = [
+        ("/bin/zsh", "Darwin", "~/.zshrc"),
+        ("/bin/bash", "Darwin", "~/.bash_profile"),
+        ("/usr/bin/bash", "Linux", "~/.bashrc"),
+        ("/usr/bin/fish", "Linux", "~/.config/fish/config.fish"),
+        ("/bin/dash", "Linux", "~/.profile"),
+    ]
+
+    def check(k: int) -> None:
+        shell, system, profile = cases[k]
+        (tmp_path / str(k)).mkdir()
+        machine = Machine(tmp_path / str(k), without=("uname",))
+        machine.add("uname", f"echo {system}")
+        r = machine.install(SHELL=shell)
+        line = f'export PATH="{machine.data}/bin:$PATH"'
+        assert str(machine.data / "bin" / "eyecanndy") in r.stdout and f"to {profile} " in r.stdout and line in r.stdout
+        found = machine.run(machine.tools / "bash", "-c", f"{line}; command -v eyecanndy")
+        assert found.stdout.strip() == str(machine.data / "bin" / "eyecanndy")
+
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(check, range(len(cases))))
 
 
 def test_nothing_is_said_about_path_when_the_command_is_found(tmp_path: Path) -> None:

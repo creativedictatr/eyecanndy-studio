@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import http.server
 import json
 import shutil
@@ -218,6 +220,22 @@ def test_a_page_that_tries_to_leave_the_machine_reaches_nobody(tmp_path: Path) -
     finally:
         server.shutdown()
     assert asked == []
+
+
+def test_the_page_runs_only_its_own_script(tmp_path: Path) -> None:
+    """After a change to the script, put the value from this message into script-src of comp.html."""
+    page = (PKG / "comp.html").read_text(encoding="utf-8")
+    script = page[page.index("<script>") + len("<script>") : page.index("</script>")]
+    value = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+    policy = page[page.index("script-src") :].split(";")[0]
+    assert policy == f"script-src 'sha256-{value}'"
+
+    package = tmp_path / "package"
+    shutil.copytree(PKG, package, ignore=shutil.ignore_patterns("__pycache__", "*.py"))
+    foreign = "<script>document.body.style.background = 'red'</script><img src=x onerror=\"document.body.style.background = 'red'\"></body>"
+    (package / "comp.html").write_text(page.replace("</body>", foreign), encoding="utf-8")
+    assert _run(tmp_path / "job", _plan(), "--at=1", package=package).returncode == 0
+    assert Image.open(tmp_path / "job" / "layers" / "front" / "00001.png").convert("RGBA").getpixel((540, 960)) == (0, 0, 0, 0)
 
 
 # --- stills are frames of the video ------------------------------------------------------------------

@@ -75,9 +75,9 @@ def compare_images(ref_img: Image.Image, cand_img: Image.Image, *, diff_threshol
     lb = (0.2126 * b[:, :, 0] + 0.7152 * b[:, :, 1] + 0.0722 * b[:, :, 2]).ravel()
     la_std = float(la.std())
     lb_std = float(lb.std())
-    if la_std < 1e-6 and lb_std < 1e-6:
+    if la_std < 1e-3 and lb_std < 1e-3:
         luma_corr = 1.0 if abs(float(la.mean() - lb.mean())) < 1e-3 else 0.0
-    elif la_std < 1e-6 or lb_std < 1e-6:
+    elif la_std < 1e-3 or lb_std < 1e-3:
         luma_corr = 0.0
     else:
         luma_corr = float(np.corrcoef(la, lb)[0, 1])

@@ -120,6 +120,7 @@ def test_a_difference_between_videos_is_given_as_a_time(tmp_path: Path, capsys) 
     assert res["worst_frames"][0]["t"] == 0.75
 
 
+@pytest.mark.filterwarnings("error")  # pictures of one colour are ordinary, for example in a fade
 def test_numbers_in_file_names_are_read_as_numbers(tmp_path: Path) -> None:
     for k in range(1, 13):
         _picture(tmp_path / "plain" / f"f{k}.png", (k * 20, 0, 0))

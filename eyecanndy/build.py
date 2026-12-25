@@ -573,8 +573,8 @@ def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | No
     media.run_ok(
         [
             "ffmpeg", "-v", "error", "-y", "-framerate", str(fps), "-i", core.numbered(outd), *sound_in,
-            "-vf", f"scale=out_color_matrix=bt709:out_range=tv:{core.EXACT_COLOURS},format=yuv420p", "-c:v", "libx264", "-crf", "16", "-preset", "slow",
-            *media.H264_COMPAT, *media.BT709_TAGS, *sound_out, media.arg(out),
+            "-vf", f"scale=out_color_matrix=bt709:out_range=tv:{core.EXACT_COLOURS},format=yuv420p,{media.BT709}", "-c:v", "libx264", "-crf", "16", "-preset", "slow",
+            *media.H264_COMPAT, *sound_out, media.arg(out),
         ],
         f"writing {out.name}",
     )

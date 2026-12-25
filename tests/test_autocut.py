@@ -229,8 +229,8 @@ def _run(capsys: pytest.CaptureFixture[str], *args: object) -> tuple[int, str, s
 @pytest.mark.skipif(bool(media.missing_filters(["zscale", "tonemap"])), reason="this FFmpeg has no zscale")
 def test_an_hdr_clip_becomes_sdr_and_the_user_is_told(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     src = tmp_path / "phone.mp4"
-    colours = ["-color_trc", "arib-std-b67", "-color_primaries", "bt2020", "-colorspace", "bt2020nc"]
-    _ff("-f", "lavfi", "-i", "testsrc2=s=160x90:r=30:d=2.5", "-pix_fmt", "yuv420p10le", "-c:v", "libx265", "-x265-params", "log-level=error", *colours, str(src))
+    colours = "setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc"
+    _ff("-f", "lavfi", "-i", f"testsrc2=s=160x90:r=30:d=2.5,format=yuv420p10le,{colours}", "-c:v", "libx265", "-x265-params", "log-level=error", str(src))
     code, out, _ = _run(capsys, _words_file(tmp_path / "in"), "--out", tmp_path / "out", "--video", src)
     assert code == 0
     info = media.probe(tmp_path / "out" / "cut.mp4")

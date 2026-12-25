@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from eyecanndy import atlas_bridge, flash_screen, rea_bridge, safe_zones
 from eyecanndy.errors import UserError
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+ATLAS_README = REPO_ROOT / "atlas" / "README.md"
 
 
 def _load_exporter():
@@ -33,6 +35,18 @@ def _run(capsys, *argv: str) -> tuple[int, dict, str]:
     code = cli.main(["atlas", *argv])
     res = capsys.readouterr()
     return code, json.loads(res.out) if res.out else {}, res.err
+
+
+def _readme_table(first_cell: str) -> list[list[str]]:
+    """The rows of the table in atlas/README.md whose header starts with this cell."""
+    lines = ATLAS_README.read_text(encoding="utf-8").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith(f"| {first_cell} |"))
+    rows = []
+    for line in lines[start + 2 :]:
+        if not line.startswith("|"):
+            break
+        rows.append([cell.strip().replace("`", "") for cell in line.strip("|").split("|")])
+    return rows
 
 
 def _named(plan: dict) -> list[str]:
@@ -227,6 +241,23 @@ def test_plan_does_not_read_names_inside_other_words() -> None:
     assert _named(atlas_bridge.shot_plan("a quick-whip-pan move")) == ["whip-pan"]
 
 
+@pytest.mark.parametrize(
+    ("sentence", "expect"),
+    [
+        ("some b roll of the kitchen", []),
+        ("the feedback from customers, looking down at the phone", []),
+        ("insert our logo and cut out the pauses", []),
+        ("a mix of clips from the summer camp", []),
+        ("high speed delivery, show the price breakdown", []),
+        ("lift the shadows, add floating text", []),
+        ("static camera on a tripod", ["static-shot"]),
+        ("credits roll at the end", ["title-card"]),
+    ],
+)
+def test_plan_does_not_take_everyday_words_for_techniques(sentence: str, expect: list[str]) -> None:
+    assert _named(atlas_bridge.shot_plan(sentence)) == expect
+
+
 def test_plan_reads_settings_as_settings_and_the_rest_as_the_sentence(tmp_path: Path) -> None:
     brief = "Format: news\nTransition: whip\nHeadline: Freeze frame\n# a remark about the crash zoom\nwhip pan to the door"
     note = tmp_path / "yon.md"
@@ -287,3 +318,39 @@ def test_a_missing_or_broken_atlas_file_is_one_clear_sentence(tmp_path: Path) ->
     broken.write_text("{", encoding="utf-8")
     with pytest.raises(UserError, match="atlas"):
         atlas_bridge.load_atlas(broken)
+
+
+def test_the_example_sentences_in_the_atlas_readme_give_what_it_shows() -> None:
+    rows = _readme_table("Sentence")
+    assert len(rows) >= 4
+    for sentence, expect in rows:
+        assert _named(atlas_bridge.shot_plan(sentence)) == expect.split(", "), sentence
+
+
+def test_the_numbers_in_the_atlas_readme_are_those_of_the_atlas() -> None:
+    atlas = atlas_bridge.load_atlas()
+    text = ATLAS_README.read_text(encoding="utf-8")
+    assert {family: int(n) for family, n in _readme_table("Family")} == Counter(t["family"] for t in atlas)
+    links = [(s["site"], t["id"]) for t in atlas for s in t["sources"]]
+    museums = {"wellcomecollection.org", "collection.cooperhewitt.org", "www.metmuseum.org", "americanart.si.edu", "www.artic.edu"}
+    for source, n_links, n_entries in _readme_table("Source"):
+        sites = museums if source.startswith("Museums") else {source.split()[0]} | {f"en.{source.split()[0].lower()}.org"}
+        mine = [(site, tech_id) for site, tech_id in links if site in sites or source == "All"]
+        assert (int(n_links), int(n_entries)) == (len(mine), len({tech_id for _, tech_id in mine})), source
+    for n, words in (
+        (len(atlas), "film and video techniques"),
+        (sum(bool(t["ffmpeg"]) for t in atlas), "entries have an FFmpeg command"),
+        (sum(bool(t["web_mechanism"]) for t in atlas), "describe a version for a web page"),
+        (sum(bool(t["risk_notes"]) for t in atlas), "carry a safety note"),
+    ):
+        assert f"{n} {words}" in text
+
+
+def test_the_atlas_readme_explains_every_field_and_names_only_files_that_exist() -> None:
+    atlas = atlas_bridge.load_atlas()
+    text = ATLAS_README.read_text(encoding="utf-8")
+    fields = {k for t in atlas for k in t} | {k for t in atlas for s in t["sources"] for k in s}
+    assert sorted(f for f in fields if f"`{f}`" not in text) == []
+    clips = {"in.mp4", "b.mp4", "out.mp4"}
+    files = set(re.findall(r"[\w./-]+\.(?:json|md|py|sh|mp4)\b", text)) - clips
+    assert sorted(f for f in files if not (REPO_ROOT / f).exists() and not (REPO_ROOT / "atlas" / f).exists()) == []

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -107,6 +108,24 @@ def test_search_reads_every_text_a_person_would_expect() -> None:
     assert "steadicam" in _ids("gimbal", limit=None)  # only in how_to_shoot
     hooks = {t["id"] for t in atlas_bridge.load_atlas() if t["short_form_role"] == "hook"}
     assert hooks <= set(_ids("hook", limit=None))
+
+
+def test_search_finds_the_middle_of_a_word_in_names_only() -> None:
+    assert {"timelapse", "hyperlapse"} == set(_ids("lapse", limit=2))
+    for query, trap in (("roll", "scroll"), ("lut", "absolute"), ("rain", "grain")):
+        for t in atlas_bridge.search(query, limit=None):
+            names = " ".join([t["id"], t["name"], *t["aliases"]]).lower()
+            texts = json.dumps({k: v for k, v in t.items() if k not in ("ffmpeg", "sources")}, ensure_ascii=False).lower()
+            assert query in names or re.search(rf"\b{query}", texts), f"{query!r} found {t['id']} for a word like {trap!r}"
+
+
+@pytest.mark.parametrize(
+    ("typo", "meant"),
+    [("wihp", "whip-pan"), ("dolyy", "dolly"), ("tiltshft", "tilt-shift"), ("steadycam", "steadicam"), ("transtion", "transition")],
+)
+def test_close_names_are_close(typo: str, meant: str) -> None:
+    assert meant in atlas_bridge.close_names(typo)
+    assert atlas_bridge.close_names("rain") == atlas_bridge.close_names("countdown") == []
 
 
 def test_search_reports_how_many_there_are(capsys) -> None:

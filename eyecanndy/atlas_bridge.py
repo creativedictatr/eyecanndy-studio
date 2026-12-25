@@ -245,8 +245,9 @@ def _rank(query: str, path_str: str) -> tuple[list[dict], bool]:
     phrase = f" {' '.join(words)} "
     named = {i for _, ids in _find_phrases(query, _name_phrases(path_str)) for i in ids}
 
-    def fit(word: str, texts: list[tuple[int, str]]) -> int:  # whole word, start of a word, inside a word
-        return max(w * (4 if f" {word} " in x else 3 if f" {word}" in x else 2 if word in x else 0) for w, x in texts)
+    def fit(word: str, texts: list[tuple[int, str]]) -> int:
+        # Whole word, start of a word, and in names the middle too: "lapse" finds timelapse, "roll" does not find scroll.
+        return max(w * (4 if f" {word} " in x else 3 if f" {word}" in x else 2 if w >= 8 and word in x else 0) for w, x in texts)
 
     fits: list[dict[str, int]] = []
     for word in dict.fromkeys([w for w in words if w not in _FILLER] or words):
@@ -275,7 +276,7 @@ def close_names(text: str, path: Path | None = None, limit: int = 4) -> list[str
         for part in ("".join(words), *words):
             if len(part) > 3:
                 owners.setdefault(part, set()).update(ids)
-    near = difflib.get_close_matches("".join(_words(text)), owners, n=limit, cutoff=0.7)
+    near = difflib.get_close_matches("".join(_words(text)), owners, n=limit, cutoff=0.75)
     ranked = [t["id"] for part in near for t in _rank(part, _path_key(path))[0] if t["id"] in owners[part]]
     return list(dict.fromkeys(ranked))[:limit]
 

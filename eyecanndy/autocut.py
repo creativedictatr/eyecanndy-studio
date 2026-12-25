@@ -262,11 +262,12 @@ def render_cut(src: Path, keep: list[list[float]], out: Path, fps: float = 30) -
             fade = max(0.0, (last - first) / fps - 0.01)
             graph.append(f"[a{i}]atrim=start={first / fps:.6f}:end={last / fps:.6f},asetpts=PTS-STARTPTS,afade=t=in:d=0.01,afade=t=out:st={fade:.4f}:d=0.01[q{i}]")
     parts = "".join(f"[p{i}]" + (f"[q{i}]" if info.has_audio else "") for i in range(n))
-    graph.append(f"{parts}concat=n={n}:v=1:a={int(info.has_audio)}[v]" + ("[a]" if info.has_audio else ""))
+    tail = f";[c]{media.BT709}[v]" if info.hdr else ""
+    graph.append(f"{parts}concat=n={n}:v=1:a={int(info.has_audio)}[{'c' if tail else 'v'}]" + ("[a]" if info.has_audio else "") + tail)
     cmd = ["ffmpeg", "-v", "error", "-y", "-i", media.arg(src), "-filter_complex", ";".join(graph), "-map", "[v]", "-r", str(rate)]
     if info.has_audio:
         cmd += ["-map", "[a]", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
-    cmd += ["-c:v", "libx264", "-crf", "16", "-preset", "medium", *media.H264_COMPAT, *(media.BT709_TAGS if info.hdr else [])]
+    cmd += ["-c:v", "libx264", "-crf", "16", "-preset", "medium", *media.H264_COMPAT]
     media.run_ok([*cmd, media.arg(out)], f"Cutting {src.name}")
 
 

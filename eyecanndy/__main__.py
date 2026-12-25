@@ -37,28 +37,34 @@ from eyecanndy.errors import UserError
 
 
 def _cmd_atlas(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(prog="eyecanndy atlas", description="Search, inspect, or plan with the 227-entry film atlas.")
+    ap = argparse.ArgumentParser(
+        prog="eyecanndy atlas",
+        description="Look up 227 film techniques. The atlas is written in English, so use English words.",
+    )
     sub = ap.add_subparsers(dest="sub", required=True)
-    s = sub.add_parser("search")
-    s.add_argument("query", nargs="?", default=None)
-    s.add_argument("--family")
-    s.add_argument("--role")
-    s.add_argument("--ffmpeg", action="store_true")
-    s.add_argument("--limit", type=int, default=20)
-    sh = sub.add_parser("show")
-    sh.add_argument("id")
-    p = sub.add_parser("plan")
-    p.add_argument("brief")
+    s = sub.add_parser("search", help="find techniques by words, family or role")
+    s.add_argument("query", nargs="*", metavar="WORDS", help="English words; without any, every entry is listed")
+    s.add_argument(
+        "--family",
+        help='"camera move", composition, edit/transition, grade/texture, lens/optics, practical/in-camera, speed/time or VFX/compositing',
+    )
+    s.add_argument("--role", help="hook, transition, payoff, loop or none")
+    s.add_argument("--ffmpeg", action="store_true", help="only techniques that eyecanndy effect apply can run")
+    s.add_argument("--limit", type=int, default=20, metavar="N", help="show at most N (default 20); total says how many there are")
+    sh = sub.add_parser("show", help="print one entry in full")
+    sh.add_argument("id", nargs="+", metavar="NAME", help="id, name or alias")
+    p = sub.add_parser("plan", help="find the techniques an editing sentence names")
+    p.add_argument("brief", nargs="+", metavar="SENTENCE", help="what should happen, with English technique names")
     a = ap.parse_args(argv)
     if a.sub == "search":
-        hits = atlas_bridge.search(
-            a.query,
+        report = atlas_bridge.search_report(
+            " ".join(a.query),
             family=a.family,
             role=a.role,
             has_ffmpeg=True if a.ffmpeg else None,
             limit=a.limit,
         )
-        rows = [
+        report["techniques"] = [
             {
                 "id": t["id"],
                 "name": t["name"],
@@ -70,19 +76,21 @@ def _cmd_atlas(argv: list[str]) -> int:
                 "kinetik_effect": t.get("kinetik_effect"),
                 "has_risk_notes": bool(t.get("risk_notes")),
             }
-            for t in hits
+            for t in report["techniques"]
         ]
-        print(json.dumps({"count": len(rows), "techniques": rows}, indent=1, ensure_ascii=False))
+        print(json.dumps(report, indent=1, ensure_ascii=False))
         return 0
     if a.sub == "show":
-        tech = effects.inspect_technique(a.id)
+        name = " ".join(a.id)
+        tech = effects.inspect_technique(name)
         if tech is None:
-            print(json.dumps({"error": f"technique not found: {a.id}"}, ensure_ascii=False), file=sys.stderr)
-            return 2
+            near = atlas_bridge.close_names(name)
+            hint = f"Close names: {', '.join(near)}. " if near else ""
+            raise UserError(f"the atlas has no entry {name!r}. {hint}To look for one: eyecanndy atlas search WORDS")
         payload = {**tech, "inputs": effects.effect_input_mode(tech)}
         print(json.dumps(payload, indent=2, ensure_ascii=False))
         return 0
-    print(json.dumps(atlas_bridge.shot_plan(a.brief), indent=1, ensure_ascii=False))
+    print(json.dumps(atlas_bridge.shot_plan(" ".join(a.brief)), indent=1, ensure_ascii=False))
     return 0
 
 
@@ -118,7 +126,10 @@ def _cmd_stills(argv: list[str]) -> int:
     ap.add_argument("out", type=Path)
     ap.add_argument("--times", default="0.2", help="comma-separated seconds (renders contact batch if >1)")
     a = ap.parse_args(argv)
-    ts = [float(x) for x in a.times.split(",") if x.strip()]
+    try:
+        ts = [float(x) for x in a.times.split(",") if x.strip()]
+    except ValueError:
+        raise UserError(f"--times takes seconds separated by commas, for example 0.5,1.2, not {a.times}") from None
     if len(ts) == 1:
         print(still.still(a.work, a.plan, ts[0], a.out))
     else:

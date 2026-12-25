@@ -223,13 +223,14 @@ def test_still_wipe_matches_deliver_with_freeze_cuts(tmp_path: Path) -> None:
     mattes = [work / "matte" / f.name for f in frames]
     cuts = core.freeze_cuts(plan["transitions"], frames, mattes, 30.0, None)
     layers = work / "still_layers"
+    i = round(0.05 * 30.0)  # footage, graphics and wipe all belong to this frame of the video
     expected, _ = core.deliver(
-        Image.open(frames[round(0.05 * 30.0)]).convert("RGB"),
+        Image.open(frames[i]).convert("RGB"),
         Image.open(layers / "back" / "00001.png").convert("RGBA"),
         Image.open(layers / "front" / "00001.png").convert("RGBA"),
-        Image.open(mattes[round(0.05 * 30.0)]).convert("L"),
+        Image.open(mattes[i]).convert("L"),
         plan["camera"],
-        0.05,
+        i / 30.0,
         cuts,
         None,
     )

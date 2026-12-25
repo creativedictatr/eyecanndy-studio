@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 import calendar as _cal
 import copy
 import functools
@@ -12,6 +13,7 @@ import statistics
 import unicodedata
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import NamedTuple
 
 from PIL import Image, ImageFont
 
@@ -1483,47 +1485,415 @@ def _basic_captions(
     return els
 
 
-def _parse_target_spec(raw: object, words: list[dict]) -> tuple[float, str, str]:
-    text = str(raw).strip() if raw is not None else ""
-    if not text:
-        for wd in words:
-            tok = wd.get("w", "")
-            m_sp = re.search(r"([₺$€])\s?([0-9][0-9.,]*)\s*([kKmM]?)", tok)
-            if m_sp:
-                prefix, num_s, sfx = m_sp.groups()
-                clean = num_s.replace(",", "") if num_s.count(".") <= 1 else num_s.replace(".", "").replace(",", ".")
-                try:
-                    return float(clean), prefix, sfx
-                except ValueError:
-                    pass
-        return 10000.0, "$", ""
-    prefix = "$"
-    for sym in ("₺", "$", "€"):
-        if sym in text:
-            prefix = sym
+class _Amount(NamedTuple):
+    first: int  # the words it spans
+    last: int
+    text: str  # as it was said or written, without a Turkish case ending
+    value: float
+    currency: str
+
+
+_SCALES = {"k": 1e3, "bin": 1e3, "thousand": 1e3, "m": 1e6, "mn": 1e6, "milyon": 1e6, "million": 1e6, "bn": 1e9, "milyar": 1e9, "billion": 1e9}
+_CURRENCIES = {
+    "₺": "₺", "tl": "₺", "try": "₺", "lira": "₺",
+    "$": "$", "usd": "$", "dolar": "$", "dollar": "$", "dollars": "$",
+    "€": "€", "eur": "€", "euro": "€", "euros": "€", "avro": "€",
+    "£": "£", "gbp": "£", "sterlin": "£",
+}  # fmt: skip
+_NUM = r"\d+(?:[.,]\d+)*"
+_SCALED = rf"{_NUM}(?:\s?(?:{'|'.join(sorted(_SCALES, key=len, reverse=True))})(?!\w))?"
+_ENDING = r"(?:['’]\w{1,6}|y?[ae]|[dt][ae]n?|l[iu]k|s[iu]|n[iu]n|l[ae]r\w*)?(?!\w)"
+_AMOUNT = re.compile(
+    rf"(?<![\w.,-])(?:([$€£₺])\s?|((?-i:TL|USD|EUR|GBP|TRY))\s)?({_SCALED}(?:\s{_SCALED})*)"
+    rf"(?:\s?([$€£₺])|\s?((?-i:TRY)|TL|USD|EUR|GBP|lira|dolar|dollars?|euros?|avro|sterlin){_ENDING})?(?![\w]|[.,]\d)",
+    re.IGNORECASE,
+)
+_BETWEEN = r"(?:[-–—]|to|and|or|ile|ila|veya|ya da)"
+_RANGE_ENDS = re.compile(rf"\d\S*(?:\s+\w+)?\s*{_BETWEEN}\s*$", re.IGNORECASE)
+_RANGE_GOES_ON = re.compile(rf"\s*{_BETWEEN}\s*[$€£₺]?\s?\d", re.IGNORECASE)
+_NUMBER_WORD = re.compile(rf"(?<!\w)(?:{'|'.join(_SCALES)}|hundred|yüz|buçuk|\d+)$", re.IGNORECASE)
+
+
+def _digits(num: str) -> float | None:
+    """48.500 and 48,500 are the same figure, 2,5 and 2.5 too. 1.299.50 is neither: None."""
+    m = re.fullmatch(r"([1-9]\d{0,2}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?", num) or re.fullmatch(r"([1-9]\d{0,2}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?", num)
+    return float(re.sub(r"\D", "", m.group(1)) + "." + (m.group(2) or "0")) if m else None
+
+
+def _scaled_sum(body: str) -> float | None:
+    """2,5 milyon, 12 milyon 500 bin. Several numbers in a row need falling scales, otherwise they are not one amount."""
+    total, below = 0.0, math.inf
+    for m in re.finditer(rf"({_NUM})(?:\s?([^\W\d]+))?", body):
+        number = _digits(m.group(1))
+        scale = _SCALES[core.fold_key(m.group(2))] if m.group(2) else 1.0
+        if number is None or scale >= below or number * scale >= below:
+            return None
+        total, below = total + number * scale, scale
+    return total
+
+
+def _amounts(texts: list[str]) -> list[_Amount]:
+    """Every amount of money in a run of words: 48.500 TL, $4.200, 2,5 milyon TL, €1,299.50.
+
+    A range, a number without a currency and one that can be read in two ways give nothing:
+    no figure is better than a wrong one.
+    """
+    line = " ".join(texts)
+    starts = [0, *itertools.accumulate(len(t) + 1 for t in texts)]
+    out: list[_Amount] = []
+    for m in _AMOUNT.finditer(line):
+        sign = next((g for g in m.group(1, 2, 4, 5) if g), None)
+        before = line[: m.start()].rstrip()
+        value = _scaled_sum(m.group(3))
+        if not sign or value is None or _NUMBER_WORD.search(before) or _RANGE_ENDS.search(before) or _RANGE_GOES_ON.match(line, m.end()):
+            continue
+        end = max(m.end(k) for k in (3, 4, 5))
+        first, last = (bisect.bisect_right(starts, at) - 1 for at in (m.start(), end - 1))
+        out.append(_Amount(first, last, line[m.start() : end], value, _CURRENCIES[core.fold_key(sign)]))
+    return out
+
+
+_FACES = {"black": "Poppins-Black", "sans": "Poppins-ExtraBold", "regular": "Poppins-Regular", "light": "Poppins-Light", "serif": "PlayfairDisplay-Italic"}
+
+
+@functools.cache
+def _typeface(face: str) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(str(Path(__file__).with_name("fonts") / f"{_FACES[face]}.ttf"), 200)
+
+
+@functools.lru_cache(maxsize=4096)
+def _borrowed(c: str, face: str) -> bool:
+    """Whether the bundled font has no such letter, so that the browser takes it from another font."""
+    return not c.isspace() and bytes(_typeface(face).getmask(c)) == bytes(_typeface(face).getmask("\uffff"))
+
+
+@functools.lru_cache(maxsize=4096)
+def _text_w(text: str, face: str, size: float) -> float:
+    """Width of one line in px, with 3 % to spare because the browser sets letters a little differently."""
+    own = "".join(c for c in text if not _borrowed(c, face))
+    return (_typeface(face).getlength(own) / 200 + 1.25 * (len(text) - len(own))) * size * 1.03
+
+
+def _glue(text: str) -> str:
+    """Keep a figure and its unit on one line: 185 m², 2,5 milyon TL, +90 555 000 0000."""
+    words = text.split()
+    out = words[:1]
+    for a, b in itertools.pairwise(words):
+        unit = len(b) <= 3 or core.fold_key(_clean(b)) in {*_SCALES, *_CURRENCIES} or re.match(r"\(?\d", b)
+        out.append(("\u00a0" if unit and re.search(r"\d", a) else " ") + b)
+    return "".join(out)
+
+
+def _wrap(text: str, face: str, size: float, width: float, cut: bool = False) -> list[str] | None:
+    """Lines of about the same length, none wider than `width`. None when a word is too wide and may not be cut."""
+
+    def lines(limit: float) -> list[str] | None:
+        out = [""]
+        for word in text.split(" "):
+            joined = f"{out[-1]} {word}".strip(" ")
+            if _text_w(joined, face, size) <= limit:
+                out[-1] = joined
+                continue
+            if out[-1]:
+                out.append("")
+            while _text_w(word, face, size) > limit and len(word) > 1:
+                if not cut:
+                    return None
+                k = next((k for k in range(len(word) - 1, 1, -1) if _text_w(word[:k], face, size) <= limit), 1)
+                out[-1:] = [word[:k], ""]
+                word = word[k:]
+            out[-1] = word
+        return out
+
+    best = lines(width)
+    for limit in range(round(width) - 8, 0, -8) if best and not cut else ():
+        tighter = lines(limit)
+        if not tighter or len(tighter) > len(best):
             break
-    suffix = ""
-    m_sfx = re.search(r"([kKmMbB]|[Mm]ilyon|[Mm]illion)\s*$", text)
-    if m_sfx:
-        suffix = m_sfx.group(1)
-    m_num = re.search(r"([0-9]+(?:[.,][0-9]+)*)", text)
-    if m_num:
-        raw_n = m_num.group(1)
-        if "," in raw_n and "." in raw_n:
-            num_s = raw_n.replace(".", "").replace(",", ".") if raw_n.rfind(",") > raw_n.rfind(".") else raw_n.replace(",", "")
-        elif "," in raw_n:
-            parts = raw_n.split(",")
-            num_s = "".join(parts) if len(parts[-1]) == 3 and len(parts) >= 2 else raw_n.replace(",", ".")
-        elif "." in raw_n:
-            parts = raw_n.split(".")
-            num_s = "".join(parts) if len(parts[-1]) == 3 and len(parts) >= 2 and len(parts[0]) <= 3 else raw_n
+        best = tighter
+    return best
+
+
+class _Stage(NamedTuple):
+    """The one place where a preset shows its panels, one after the other."""
+
+    x: int
+    y: int
+    w: float
+    h: float
+    small: int  # the smallest letters that can be read
+    unit: float  # 1.0 in a picture that is 1080 px on its short side
+
+
+def _stage(person: dict, w: int, h: int, max_w: float, top: float, bottom: float) -> _Stage:
+    """The free band under the face, or the one above it when that is higher."""
+    face_top, face_end = person["face_rows"]
+    y0, y1 = max(((max(top, face_end + 4.0), bottom), (top, min(bottom, face_top - 4.0))), key=lambda band: band[1] - band[0])
+    # A panel overshoots by 3 % when it pops in, and `_off_faces` wants 12 % and 12 px around it.
+    return _Stage(round(w / 2), round((y0 + y1) / 2), max_w / 1.03 - 12, max(0.0, (y1 - y0 - 24) / 1.12), math.ceil(core.min_text_px(w, h)), min(w, h) / 1080)
+
+
+def _fit_rows(st: _Stage, rows: list[tuple[str, str, float, str]], width: float) -> tuple[list[dict], int] | None:
+    """Rows of (text, font, size, colour) as lines and their height, made smaller together until all of the text fits.
+
+    Letters up to a fifth smaller are fine when that saves a line.
+    """
+    found: list[tuple[int, int, list[dict], int]] = []
+    for step in range(25):
+        lines: list[dict] = []
+        for text, face, size, color in rows:
+            px = max(st.small, round(size * st.unit * (1 - 0.04 * step)))
+            parts = _wrap(_glue(text), face, px, width, cut=step == 24 and not found)
+            if parts is None:
+                break
+            lines += [{"text": part, "font": face, "size": px, "color": color} for part in parts]
         else:
-            num_s = raw_n
-        try:
-            return float(num_s), prefix, suffix
-        except ValueError:
-            pass
-    return 10000.0, prefix, suffix
+            tall = round(sum(ln["size"] * 0.96 + 8 for ln in lines) - 4)
+            if tall <= st.h:
+                found.append((len(lines), step, lines, tall))
+        if found and step >= found[0][1] + 5:
+            break
+    return min(found)[2:] if found else None
+
+
+def _block(st: _Stage, rows: list[tuple[str, str, float, str]]) -> dict | None:
+    """Text on the footage, with a dark glow so that it can be read on a bright picture."""
+    fitted = _fit_rows(st, rows, st.w)
+    return fitted and {"type": "combo", "lines": [{**ln, "glow": "rgba(0,0,0,0.9)"} for ln in fitted[0]], "maxWidth": round(st.w + 12), "h": fitted[1]}
+
+
+def _fact(st: _Stage, label: str, value: str) -> dict | None:
+    return _block(st, [*([(label, "sans", 44, "#e2e8f0")] if label else []), (value, "black", 150, "#ffffff")])
+
+
+def _title(st: _Stage, text: str) -> dict | None:
+    """The headline in 3D letters that fly in, on as many lines as it needs. They end up 6 % larger than their size."""
+    fitted = _fit_rows(st, [(text, "black", 104, "#ffffff")], st.w / 1.06)
+    if not fitted:
+        return None
+    lines, tall = fitted
+    return {
+        "type": "text3d",
+        "mode": "flythrough",
+        "words": [{"text": ln["text"], "color": ln["color"]} for ln in lines],
+        "size": lines[0]["size"],
+        "extrude": max(3, round(12 * st.unit)),
+        "perspective": 920,
+        "h": tall,
+    }
+
+
+def _rows(st: _Stage, rows: list[tuple[str, str]], sizes: list[tuple[str, float, str]], cta: bool = False) -> dict | None:
+    """Rows of (text, icon) as pills, or as plain text where pills of their fixed size do not fit."""
+    if len(rows) > 4:
+        return None
+    tall = 82 * len(rows) - 14
+    if st.small > 34 or tall > st.h or any(_text_w(text, "sans", 34) + 97 > st.w for text, _ in rows):
+        return _block(st, [(text if cta else f"• {text}", *size) for (text, _), size in zip(rows, sizes, strict=True)])
+    if len(rows) == 1:
+        return {"type": "pill", "text": rows[0][0], "icon": rows[0][1], "h": tall}
+    return {"type": "pills", "items": [{"text": text, "icon": icon, **({"cta": True} if cta and not k else {})} for k, (text, icon) in enumerate(rows)], "h": tall}
+
+
+def _pages(items: list, build: Callable[[list], dict | None]) -> list[dict | None]:
+    """As many items on one panel as fit, the rest on the next ones."""
+    out, page = [], items[:1]
+    for item in items[1:]:
+        if build([*page, item]):
+            page = [*page, item]
+        else:
+            out.append(build(page))
+            page = [item]
+    return [*out, build(page)] if page else []
+
+
+class _Panel(NamedTuple):
+    name: str  # the line of the brief it shows; empty for something that was said
+    el: dict | None  # None when it does not fit the stage
+    main: bool = False  # goes first when time is short, and may then be shown more briefly
+    word: int | None = None  # the word it belongs to
+
+
+def _shown_s(p: _Panel) -> tuple[float, float]:
+    """The shortest time in which a panel can be read, and a comfortable one."""
+    el = p.el or {}
+    parts = [el, *(x for key in ("lines", "words", "items", "messages", "bars", "strips") for x in el.get(key, []))]
+    letters = sum(len(str(x.get(key) or "")) for x in parts for key in ("text", "headline", "accent", "query", "value", "suffix", "user", "label", "caption"))
+    return max(0.6, 0.25 + letters / 30), max(1.0, 0.5 + letters / 20)
+
+
+def _sequence(panels: list[_Panel], closing: _Panel | None, st: _Stage, duration: float, words: list[dict], notes: list[str]) -> list[dict]:
+    """Show the panels one after the other in one place, each long enough to be read.
+
+    A panel that belongs to a word starts with it, the closing ends with the clip, and the others
+    share the time in between, in their order. What is written in the brief goes before what is only
+    said, and what finds no room is named in `notes`.
+    """
+    gap, cap = 0.04, 3.0 if words else 4.0
+    every = [p for p in (*panels, closing) if p and p.el]
+    last = len(every) - 1 if closing and closing.el else None
+    times = [_shown_s(p) for p in every]
+    slots: list[tuple[float, list[int]]] = [(0.0, [])]
+    end = duration - (times[last][0] + gap if last is not None else 0.0)
+    free = [k for k, p in enumerate(every) if p.word is None and k != last]
+    for k in sorted((k for k, p in enumerate(every) if p.word is not None), key=lambda k: every[k].word or 0):
+        at, (before, inside) = max(0.0, words[every[k].word or 0]["t0"] - 0.05), slots[-1]
+        if end - at >= times[k][0] + gap and (not inside or at - before >= times[inside[0]][0] + gap):
+            slots.append((at, [k]))
+        elif every[k].name:
+            free.append(k)
+    timed = {inside[0] for _, inside in slots[1:]}
+    if last is not None:
+        slots[-1][1].append(last)
+    ends = [*(at for at, _ in slots[1:]), duration]
+    left = []
+    for k in sorted(free, key=lambda k: (not every[k].main, k)):
+        for pace in (1, 0) if every[k].main else (1,):
+            slot = next((s for s, b in zip(slots, ends, strict=True) if sum(times[j][pace] + gap for j in [*s[1], k]) <= b - s[0]), None)
+            if slot:
+                slot[1].append(k)
+                break
+        else:
+            left.append(every[k].name)
+    spoken = [p for p in every if not p.name]
+    if left and spoken:
+        return _sequence([p for p in panels if p is not spoken[-1]], closing, st, duration, words, notes)
+    large = [p.name for p in (*panels, closing) if p and not p.el and p.name]
+    if large:
+        notes.append(f"These lines of the brief do not fit a picture of this size and are not in the video: {', '.join(dict.fromkeys(large))}. Use fewer words, or a larger size such as 1080x1920.")
+    if left:
+        notes.append(f"The clip is too short for these lines of the brief, so they are not in the video: {', '.join(dict.fromkeys(left))}. Make it longer, or remove lines you do not need.")
+    out: list[dict] = []
+    for (a, inside), b in zip(slots, ends, strict=True):
+        if not inside:
+            continue
+        inside.sort(key=lambda k: (k not in timed, k))
+        short, long = (sum(times[k][pace] for k in inside) for pace in (0, 1))
+        ease = (b - a - gap * len(inside) - short) / (long - short)
+        lengths = [min(max(cap, times[k][1]), times[k][0] + (times[k][1] - times[k][0]) * ease) for k in inside]
+        pause = (b - a - sum(lengths)) / max(1, len(inside) - (last in inside))
+        t = a
+        for k, length in zip(inside, lengths, strict=True):
+            t = b - length if k == last else t
+            out.append(_timed(every[k], st, len(out), t, t + length, k in timed))
+            t += length + pause
+    return out
+
+
+def _timed(p: _Panel, st: _Stage, n: int, t_in: float, t_out: float, synced: bool) -> dict:
+    """The element of a panel in its window. Messages and pills come in one by one during the first half."""
+    el = {"id": f"fact{n}", "layer": "front", "x": st.x, "y": st.y, "preset": "popIn", **(p.el or {}), "t_in": round(t_in, 3), "t_out": round(t_out, 3)}
+    for key in ("lines", "words", "items", "messages"):
+        if key in el:
+            step = 0.1 if key in ("lines", "words") else (t_out - t_in) * 0.5 / len(el[key])
+            el[key] = [{**x, "t": round(t_in + i * step, 3)} for i, x in enumerate(el[key])]
+    return {**el, "sync": p.word} if synced else el
+
+
+_LABELS = {"price": ("Price", "Fiyat"), "area": ("Area", "Alan"), "rooms": ("Layout", "Oda"), "location": ("Location", "Konum"), "floor": ("Floor", "Kat")}
+_ENGLISH = {"the", "and", "of", "with", "for", "your", "our", "you", "is", "to", "in", "from", "near"}
+
+
+def _in_turkish(direction: dict, words: list[dict]) -> bool:
+    """The language of the few words the presets add. The brief says it, or its text shows it, or the speech does.
+
+    Places and names are left out of the text: a Turkish street does not make a listing Turkish.
+    """
+    if direction.get("language"):
+        return direction["language"] == "tr"
+    lines = [direction.get(k) or "" for k in ("headline", "price", "target", "cta")] + (direction.get("features") or [])
+    texts = " ".join(map(str, [*lines, *(c.get("label", "") for c in direction.get("callouts") or [])])).split()
+    keys = {core.fold_key(_clean(t)) for t in texts}
+    hits = sum(bool(TR_LETTERS & set(t)) or core.tr_lower(_clean(t)) in TR_MARKERS | TR_COMMON for t in texts)
+    return not keys & _ENGLISH and (hits >= 2 or is_turkish(words))
+
+
+def _caps(text: str, tr: bool) -> str:
+    """Capitals by the rules of the language: İSTANBUL İÇİNDE. A word with Turkish letters follows them in any text."""
+    return " ".join(upper(t, tr or bool(set("ığşİĞŞ") & set(t))) for t in text.split(" "))
+
+
+def _key_name(direction: dict, field: str) -> str:
+    """The key of a field as the person wrote it in the brief."""
+    return (direction.get("keys") or {}).get(field) or {"cta": "CTA"}.get(field, field.capitalize())
+
+
+def _closing(st: _Stage, direction: dict) -> _Panel | None:
+    """What to do and whom to call, at the end of the clip: on one row when it fits, the phone number is never cut."""
+    parts = [(str(direction[k]).strip(), "phone" if k == "phone" else "spark") for k in ("cta", "agent", "phone") if str(direction.get(k) or "").strip()]
+    if not parts:
+        return None
+    phone, head = [p for p in parts if p[1] == "phone"], [p for p in parts if p[1] != "phone"]
+
+    def one(rows: list[tuple[str, str]]) -> list[tuple[str, str]]:
+        return [(" · ".join(text for text, _ in rows), rows[-1][1])] if rows else []
+
+    choices = (one(parts), one(head) + phone, parts)
+    rows = next((c for c in choices if all(_text_w(text, "sans", 34) + 97 <= st.w for text, _ in c)), parts)
+    sizes = [("black", 88, "#7dd3fc") if icon == "phone" else ("sans", 44 if k else 64, "#ffffff") for k, (_, icon) in enumerate(rows)]
+    el = _rows(st, rows, sizes, cta=True)
+    return _Panel(", ".join(_key_name(direction, k) for k in ("cta", "agent", "phone") if direction.get(k)), el and {"id": "cta_pill", **el})
+
+
+def _widget(st: _Stage, kind: str, wide: float, tall: float, **data: object) -> dict | None:
+    """An ad widget. Its letters have one size, so it only goes where that can be read and the panel fits."""
+    if wide > st.w or tall > st.h or st.small > 32:
+        return None
+    return {"type": "ad_widget", "widget": kind, "w": round(max(wide, min(420, st.w))), "h": round(tall), **data}
+
+
+def _counter(st: _Stage, label: str, value: str) -> dict | None:
+    """A figure that counts up and ends exactly as it was written. Only its first group of digits moves."""
+    if len(re.findall(_NUM, value)) != 1:
+        return None
+    digits = re.search(r"[1-9]\d*|\d", value)
+    a = digits.start()
+    b = a + (len(digits.group()) % 3 or 3)
+    wide = max(_text_w(label, "sans", 32), _text_w(value, "black", 66)) + 51
+    return _widget(st, "balance", wide, 278, headline=label, target=int(value[a:b]), prefix=value[:a], suffix=value[b:])
+
+
+def _search(st: _Stage, label: str, query: str) -> dict | None:
+    bar = _widget(st, "searchbar", _text_w(f"{query}|", "sans", 34) + 150, 131, query=query)
+    return bar or (_fact(st, label, f"“{query}”") if label else None)
+
+
+def _clock(st: _Stage, label: str, value: str) -> dict | None:
+    wide = 170 + max(_text_w(label, "sans", 32), _text_w(value, "black", 44))
+    return _widget(st, "clock", wide, 165, headline=label, value=value) or _fact(st, label, value)
+
+
+def _chart(st: _Stage, title: str, bars: list[dict]) -> dict | None:
+    column = max(60.0, *(_text_w(b["label"], "sans", 32) for b in bars))
+    wide = max(_text_w(title, "sans", 34), len(bars) * (column + 18) - 18) + 51
+    return _widget(st, "bar_chart", wide, 265, headline=title or "\u00a0", bars=bars)
+
+
+def _bars(chart: dict, notes: list[str]) -> list[dict]:
+    """The bars of a chart with their values as numbers. One value that is not a number would make the others wrong."""
+    out = []
+    for bar in chart["bars"]:
+        figure = re.fullmatch(rf"[^\d-]*({_SCALED}(?:\s{_SCALED})*)\D*", str(bar["value"]), re.IGNORECASE)
+        value = _scaled_sum(figure.group(1)) if figure else None
+        if value is None:
+            notes.append(f"The chart is not in the video: its value {str(bar['value'])!r} is not a number. Write it like 1200, 12,5 or 2.5M.")
+            return []
+        out.append({"label": str(bar["label"]), "value": value})
+    return out
+
+
+def _bubbles(st: _Stage, kind: str, items: list[dict]) -> dict | None:
+    """A chat or a list of comments, with room for every line of every message."""
+    wide = min(680.0, st.w)
+    room, lead = (0.85 * (wide - 51) - 44, 28) if kind == "chat" else (wide - 89, 30)
+    tall = 39.0
+    for item in items:
+        lines = _wrap(item["text"], "sans" if kind == "chat" else "regular", 32, room)
+        user = _wrap(item["user"], "sans", 32, room) if item.get("user") else []
+        if lines is None or user is None:
+            return None
+        tall += lead + 48 * (len(lines) + len(user)) + 12
+    return _widget(st, kind, wide, tall, **{"messages" if kind == "chat" else "items": items})
 
 
 def _extract_property_cards(words: list[dict], direction: dict) -> list[dict]:
@@ -1583,6 +1953,16 @@ def _extract_property_cards(words: list[dict], direction: dict) -> list[dict]:
     return cards[:4]
 
 
+_WIDGETS = {
+    "balance": ("target", "Target: $48,500"),
+    "searchbar": ("search", "Search: best bakery near me"),
+    "clock": ("clock", "Clock: Delivery = 30 min"),
+    "bar_chart": ("chart", "Chart: Orders | Jan=120 | Feb=240"),
+    "chat": ("chat", "Chat: Are you open on Sunday? | Yes, from nine to five"),
+    "comments": ("comments", "Comments: @ayse: Best bread in town | @mert: I come every day"),
+}
+
+
 def _ad_pro(
     words: list[dict],
     duration: float,
@@ -1593,105 +1973,91 @@ def _ad_pro(
     lim_y0: float,
     lim_y1: float,
     direction: dict,
+    notes: list[str],
 ) -> list[dict]:
-    """Flagship social ad preset: 3D fly-through opening + dynamic ad widgets + clean captions."""
-    elements: list[dict] = []
-    x_mid = round(w / 2)
-    face_end = person["face_rows"][1]
-    hero_w = [_bare(x["w"]) for x in words[:3]] if words else ["STOP", "SCROLLING"]
-    headline = direction.get("headline") or " ".join(hero_w).upper()
-    head_t_out = round(min(duration, 1.55), 3)
-    if duration >= 0.6 and words:
-        elements.append({
+    """Social ad: a 3D title, then the facts of the brief and the amounts that are said, one panel at a time, over captions."""
+    tr = _in_turkish(direction, words)
+    captions = _basic_captions(words, duration, person, w, h, max_w, lim_y0, lim_y1, 3)
+    cap_px = max((c["size"] for c in captions), default=0)
+    for c in captions:
+        c["y"] = round(lim_y1 - cap_px)
+    st = _stage(person, w, h, max_w, lim_y0, lim_y1 - cap_px - max(36, cap_px * 0.72 + 2) if captions else lim_y1)
+    said = [a for a in _amounts([str(x["w"]) for x in words]) if not any(x.get("unsure") for x in words[a.first : a.last + 1])]
+
+    def when_said(value: str) -> int | None:
+        """The word at which an amount of the brief is spoken. It is shown then, and only once."""
+        own = [(a.value, a.currency) for a in _amounts(value.split())][:1]
+        same = [a for a in said if [(a.value, a.currency)] == own]
+        said[:] = [a for a in said if a not in same]
+        return same[0].first if same else None
+
+    asked = [k for k in direction.get("widgets") or [] if k in _WIDGETS]
+    given = {k: str(direction[k]).strip() for k in ("headline", "price", "target", "search") if str(direction.get(k) or "").strip()}
+    panels: list[_Panel] = []
+
+    def add(field: str, *els: dict | None, main: bool = False, word: int | None = None) -> None:
+        panels.extend(_Panel(_key_name(direction, field), el, main, word) for el in els)
+
+    if "headline" in given:
+        add("headline", _title(st, given["headline"]), main=True)
+    if "price" in given:
+        label, count = _LABELS["price"][tr], "balance" in asked and "target" not in given
+        add("price", (count and _counter(st, label, given["price"])) or _fact(st, label, given["price"]), main=True, word=when_said(given["price"]))
+    if "target" in given:
+        label = _key_name(direction, "target")
+        label = _caps(label[:1], tr) + label[1:]
+        add("target", _counter(st, label, given["target"]) or _fact(st, label, given["target"]), main=True, word=when_said(given["target"]))
+    question = next((s for s in _sentences(words) if words[s[-1]]["w"].endswith("?") and not any(words[i].get("unsure") for i in s)), None)
+    for kind in dict.fromkeys([*asked, *_WIDGETS]):
+        field, example = _WIDGETS[kind]
+        data = direction.get(field)
+        if kind == "searchbar" and "search" in given:
+            add(field, _search(st, _key_name(direction, field), given["search"]))
+        elif kind == "searchbar" and question:
+            panels.append(_Panel("", _search(st, "", " ".join(words[i]["w"] for i in question)), word=question[0]))
+        elif kind == "clock" and data:
+            add(field, _clock(st, str(data["headline"]), str(data["value"])))
+        elif kind == "bar_chart" and data:
+            bars = _bars(data, notes)
+            if bars:
+                add(field, _chart(st, str(data["headline"]), bars))
+        elif kind in ("chat", "comments") and data:
+            add(field, *_pages(data, lambda page, kind=kind: _bubbles(st, kind, page)))
+        elif kind in asked and not (given.keys() & {"price", "target"} if kind == "balance" else data):
+            notes.append(f"The brief asks for the widget {kind} but has no data for it, so it is not in the video. Add a line such as: {example}")
+    facts = [("features", str(x), "check") for x in direction.get("features") or []]
+    facts += [("cards", f"{c['title']}: {c['value']}" if c.get("value") else str(c["title"]), "check") for c in direction.get("cards") or []]
+    facts += [(k, f"{_LABELS[k][tr]}: {direction[k]}", "home") for k in ("area", "rooms", "floor", "location") if direction.get(k)]
+    for page in range(0, len(facts), 4):
+        part = facts[page : page + 4]
+        names = ", ".join(dict.fromkeys(_key_name(direction, field) for field, _, _ in part))
+        for el in _pages([(text, icon) for _, text, icon in part], lambda rows: _rows(st, rows, [("sans", 56, "#ffffff")] * len(rows))):
+            panels.append(_Panel(names, el))
+    panels += [_Panel("", _fact(st, "", a.text), word=a.first) for a in said]
+
+    elements = _sequence(panels, _closing(st, direction), st, duration, words, notes)
+    until = min([3, *(a.first for a in _amounts([str(x["w"]) for x in words])), *(i for i, x in enumerate(words) if x.get("unsure"))])
+    opening = _fit_rows(st._replace(h=110 * st.unit), [(_caps(" ".join(_bare(x["w"]) for x in words[:until]), tr), "black", 108, "#ffffff")], max_w / 1.09 - 12)
+    if words[:until] and "headline" not in given and opening and duration >= 0.6:
+        t_in = round(max(0.0, words[0]["t0"] - 0.05), 3)
+        lines, tall = opening
+        elements.insert(0, {
             "id": "t3d_open",
             "type": "text3d",
             "layer": "back",
             "mode": "flythrough",
-            "x": x_mid,
-            "y": round(max(lim_y0 + 95, min(person["head_top"] + 45, face_end - 20))),
-            "size": round(min(108, max(54, max_w / max(len(headline), 6) * 1.45))),
-            "extrude": 12,
+            "x": st.x,
+            "y": round(max(lim_y0 + tall / 2 + 8, min(person["head_top"] + 45, person["face_rows"][1] - 20))),
+            "size": lines[0]["size"],
+            "extrude": max(3, round(12 * st.unit)),
             "perspective": 920,
-            "words": [{"text": headline[:24], "t": words[0]["t0"], "color": "#ffffff"}],
-            "t_in": 0.0,
-            "t_out": head_t_out,
+            "words": [{"text": ln["text"], "t": words[0]["t0"], "color": ln["color"]} for ln in lines],
+            "t_in": t_in,
+            "t_out": round(min(duration, t_in + 1.5), 3),
             "preset": "popIn",
             "sync": 0,
         })
-
-    req_widgets = direction.get("widgets") or []
-    text_low = core.fold_key(" ".join(wd["w"] for wd in words))
-    inferred: list[str] = []
-    if any(ch in text_low for ch in ("$", "₺", "€", "milyon", "revenue", "price")):
-        inferred.append("balance")
-    if "?" in " ".join(wd["w"] for wd in words) or "how" in text_low or "nasıl" in text_low:
-        inferred.append("searchbar")
-    if "%" in text_low or "growth" in text_low or "artış" in text_low:
-        inferred.append("bar_chart")
-    if "hour" in text_low or "saat" in text_low or "day" in text_low:
-        inferred.append("clock")
-    chosen = [wk for wk in (req_widgets + inferred + ["searchbar", "balance", "bar_chart"]) if wk in core.AD_WIDGET_KINDS][:2]
-
-    widget_heights = {
-        "balance": 236,
-        "searchbar": 108,
-        "bar_chart": 268,
-        "clock": 152,
-        "chat": 210,
-        "comments": 210,
-    }
-    widget_y = round(min(lim_y1 - 245, max(face_end + 170, lim_y0 + (lim_y1 - lim_y0) * 0.56)))
-    widget_w = round(min(680, max_w / 1.12 - 12))
-    windows: list[tuple[float, float, int | None]] = []
-    n_slots = len(chosen)
-    for idx, wk in enumerate(chosen):
-        if words:
-            sync_idx = min(len(words) - 1, max(0, round(idx * len(words) / max(1, n_slots))))
-            wt_in = round(max(0.0, words[sync_idx]["t0"] - 0.05), 3)
-        else:
-            sync_idx = None
-            wt_in = round(0.15 + idx * max(0.8, duration / max(1, n_slots)), 3)
-        next_word_idx = min(len(words) - 1, round((idx + 1) * len(words) / max(1, n_slots))) if words else 0
-        wt_out_cand = round(words[next_word_idx]["t0"] - 0.06, 3) if (words and idx + 1 < n_slots) else round(duration, 3)
-        wt_out = round(min(duration, max(wt_in + 0.75, wt_out_cand)), 3)
-        if wt_out - wt_in < 0.35:
-            continue
-        windows.append((wt_in, wt_out, sync_idx))
-        el: dict = {
-            "id": f"wid{idx}_{wk}",
-            "type": "ad_widget",
-            "layer": "front",
-            "widget": wk,
-            "x": x_mid,
-            "y": widget_y,
-            "w": min(widget_w, 340) if wk == "clock" else widget_w,
-            "h": widget_heights.get(wk, 220),
-            "t_in": wt_in,
-            "t_out": wt_out,
-            "preset": "popIn",
-        }
-        if wk == "balance":
-            t_val, t_pfx, t_sfx = _parse_target_spec(direction.get("target"), words)
-            el.update(headline=direction.get("headline") or "Net Impact", target=t_val, prefix=t_pfx, suffix=t_sfx)
-        elif wk == "searchbar":
-            el.update(query=" ".join(_bare(wd["w"]) for wd in words[:5]) or "exact editing workflow")
-        elif wk == "bar_chart":
-            el.update(headline="Watch Retention", bars=[{"label": "0s", "value": 34}, {"label": "5s", "value": 62}, {"label": "15s", "value": 94}])
-        elif wk == "clock":
-            el.update(headline="Edit Time", value="2.4 min")
-        elif wk == "chat":
-            el.update(messages=[{"from": "in", "text": "Which tool is this?", "t": wt_in}, {"from": "out", "text": "Eyecanndy Studio.", "t": round(wt_in + 0.25, 3)}])
-        elif wk == "comments":
-            el.update(items=[{"user": "@editor", "text": "Zero overlap & -14 LUFS.", "t": wt_in}])
-        if sync_idx is not None:
-            el["sync"] = sync_idx
-        elements.append(el)
-
-    cap_y = round(lim_y1 - 48)
-    for c in _basic_captions(words, duration, person, w, h, max_w, lim_y0, lim_y1, 3):
-        c["y"] = cap_y
-        elements.append(c)
-    return elements
+    return elements + captions
 
 
 def _realtor_3d(
@@ -2044,7 +2410,7 @@ def make_plan(
     if look == "luxe":
         elements = _luxe(words, duration, person, (w, h), room, faces=faces, fps=fps, cuts=cuts)
     elif look == "ad_pro":
-        elements = _ad_pro(words, duration, person, w, h, max_w, lim_y0, lim_y1, dir_cfg)
+        elements = _ad_pro(words, duration, person, w, h, max_w, lim_y0, lim_y1, dir_cfg, warnings)
     elif look == "realtor_3d":
         elements = _realtor_3d(words, duration, person, w, h, max_w, lim_y0, lim_y1, dir_cfg)
     elif look == "vox_collage":

@@ -24,7 +24,7 @@ bash -n scripts/install.sh
 
 Note on Playwright Chromium tests:
 - `tests/test_core_and_elements.py` and `tests/test_render_contract.py` invoke headless Chromium via Node.js + Playwright (`PLAYWRIGHT_VERSION=1.63.0` pinned in `scripts/install.sh`).
-- Core + QC + Atlas + Hygiene suites run with Python + FFmpeg alone (`pytest -q tests/test_atlas_and_studio.py tests/test_autoplan_formats.py tests/test_frameops_contract.py tests/test_public_hygiene.py tests/test_qc_cli.py tests/test_rea_and_parity.py tests/test_safe_zones_and_flash.py`).
+- Core + QC + Atlas + Hygiene suites run with Python + FFmpeg alone (`pytest -q tests/test_atlas_and_studio.py tests/test_autoplan_formats.py tests/test_atlas_contract.py tests/test_public_hygiene.py tests/test_qc_cli.py tests/test_rea_and_parity.py tests/test_safe_zones_and_flash.py`).
 
 ## Non-Negotiable Maintenance Invariants
 

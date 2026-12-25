@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
+import re
 import time
 from pathlib import Path
 
-from eyecanndy import faces, station
+from eyecanndy import core, faces, media, preflight, station
+from eyecanndy.errors import UserError
 
 
 def prep(
@@ -29,46 +30,61 @@ def prep(
     from PIL import Image, ImageFilter
 
     if not broll:
-        try:
-            from faster_whisper import WhisperModel
-            from rembg import new_session, remove
-        except ImportError as exc:
-            raise RuntimeError(
-                "ML extras (faster-whisper, rembg) are required for speech/matte mode; "
-                "install `pip install 'eyecanndy-studio[ml]'` or pass --broll for B-roll footage."
-            ) from exc
+        preflight.require_ml()
+        from faster_whisper import WhisperModel
+        from rembg import new_session, remove
 
-        from eyecanndy.autoedit import screen_asr
+        from eyecanndy.autoedit import pcm16k, screen_asr
+
+    media.require("ffmpeg")
+    wanted = re.fullmatch(r"([1-9]\d*)x([1-9]\d*)", size)
+    if not wanted or int(wanted[1]) % 2 or int(wanted[2]) % 2:
+        raise UserError(f"size must be WIDTHxHEIGHT with two even numbers, for example 1080x1920, not {size}")
+    if not 1 <= fps <= media.MAX_RATE:
+        raise UserError(f"fps must be between 1 and {media.MAX_RATE}, not {fps:g}")
+    if not 0 <= start < end < float("inf"):
+        raise UserError(f"start must be 0 or more and end must come after it, not start {start:g} and end {end:g}")
+    w, h = int(wanted[1]), int(wanted[2])
+    clip = media.probe(inp)
+    if clip.duration_s and start >= clip.duration_s:
+        raise UserError(f"{clip.path.name} is {clip.duration_s:.2f} s long, so there is nothing at start {start:g} s")
+    to_sdr = media.sdr_filter(clip)
+    if not broll and not clip.has_audio:
+        raise UserError(f"{clip.path.name} has no sound, so there is no speech to work with. For footage without speech, pass --broll.")
 
     out.mkdir(parents=True, exist_ok=True)
-    transfer_probe = subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_transfer", "-of", "csv=p=0", str(inp)],
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stdout.strip().splitlines()
-    hdr_transfer = next((t for t in transfer_probe if t in ("smpte2084", "arib-std-b67")), None)
-    w, h = map(int, size.split("x"))
-    vf = (f"crop={crop}," if crop else "") + f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={fps}"
-    vargs = ["-filter_complex", fc + f";[v]fps={fps}[vo]", "-map", "[vo]", "-map", "0:a"] if fc else ["-vf", vf]
-    subprocess.run(
+    base, words_file, receipt_file = (core.inside(out, name) for name in ("base.mp4", "words.json", "prep_receipt.json"))
+    frames, mattes = core.empty_frames(out, "frames"), core.empty_frames(out, "matte")
+    for old in (receipt_file, core.inside(out, "faces.json")):
+        old.unlink(missing_ok=True)  # they describe the clip that was here before
+    # Everything after this step is BT.709. The colours are read as the clip means them, not as base.mp4 would
+    # suggest: a small copy of an untagged HD clip looks like SD.
+    to_709 = "" if to_sdr else f":in_color_matrix={clip.matrix}:out_color_matrix=bt709:out_range=tv:{core.EXACT_COLOURS}"
+    fit = (
+        f"scale=w='round(max({w},{h}*dar))':h='round(max({h},{w}/dar))'{to_709},setsar=1,crop={w}:{h},fps={fps}"
+        + (f",{to_sdr}" if to_sdr else "")
+        + f",{media.BT709}"
+    )
+    vargs = ["-filter_complex", f"{fc};[v]{fit}[vo]", "-map", "[vo]"] if fc else ["-map", "0:V:0", "-vf", (f"crop={crop}," if crop else "") + fit]
+    media.run_ok(
         [
-            "ffmpeg", "-v", "error", "-y", "-ss", str(start), "-to", str(end), "-i", inp, *vargs,
-            "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
-            str(out / "base.mp4"),
+            "ffmpeg", "-v", "error", "-y", "-ss", str(start), "-to", str(end), "-i", media.arg(inp), *vargs, "-map", "0:a:0?",
+            "-c:v", "libx264", "-crf", "12", *media.H264_COMPAT, "-c:a", "aac", "-b:a", "192k", media.arg(base),
         ],
-        check=True,
+        f"preparing {clip.path.name}",
     )
     receipt: dict = {"size": [w, h], "fps": fps, "mode": "broll" if broll else "speaker"}
-    if hdr_transfer:
-        receipt["hdr_input"] = hdr_transfer
-        receipt["warnings"] = [
-            f"HDR input ({hdr_transfer}) decoded to 8-bit SDR PNG frames without tonemapping; SDR flash_screen results reflect SDR conversion"
-        ]
+    if to_sdr:
+        receipt["hdr_input"] = clip.color_transfer
+        warning = (
+            f"{clip.path.name} is an HDR clip ({clip.hdr}). Its colours were converted to SDR, so very bright areas can look a little different. "
+            "Compare a still with your clip before you publish."
+        )
+        receipt["warnings"] = [warning]
 
     cfg = station.load()
     if broll:
-        (out / "words.json").write_text("[]", encoding="utf-8")
+        words_file.write_text("[]", encoding="utf-8")
         receipt["asr"] = {"skipped": True, "reason": "broll", "words": 0, "warnings": []}
     else:
         t0 = time.time()
@@ -76,11 +92,7 @@ def prep(
             station.cuda_preload()
         whisper = whisper or cfg["whisper"]["model"]
         model = WhisperModel(whisper, device=cfg["whisper"]["device"], compute_type=cfg["whisper"]["compute_type"])
-        pcm = subprocess.run(
-            ["ffmpeg", "-v", "error", "-i", str(out / "base.mp4"), "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
-            capture_output=True,
-            check=True,
-        ).stdout
+        pcm = pcm16k(base)
         segs, info = model.transcribe(
             np.frombuffer(pcm, dtype=np.float32).copy(),
             word_timestamps=True,
@@ -90,10 +102,10 @@ def prep(
         words = [
             {"w": x.word.strip(), "t0": round(x.start, 3), "t1": round(x.end, 3), "p": round(x.probability, 3)}
             for s in segs
-            for x in s.words
+            for x in s.words or []
         ]
         words, asr_warnings = screen_asr(words, pcm)
-        (out / "words.json").write_text(json.dumps(words, indent=1), encoding="utf-8")
+        words_file.write_text(json.dumps(words, indent=1), encoding="utf-8")
         receipt["asr"] = {
             "model": whisper,
             "language": info.language,
@@ -104,14 +116,14 @@ def prep(
             "warnings": asr_warnings,
         }
 
-    frames, mattes = out / "frames", out / "matte"
-    frames.mkdir(exist_ok=True)
-    mattes.mkdir(exist_ok=True)
-    for old in [*frames.glob("*.png"), *mattes.glob("*.png")]:
-        old.unlink()
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(out / "base.mp4"), str(frames / "%05d.png")], check=True)
+    media.run_ok(
+        ["ffmpeg", "-v", "error", "-y", "-i", media.arg(base), "-vf", f"scale=in_color_matrix=bt709:in_range=tv:out_range=pc:{core.EXACT_COLOURS},format=rgb24", core.numbered(frames)],
+        f"reading the frames of {clip.path.name}",
+    )
+    files = core.frame_files(frames)
+    if not files:
+        raise UserError(f"{clip.path.name} has no picture between start {start:g} s and end {end:g} s")
     receipt["faces"] = {"measured": False, "reason": "skipped in broll mode"} if broll else faces.measure(out)
-    files = sorted(frames.glob("*.png"))
     if broll:
         blank_matte = Image.new("L", (w, h), 0)
         for f in files:
@@ -141,7 +153,7 @@ def prep(
             "seconds_per_frame": round((time.time() - t0) / max(len(files), 1), 3),
             "flicker_mean": round(float(np.mean(flicker)), 4) if flicker else 0.0,
         }
-    (out / "prep_receipt.json").write_text(json.dumps(receipt, indent=1), encoding="utf-8")
+    receipt_file.write_text(json.dumps(receipt, indent=1), encoding="utf-8")
     return receipt
 
 

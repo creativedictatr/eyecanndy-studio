@@ -7,9 +7,11 @@ import datetime as dt
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 from eyecanndy import core
+from eyecanndy.errors import UserError
 
 IDEAS = {
     "change": {
@@ -187,7 +189,7 @@ def pitch(words: list[dict], video: str = "", ledger: str | Path | None = None) 
     if ledger is not None and Path(ledger).exists():
         try:
             passed = {k for k, e in _load(Path(ledger))["ideas"].items() if e.get("status") == "passed"}
-        except (OSError, ValueError, KeyError, AttributeError):
+        except UserError:
             passed = set()
     out = []
     for m in find(words):
@@ -203,14 +205,35 @@ def ledger_path(path: str | Path | None = None) -> Path:
 
 
 def _load(path: Path) -> dict:
-    if path.exists():
-        return json.loads(path.read_text(encoding="utf-8"))
-    return {"schema": "eyecanndy-opportunities.v1", "rule": "ideas only until approved", "ideas": {}}
+    if not path.exists():
+        return {"schema": "eyecanndy-opportunities.v1", "rule": "ideas only until approved", "ideas": {}}
+    try:
+        led = json.loads(path.read_text(encoding="utf-8"))
+        if all(isinstance(e["moments"], list) for e in led["ideas"].values()):
+            return led
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    raise UserError(f"the list of ideas cannot be read: {path}. Repair it, move it away or choose another file with --ledger.")
 
 
 def _save(path: Path, led: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(led, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(led, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    except OSError as exc:
+        raise UserError(f"cannot write the list of ideas {path}: {exc.strerror}") from exc
+
+
+def _read_words(path: Path) -> list[dict]:
+    try:
+        words = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise UserError(f"word list not found: {path}") from None
+    except (OSError, ValueError) as exc:
+        raise UserError(f"the word list is not a readable JSON file: {path} ({exc})") from exc
+    if isinstance(words, list) and all(isinstance(w, dict) and isinstance(w.get("w"), str) and isinstance(w.get("t0"), (int, float)) for w in words):
+        return words
+    raise UserError(f'not a word list: {path}. Use the raw_words.json of an edit, a list of {{"w": word, "t0": start, "t1": end}}.')
 
 
 def merge(moments: list[dict], path: str | Path | None = None) -> dict:
@@ -231,7 +254,7 @@ def decide(idea: str, status: str, path: str | Path | None = None) -> dict:
     p = ledger_path(path)
     led = _load(p)
     if idea not in led["ideas"]:
-        raise KeyError(f"no idea {idea!r} in {p}")
+        raise UserError(f"no idea {idea!r} in {p}. Ideas there: {', '.join(sorted(led['ideas'])) or 'none yet'}")
     led["ideas"][idea].update(status=status, decided_on=dt.datetime.now(dt.UTC).date().isoformat())
     _save(p, led)
     return led["ideas"][idea]
@@ -255,28 +278,30 @@ def pulse(path: str | Path | None = None) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="opportunities", description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(prog="python -m eyecanndy.opportunities", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("scan")
-    s.add_argument("words")
-    s.add_argument("--video", default="")
-    s.add_argument("--ledger")
-    pl = sub.add_parser("pulse")
-    pl.add_argument("--ledger")
-    for name in ("approve", "pass"):
-        d = sub.add_parser(name)
-        d.add_argument("idea")
-        d.add_argument("--ledger")
+    ledger = argparse.ArgumentParser(add_help=False)
+    ledger.add_argument("--ledger", help="file with the list of ideas; default: $EYECANNDY_OPPORTUNITIES, then ~/.eyecanndy/opportunities.json")
+    s = sub.add_parser("scan", parents=[ledger], help="find ideas in the words of an edit and store them with the sentences they came from")
+    s.add_argument("words", type=Path, help="raw_words.json of an edit")
+    s.add_argument("--video", default="", help="name of the video; default: the folder of the word list")
+    sub.add_parser("pulse", parents=[ledger], help="show the ideas found so far")
+    for name, does in (("approve", "say yes to an idea"), ("pass", "say no to an idea, so it is not offered again")):
+        sub.add_parser(name, parents=[ledger], help=does).add_argument("idea")
     a = ap.parse_args(argv)
-    if a.cmd == "scan":
-        words = json.loads(Path(a.words).read_text(encoding="utf-8"))
-        moments = pitch(words, a.video or Path(a.words).parent.name)
-        merge(moments, a.ledger)
-        print(json.dumps(moments, ensure_ascii=False, indent=1))
-    elif a.cmd == "pulse":
-        print(pulse(a.ledger))
-    else:
-        print(json.dumps(decide(a.idea, "approved" if a.cmd == "approve" else "passed", a.ledger), ensure_ascii=False, indent=1))
+    try:
+        if a.cmd == "scan":
+            moments = pitch(_read_words(a.words), a.video or a.words.resolve().parent.name)
+            merge(moments, a.ledger)
+            print(json.dumps(moments, ensure_ascii=False, indent=1))
+            print(f"Ideas and their sentences are stored in {ledger_path(a.ledger)}", file=sys.stderr)
+        elif a.cmd == "pulse":
+            print(pulse(a.ledger))
+        else:
+            print(json.dumps(decide(a.idea, "approved" if a.cmd == "approve" else "passed", a.ledger), ensure_ascii=False, indent=1))
+    except UserError as exc:
+        print(f"opportunities: {exc}", file=sys.stderr)
+        return 2
     return 0
 
 

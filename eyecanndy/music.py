@@ -2,30 +2,84 @@
 
 from __future__ import annotations
 
+import json
 import math
-import subprocess
+import re
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from eyecanndy import media
+from eyecanndy.errors import UserError
 
 if TYPE_CHECKING:
     import numpy as np
 
 SR_ANALYSIS = 11025
+ANALYSE_S = 600  # the beat grid of a one-hour mix would need several gigabytes of memory
+QUIET_LUFS = -40.0  # a finished track measures about -20 to -6
 HOP = 256
 WIN = 1024
 HIT_S = 0.035
 DRUM_KNEE = 0.25
 
 
+def resolve(raw: str | None, *folders: Path) -> str | None:
+    """What a `--music` value or the `Music:` line of a brief stands for: None, "synth" or the full path of a track.
+
+    A relative path is looked up in `folders`, in that order, otherwise in the current folder.
+    The track itself may lie anywhere on the disk.
+    """
+    text = str(raw or "").strip()
+    if text.lower() in ("", "none"):
+        return None
+    if text.lower() == "synth":
+        return "synth"
+    if media.is_url(text):
+        raise UserError(f"music must be a local file, not a web address: {text}")
+    places = folders or (Path.cwd(),)
+    found = next((p for p in (folder / Path(text).expanduser() for folder in places) if p.is_file()), None)
+    if found is None:
+        looked = " and ".join(dict.fromkeys(str(p.resolve()) for p in places))
+        raise UserError(f"music track not found: {text}" + (f" (looked in {looked})" if len(places) > 1 else ""))
+    return str(found.resolve())
+
+
+def measure(src: str | None) -> dict | None:
+    """What a receipt says about the music. Silence measures -70 LUFS, the lowest value of the scale."""
+    if src in (None, "synth"):
+        return {"src": src} if src else None
+    head = media.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_type:format=duration", "-of", "json", media.arg(src)])
+    if head.returncode:
+        raise UserError(f"this music track cannot be read: {src} ({media.first_error(head.stderr)})")
+    found = json.loads(head.stdout)
+    if not found.get("streams"):
+        raise UserError(f"this music track has no sound: {src}")
+    heard = media.run(["ffmpeg", "-hide_banner", "-nostats", "-i", media.arg(src), "-vn", "-af", "ebur128=framelog=verbose", "-f", "null", "-"])
+    level = re.findall(r"^\s*I:\s+(-?[\d.]+) LUFS", heard.stderr, flags=re.MULTILINE)
+    if heard.returncode or not level:
+        raise UserError(f"this music track cannot be played: {src}")
+    return {"src": src, "loudness_lufs": float(level[-1]), "seconds": round(float((found.get("format") or {}).get("duration") or 0), 2)}
+
+
+def quiet_warning(track: dict | None) -> list[str]:
+    if not track or track.get("loudness_lufs", 0.0) >= QUIET_LUFS:
+        return []
+    name = Path(track["src"]).name
+    return [f"The music track {name} is silent or very quiet ({track['loudness_lufs']:g} LUFS; finished music is near -14). You will hardly hear it in the video. Choose another track or make it louder first."]
+
+
 def load_mono(path: Path, sr: int = SR_ANALYSIS) -> np.ndarray:
+    """The first ten minutes of a track as one channel."""
     import numpy as np
 
-    raw = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
-        capture_output=True,
-        check=True,
-    ).stdout
-    return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+    with tempfile.TemporaryDirectory(prefix="eyecanndy_music_") as tmp:
+        raw = Path(tmp) / "mono.raw"
+        media.run_ok(
+            ["ffmpeg", "-v", "error", "-i", media.arg(path), "-t", str(ANALYSE_S), "-ac", "1", "-ar", str(sr), "-f", "s16le", raw],
+            f"Reading the music track {Path(path).name}",
+        )
+        return np.fromfile(raw, dtype=np.int16).astype(np.float32) / 32768.0
 
 
 def onset_envelope(x: np.ndarray, sr: int = SR_ANALYSIS) -> tuple[np.ndarray, float]:
@@ -193,14 +247,13 @@ def write_wav(path: Path, stereo: np.ndarray, sr: int = 48000) -> None:
         wf.writeframes(pcm.tobytes())
 
 
-def plan_music(src: str, cuts: list[float], duration: float, base_dir: Path) -> dict:
+def plan_music(src: str, cuts: list[float], duration: float) -> dict:
+    """The plan's music entry for a value that `resolve` returned."""
     if src == "synth":
         g = fit_grid(cuts, duration)
         return {"src": "synth", "bpm": g["bpm"], "phase": g["phase"], "offset": 0.0, "cuts": len(cuts), "cuts_on_beat": g["hits"]}
-    path = Path(src)
-    path = path if path.is_absolute() else (base_dir / path)
-    x = load_mono(path)
+    x = load_mono(Path(src))
     env, hop = onset_envelope(x)
     bpm, beats = tempo_beats(env, hop)
     fit = fit_offset(beats, cuts, duration, len(x) / SR_ANALYSIS)
-    return {"src": str(path), "bpm": bpm, "offset": fit["offset"], "cuts": len(cuts), "cuts_on_beat": fit["hits"]}
+    return {"src": src, "bpm": bpm, "offset": fit["offset"], "cuts": len(cuts), "cuts_on_beat": fit["hits"]}

@@ -123,6 +123,16 @@ def test_filter_list_knows_the_installed_ffmpeg() -> None:
 PATCHES = [(16, 16, 16), (64, 64, 64), (118, 118, 118), (180, 180, 180), (235, 235, 235), (200, 150, 120), (180, 40, 40), (40, 140, 60), (40, 70, 170), (128, 60, 128)]
 
 
+def _hdr_tags(transfer: str) -> str:
+    """What an iPhone writes into an HDR clip. As a filter: FFmpeg 8 ignores two of the four output options."""
+    return f"setparams=range=tv:color_primaries=bt2020:color_trc={transfer}:colorspace=bt2020nc"
+
+
+def test_files_say_which_colours_were_meant(tmp_path: Path) -> None:
+    info = media.probe(_clip(tmp_path / "a.mp4", "-vf", media.BT709))
+    assert (info.color_space, info.color_primaries, info.color_transfer, info.color_range) == ("bt709", "bt709", "bt709", "tv")
+
+
 @pytest.mark.skipif(bool(media.missing_filters(["zscale", "tonemap"])), reason="this FFmpeg has no zscale")
 @pytest.mark.parametrize("transfer", sorted(media.HDR_TRANSFERS))
 def test_hdr_clips_become_normal_colours(tmp_path: Path, transfer: str) -> None:
@@ -133,12 +143,11 @@ def test_hdr_clips_become_normal_colours(tmp_path: Path, transfer: str) -> None:
     hdr = tmp_path / "hdr.mp4"
     to_hdr = (
         "zscale=min=gbr:rin=pc:pin=bt709:tin=iec61966-2-1:m=gbr:r=pc:p=bt709:t=linear:npl=203,format=gbrpf32le,"
-        f"zscale=tin=linear:pin=bt709:p=bt2020:t={transfer}:m=bt2020nc:r=tv:npl=203,format=yuv420p10le"
+        f"zscale=tin=linear:pin=bt709:p=bt2020:t={transfer}:m=bt2020nc:r=tv:npl=203,format=yuv420p10le,{_hdr_tags(transfer)}"
     )
-    tags = ["-color_trc", transfer, "-colorspace", "bt2020nc", "-color_primaries", "bt2020", "-color_range", "tv"]
     raw_in = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", "30", "-i", "-"]
     subprocess.run(
-        ["ffmpeg", "-v", "error", "-y", *raw_in, "-vf", to_hdr, "-c:v", "libx264", "-qp", "0", *tags, str(hdr)], input=img.tobytes() * 3, check=True
+        ["ffmpeg", "-v", "error", "-y", *raw_in, "-vf", to_hdr, "-c:v", "libx264", "-qp", "0", str(hdr)], input=img.tobytes() * 3, check=True
     )
     info = media.probe(hdr)
     assert info.hdr == media.HDR_TRANSFERS[transfer]
@@ -156,7 +165,7 @@ def test_hdr_clips_become_normal_colours(tmp_path: Path, transfer: str) -> None:
 
 
 def test_hdr_without_the_filter_names_the_clip(tmp_path: Path, monkeypatch) -> None:
-    clip = _clip(tmp_path / "iphone.mp4", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc", "-color_primaries", "bt2020")
+    clip = _clip(tmp_path / "iphone.mp4", "-vf", _hdr_tags("arib-std-b67"))
     monkeypatch.setattr(media, "filters", lambda: frozenset({"scale"}))
     with pytest.raises(UserError, match=r"iphone\.mp4 is an HDR clip \(HLG\)"):
         media.sdr_filter(media.probe(clip))

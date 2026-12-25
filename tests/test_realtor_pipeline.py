@@ -122,7 +122,7 @@ def test_realtor_3d_data_driven_cards_no_fabricated_specs_and_bounded_concurrenc
     ad_dir = atlas_bridge.parse_direction("Format: ad_pro\nTarget: ₺2.5M\nWidgets: balance\n")
     ad_plan = autoplan.make_plan(spoken, 90, 30.0, (1080, 1920), person, {"format": "ad_pro"}, direction=ad_dir)
     bal = next(e for e in ad_plan["elements"] if e.get("widget") == "balance")
-    assert bal["prefix"] == "₺" and bal["target"] == 2.5 and bal["suffix"] == "M"
+    assert f"{bal['prefix']}{round(bal['target'])}{bal['suffix']}" == "₺2.5M", "the counter must end on the figure of the brief, not on a rounded one"
 
 
 def test_realtor_assemble_tour_and_broll_no_ml(tmp_path: Path, monkeypatch) -> None:

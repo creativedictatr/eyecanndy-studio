@@ -63,12 +63,13 @@ def prep(
     fit = (
         f"scale=w='round(max({w},{h}*dar))':h='round(max({h},{w}/dar))'{to_709},setsar=1,crop={w}:{h},fps={fps}"
         + (f",{to_sdr}" if to_sdr else "")
+        + f",{media.BT709}"
     )
     vargs = ["-filter_complex", f"{fc};[v]{fit}[vo]", "-map", "[vo]"] if fc else ["-map", "0:V:0", "-vf", (f"crop={crop}," if crop else "") + fit]
     media.run_ok(
         [
             "ffmpeg", "-v", "error", "-y", "-ss", str(start), "-to", str(end), "-i", media.arg(inp), *vargs, "-map", "0:a:0?",
-            "-c:v", "libx264", "-crf", "12", *media.H264_COMPAT, *media.BT709_TAGS, "-c:a", "aac", "-b:a", "192k", media.arg(base),
+            "-c:v", "libx264", "-crf", "12", *media.H264_COMPAT, "-c:a", "aac", "-b:a", "192k", media.arg(base),
         ],
         f"preparing {clip.path.name}",
     )

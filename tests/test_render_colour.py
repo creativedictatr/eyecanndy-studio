@@ -23,15 +23,15 @@ TO_HLG = (
     "zscale=min=gbr:rin=pc:pin=bt709:tin=iec61966-2-1:m=gbr:r=pc:p=bt709:t=linear:npl=203,format=gbrpf32le,"
     "zscale=tin=linear:pin=bt709:p=bt2020:t=arib-std-b67:m=bt2020nc:r=tv:npl=203,format=yuv420p10le"
 )
-HLG_TAGS = ["-color_trc", "arib-std-b67", "-colorspace", "bt2020nc", "-color_primaries", "bt2020", "-color_range", "tv"]
+HLG = "setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc"
 CASES = {
     # name: size of the clip, how its pixels are stored, colour tags in the file, size of the edit
-    "tagged_hd": ((1280, 720), TO_709, media.BT709_TAGS, (1280, 720)),
+    "tagged_hd": ((1280, 720), f"{TO_709},{media.BT709}", [], (1280, 720)),
     "untagged_hd": ((1280, 720), TO_709, [], (1280, 720)),
     "hd_to_small_edit": ((1280, 720), TO_709, [], (640, 360)),
     "sd": ((640, 360), TO_601, [], (640, 360)),
     "full_range": ((640, 360), "scale=out_color_matrix=bt601:out_range=pc,format=yuvj420p", ["-color_range", "pc"], (640, 360)),
-    "hdr": ((1280, 720), TO_HLG, HLG_TAGS, (640, 360)),
+    "hdr": ((1280, 720), f"{TO_HLG},{HLG}", [], (640, 360)),
 }
 HDR_READY = not media.missing_filters(["zscale", "tonemap"])
 
@@ -108,7 +108,7 @@ def test_hdr_clip_is_converted_and_says_so(results: dict) -> None:
 
 def test_hdr_clip_without_the_filter_stops_before_any_work(tmp_path: Path, monkeypatch) -> None:
     clip = tmp_path / "phone.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=gray:s=64x64:r=30:d=0.1", "-pix_fmt", "yuv420p", *HLG_TAGS, str(clip)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=gray:s=64x64:r=30:d=0.1,format=yuv420p,{HLG}", str(clip)], check=True)
     monkeypatch.setattr(media, "filters", lambda: frozenset({"scale"}))
     with pytest.raises(UserError, match=r"phone\.mp4 is an HDR clip"):
         prep(str(clip), tmp_path / "work", 0.0, 0.1, "64x64", None, None, broll=True)

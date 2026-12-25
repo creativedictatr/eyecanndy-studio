@@ -659,12 +659,14 @@ def run(
     window = out / "raw_window.mp4"
     sound: list[str] = []
     if info.has_audio:
-        sound = ["-map", "0:a:0", "-af", SOUND_IN_PLACE, "-c:a", "aac", "-b:a", "192k"] + (["-ac", "2"] if info.audio[0].channels > 2 else [])
+        # The usual AAC mode of FFmpeg 9.1 never finishes on some recordings; "fast" is made for bit rates like this one.
+        sound = ["-map", "0:a:0", "-af", SOUND_IN_PLACE, "-c:a", "aac", "-aac_coder", "fast", "-b:a", "192k"] + (["-ac", "2"] if info.audio[0].channels > 2 else [])
     media.run_ok(
         [
             "ffmpeg", "-v", "error", "-y", *_seek(start, end), "-i", media.arg(raw), "-map", "0:V:0", *sound,
             "-map_metadata", "-1",  # a phone writes the place of recording into the file
-            "-vf", f"{picture},fps={info.rate_arg},{media.BT709}", "-c:v", "libx264", "-crf", "14", "-preset", "medium", *media.H264_COMPAT, window,
+            # start_time=0 holds the first picture when it starts later than the sound; from version 8 FFmpeg does not do so by itself.
+            "-vf", f"{picture},fps={info.rate_arg}:start_time=0,{media.BT709}", "-c:v", "libx264", "-crf", "14", "-preset", "medium", *media.H264_COMPAT, window,
         ],
         f"Reading {raw.name}",
     )

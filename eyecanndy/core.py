@@ -14,6 +14,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
 
+from eyecanndy.errors import UserError
 from eyecanndy.safe_zones import MAX_TRUE_PEAK_DBTP, classify_aspect, safe_rect
 
 EASE = {
@@ -311,9 +312,34 @@ def composite(base: Image.Image, back: Image.Image, front: Image.Image, matte: I
 EXACT_COLOURS = "flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp"
 
 
+FRAME_NAME = re.compile(r"\d{5}\.png")
+
+
 def numbered(folder: Path) -> str:
     """The frames 00001.png, 00002.png ... of a folder, as FFmpeg names them. A percent sign in the folder's own name stays a percent sign."""
     return str(Path(folder).absolute()).replace("%", "%%") + "/%05d.png"
+
+
+def frame_files(folder: Path) -> list[Path]:
+    """The numbered frames of a folder in order. Other pictures there belong to somebody else."""
+    return sorted(p for p in Path(folder).glob("*.png") if FRAME_NAME.fullmatch(p.name))
+
+
+def inside(work: Path, *names: str) -> Path:
+    """A place to write to in the work folder. The folder may be a link to another disk; nothing in it may lead out again."""
+    p = Path(work, *names)
+    if not p.resolve().is_relative_to(Path(work).resolve()):
+        raise UserError(f"{p} is a link to a place outside the work folder. Nothing was written there. Remove the link and start again.")
+    return p
+
+
+def empty_frames(work: Path, *names: str) -> Path:
+    """A folder in the work folder without old frames. Only files this program names itself are removed."""
+    folder = inside(work, *names)
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in frame_files(folder):
+        old.unlink()
+    return folder
 
 
 def _mask(img: Image.Image, thr: int = 127) -> Image.Image:
@@ -388,11 +414,8 @@ def read_faces(work: Path, n_frames: int) -> list | None:
     except (ValueError, KeyError, TypeError) as err:
         raise ValueError(f"faces.json cannot be read: {err!r}") from err
 
-    def number(v: object) -> bool:
-        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-
     def box(b: object) -> bool:
-        return isinstance(b, list) and len(b) == 4 and all(map(number, b)) and b[0] <= b[2] and b[1] <= b[3]
+        return isinstance(b, list) and len(b) == 4 and all(map(_num, b)) and b[0] <= b[2] and b[1] <= b[3]
 
     if not isinstance(frames, list) or not all(isinstance(fr, list) and all(map(box, fr)) for fr in frames):
         raise ValueError('faces.json: "frames" must hold per-frame [x0, y0, x1, y1] finite boxes')
@@ -427,12 +450,38 @@ def _validate_flagship_elements(el: dict, i: str, errs: list[str]) -> None:
             errs.append(f"{i}: collage_scene strips must be a non-empty list of objects")
 
 
+def _camera_ok(cam: object) -> bool:
+    if not isinstance(cam, dict):
+        return False
+
+    def keys(name: str, above: float) -> bool:
+        rows = cam.get(name) or []
+        return isinstance(rows, list) and all(
+            isinstance(k, list) and len(k) in (2, 3) and _num(k[0]) and _num(k[1]) and k[1] > above and (len(k) == 2 or _one_of(k[2], EASE)) for k in rows
+        )
+
+    shake, overscan = cam.get("shake", []), cam.get("overscan", 1.0)
+    return (
+        _num(overscan)
+        and overscan > 0
+        and keys("zoom", 0)
+        and keys("panx", -math.inf)
+        and keys("pany", -math.inf)
+        and isinstance(shake, list)
+        and all(isinstance(s, dict) and _num(s.get("t")) and _num(s.get("amp")) and _num(s.get("decay", 6)) and s.get("decay", 6) >= 0 for s in shake)
+    )
+
+
 def validate_plan(plan: dict, n_frames: int, n_words: int) -> list[str]:
     if not isinstance(plan, dict):
         return ["plan must be an object"]
+    try:
+        json.dumps(plan, allow_nan=False)
+    except ValueError:
+        return ["the plan holds NaN or Infinity where a number belongs"]
     errs: list[str] = []
     fps = plan.get("fps")
-    if not isinstance(fps, (int, float)) or fps <= 0:
+    if not _num(fps) or fps <= 0:
         return ["fps missing or not positive"]
     dur = plan.get("duration")
     if not _num(dur) or round(dur * fps) != n_frames:
@@ -465,7 +514,7 @@ def validate_plan(plan: dict, n_frames: int, n_words: int) -> list[str]:
         elif not el.get("t_out", 0) > el.get("t_in", 0):
             errs.append(f"{i}: t_out must be after t_in")
         if "sync" in el and not (isinstance(el["sync"], int) and 0 <= el["sync"] < n_words):
-            errs.append(f"{i}: sync word index out of range")
+            errs.append(f"{i}: sync word index out of range (words.json has {n_words} words)")
         missing = [f for f in (REQUIRED[el["type"]] if _one_of(el.get("type"), REQUIRED) else ()) if f not in el]
         if missing:
             errs.append(f"{i}: {el.get('type')} needs {', '.join(missing)}")
@@ -498,13 +547,15 @@ def validate_plan(plan: dict, n_frames: int, n_words: int) -> list[str]:
         ):
             errs.append(f"{i}: calendar needs days 28-31, first_weekday 0-6 and a day inside the month")
         _validate_flagship_elements(el, i, errs)
-        if "follow" in el and not isinstance(el["follow"], (int, float)):
+        if "follow" in el and not _num(el["follow"]):
             errs.append(f"{i}: follow must be a number")
     for c in _listed(plan, "sfx", errs):
         if not isinstance(c, dict):
             errs.append(f"sfx {c!r}: must be an object with kind and t")
         elif not _one_of(c.get("kind"), SFX_KINDS):
             errs.append(f"sfx at {c.get('t')}: unknown kind {c.get('kind')}")
+        elif not (_num(c.get("t")) and c["t"] >= 0 and _num(c.get("gain", 1.0)) and c.get("gain", 1.0) >= 0 and _num(c.get("pan", 0.0)) and -1 <= c.get("pan", 0.0) <= 1):
+            errs.append(f"sfx {c}: needs a time t from 0 on; gain from 0 on and pan from -1 to 1 may be added")
     m = plan.get("music")
     if m is not None and not (
         isinstance(m, dict)
@@ -528,13 +579,20 @@ def validate_plan(plan: dict, n_frames: int, n_words: int) -> list[str]:
         ):
             errs.append(f"black {win}: time t >= 0 and dur 0.05-1.0 s inside duration")
     for tr in _listed(plan, "transitions", errs):
-        if not (isinstance(tr, dict) and _one_of(tr.get("kind"), TRANSITIONS) and _num(tr.get("t")) and _num(tr.get("dur")) and 0.05 <= tr["dur"] <= 1.0):
+        if not (isinstance(tr, dict) and _one_of(tr.get("kind"), TRANSITIONS) and _num(tr.get("t")) and _num(tr.get("dur")) and 0.05 <= tr["dur"] <= 1.0 and _num(tr.get("dir", 1))):
             errs.append(f"transition {tr}: kind in {sorted(TRANSITIONS)}, time t and dur 0.05-1.0 s")
+    if not _camera_ok(plan.get("camera", {})):
+        errs.append(f"camera: overscan and zoom above 0; zoom, panx and pany as [time, value] with an optional easing ({', '.join(EASE)}); shake with t, amp and decay from 0 on")
+    look = plan.get("grade") or {}
+    if not isinstance(look, dict) or not all(_num(look.get(k, 1.0)) for k in ("contrast", "saturation", "warmth")):
+        errs.append("grade: contrast, saturation and warmth must be numbers")
+    if not all(isinstance(note, str) for note in _listed(plan, "warnings", errs)):
+        errs.append("warnings must be a list of sentences")
     size = plan.get("size")
-    if isinstance(size, list) and len(size) == 2 and all(_num(v) and v > 0 for v in size):
+    if isinstance(size, list) and len(size) == 2 and all(_num(v) and isinstance(v, int) and v > 0 and v % 2 == 0 for v in size):
         w, h = size
     else:
-        errs.append("size must be [width, height] in pixels")
+        errs.append("size must be [width, height] in whole, even pixels")
         w = h = 0
     qa = plan.get("qa") if isinstance(plan.get("qa"), dict) else {}
     rows = qa.get("face_rows")
@@ -547,7 +605,8 @@ def validate_plan(plan: dict, n_frames: int, n_words: int) -> list[str]:
 
 
 def _num(v: object) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
+    """A number that can be a time, a size or a place. NaN, infinity and numbers with hundreds of digits are not."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and -1e9 < v < 1e9
 
 
 def _one_of(v: object, pool) -> bool:

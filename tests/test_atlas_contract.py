@@ -1,0 +1,270 @@
+"""The atlas as other programs and people use it: search, show, plan, the Python API and the public bundle."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+from eyecanndy import __main__ as cli
+from eyecanndy import atlas_bridge, flash_screen, rea_bridge, safe_zones
+from eyecanndy.errors import UserError
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _load_exporter():
+    p = REPO_ROOT / "scripts" / "export_public_bundle.py"
+    spec = importlib.util.spec_from_file_location("export_public_bundle", p)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _ids(query: str | None, **filters) -> list[str]:
+    return [t["id"] for t in atlas_bridge.search(query, **filters)]
+
+
+def _run(capsys, *argv: str) -> tuple[int, dict, str]:
+    code = cli.main(["atlas", *argv])
+    res = capsys.readouterr()
+    return code, json.loads(res.out) if res.out else {}, res.err
+
+
+def _named(plan: dict) -> list[str]:
+    return [t["id"] for t in plan["techniques"] if t["from"] == "sentence"]
+
+
+def test_python_api_and_bundle_export_contract(tmp_path: Path) -> None:
+    techniques = atlas_bridge.load_atlas()
+    assert len(techniques) == 227
+
+    hooks = atlas_bridge.search(role="hook", has_ffmpeg=True, limit=10)
+    assert hooks and all(t["short_form_role"] == "hook" and t.get("ffmpeg") for t in hooks)
+
+    plan = atlas_bridge.shot_plan("editorial paper collage documentary explainer on archival timelines")
+    assert plan["format"] == "vox_collage"
+    assert plan["techniques"]
+    assert atlas_bridge.technique_by_id("crash-zoom") is not None
+
+    rect_16x9 = safe_zones.safe_rect(1920, 1080)
+    rect_9x16 = safe_zones.safe_rect(1080, 1920)
+    assert (rect_16x9.x0, rect_16x9.y0, rect_16x9.x1, rect_16x9.y1) == (96, 65, 1824, 950)
+    assert (rect_9x16.x0, rect_9x16.y0, rect_9x16.x1, rect_9x16.y1) == (65, 269, 1015, 1536)
+
+    missing_scan = flash_screen.scan_video(str(tmp_path / "does_not_exist.mp4"))
+    assert missing_scan["verdict"] == "ERROR"
+    assert hasattr(rea_bridge, "parse_breakdown") and hasattr(rea_bridge, "map_to_studio")
+
+    exporter = _load_exporter()
+    bundle_dir = tmp_path / "public_bundle"
+    res = exporter.export_bundle(REPO_ROOT, bundle_dir, overwrite=True)
+    assert res["status"] == "CLEAN"
+    assert res["atlas_entries"] == 227
+    assert res["forbidden_hits"] == []
+    assert res["media_or_cache_hits"] == []
+    assert (bundle_dir / "atlas" / "techniques.json").is_file()
+    assert (bundle_dir / "scripts" / "install.sh").is_file()
+
+
+# --- search ---
+
+
+@pytest.mark.parametrize(
+    ("query", "first"),
+    [
+        ("whip", {"whip-pan", "whip-transition"}),
+        ("split", {"split-diopter", "split-screen", "match-split"}),
+        ("crash zoom", {"crash-zoom"}),
+        ("crashzoom", {"crash-zoom"}),
+        ("Crash-Zoom", {"crash-zoom"}),
+        ("greenscreen", {"chroma-key"}),
+        ("glitch effect", {"glitch"}),
+        ("vintage look", {"vintage-found-footage"}),
+        ("before after", {"behind-the-scenes"}),
+        ("fixed cam", {"rig-mount", "static-shot"}),
+    ],
+)
+def test_search_puts_the_entries_that_carry_the_name_first(query: str, first: set[str]) -> None:
+    assert set(_ids(query, limit=len(first))) == first
+
+
+def test_search_prefers_all_words_and_says_when_it_had_to_settle_for_some(capsys) -> None:
+    for t in atlas_bridge.search("film grain"):
+        text = json.dumps(t, ensure_ascii=False).lower()
+        assert "film" in text and "grain" in text, t["id"]
+    assert _run(capsys, "search", "film grain")[1]["warnings"] == []
+
+    code, out, _ = _run(capsys, "search", "light", "leak")
+    assert code == 0 and out["count"] > 0
+    assert any("some of" in w for w in out["warnings"])
+
+
+def test_search_reads_every_text_a_person_would_expect() -> None:
+    assert "steadicam" in _ids("gimbal", limit=None)  # only in how_to_shoot
+    hooks = {t["id"] for t in atlas_bridge.load_atlas() if t["short_form_role"] == "hook"}
+    assert hooks <= set(_ids("hook", limit=None))
+
+
+def test_search_reports_how_many_there_are(capsys) -> None:
+    _, first, _ = _run(capsys, "search", "blur")
+    assert first["count"] == len(first["techniques"]) == 20
+    assert first["total"] > 20
+    _, few, _ = _run(capsys, "search", "blur", "--limit", "3")
+    assert (few["count"], few["total"]) == (3, first["total"])
+    assert few["techniques"] == first["techniques"][:3]
+
+
+def test_search_without_a_result_suggests_names_and_says_the_atlas_is_english(capsys) -> None:
+    code, out, _ = _run(capsys, "search", "wihp")
+    assert (code, out["count"], out["total"]) == (0, 0, 0)
+    assert "whip-pan" in out["close_names"]
+    assert "whip-pan" in out["warnings"][0]
+
+    code, out, _ = _run(capsys, "search", "ağır çekim")
+    assert (code, out["count"]) == (0, 0)
+    assert "English" in out["warnings"][0]
+
+    code, out, _ = _run(capsys, "search", "whip", "--role", "loop")
+    assert (code, out["count"]) == (0, 0)
+    assert "--role" in out["warnings"][0]
+
+
+@pytest.mark.parametrize(
+    ("argv", "expect"),
+    [
+        (["search", "--family", "nope"], ["nope", "edit/transition", "speed/time"]),
+        (["search", "--role", "nope"], ["nope", "hook", "payoff"]),
+        (["search", "--limit", "0"], ["1 or more", "0"]),
+        (["search", "blur", "--limit", "-5"], ["1 or more", "-5"]),
+    ],
+)
+def test_search_refuses_filters_that_cannot_work(argv: list[str], expect: list[str], capsys) -> None:
+    code, out, err = _run(capsys, *argv)
+    assert (code, out) == (2, {})
+    assert len(err.strip().splitlines()) == 1
+    for word in expect:
+        assert word in err
+
+
+def test_search_help_lists_every_family_and_role_and_the_language(capsys) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["atlas", "search", "--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    for field in ("family", "short_form_role"):
+        for value in {t[field] for t in atlas_bridge.load_atlas()}:
+            assert value in text
+    assert "English" in text
+
+
+def test_search_filters_ignore_case_and_reach_the_effect_list(capsys) -> None:
+    lower = _ids(None, family="vfx/compositing", limit=None)
+    assert lower and lower == _ids(None, family="VFX/Compositing", limit=None)
+    assert _ids(None, role="HOOK", limit=None) == _ids(None, role="hook", limit=None)
+    assert cli.main(["effect", "list", "--family", "nope"]) == 2
+    assert "edit/transition" in capsys.readouterr().err
+
+
+# --- show ---
+
+
+def test_show_names_the_nearest_entries_for_an_unknown_name(capsys) -> None:
+    for asked, expect in (("crash", "crash-zoom"), ("vignete", "vignette"), ("slowmo", "slow-motion")):
+        code, out, err = _run(capsys, "show", asked)
+        assert (code, out) == (2, {})
+        assert expect in err and "eyecanndy atlas search" in err
+    code, _, err = _run(capsys, "show", "shadow box")  # two sites use this name for two techniques
+    assert code == 2 and "inset-frame" in err and "diorama" in err
+
+
+# --- plan ---
+
+
+@pytest.mark.parametrize(
+    ("sentence", "expect"),
+    [
+        ("a whip pan into a match cut, then a speed ramp", ["whip-pan", "match-cut", "speed-ramp"]),
+        ("slow motion replay of the kickflip then freeze frame", ["slow-motion", "freeze-frame"]),
+        ("add a glitch effect and vhs look", ["glitch", "vintage-found-footage"]),
+        ("dolly zoom, no plain dolly", ["dolly-zoom", "dolly"]),
+        ("three jump cuts and two match-cuts", ["jump-cut", "match-cut"]),
+        ("Whip pan'le başla, sonra crash zoom'a geç, timelapse ile bitir", ["whip-pan", "crash-zoom", "timelapse"]),
+        ("önce whip panla gir, sonra timelapseler", ["whip-pan", "timelapse"]),
+    ],
+)
+def test_plan_finds_the_techniques_a_sentence_names_in_order(sentence: str, expect: list[str]) -> None:
+    assert _named(atlas_bridge.shot_plan(sentence)) == expect
+
+
+def test_plan_does_not_read_names_inside_other_words() -> None:
+    plan = atlas_bridge.shot_plan("a panda spans the panel, in a spring collection for a string quartet")
+    assert _named(plan) == []
+    assert plan["format"] == "story" and plan["format_from"] == "default"
+    assert "camera-roll" not in _named(atlas_bridge.shot_plan("a pre-roll ad with b-roll"))
+    assert _named(atlas_bridge.shot_plan("- whip-pan\n-crash-zoom")) == ["whip-pan", "crash-zoom"]
+    assert _named(atlas_bridge.shot_plan("a quick-whip-pan move")) == ["whip-pan"]
+
+
+def test_plan_reads_settings_as_settings_and_the_rest_as_the_sentence(tmp_path: Path) -> None:
+    brief = "Format: news\nTransition: whip\nHeadline: Freeze frame\n# a remark about the crash zoom\nwhip pan to the door"
+    note = tmp_path / "yon.md"
+    note.write_text(brief, encoding="utf-8")
+    for source in (brief, str(note)):
+        plan = atlas_bridge.shot_plan(source)
+        assert (plan["format"], plan["format_from"], plan["transition"]) == ("news", "sentence", "whip")
+        assert _named(plan) == ["whip-pan"]
+
+
+def test_plan_mentions_a_setting_it_does_not_know_but_not_an_ordinary_colon() -> None:
+    assert any("Format: cinematic" in w for w in atlas_bridge.shot_plan("Format: cinematic\nwhip pan")["warnings"])
+    assert atlas_bridge.shot_plan("Opening: a whip pan to the door")["warnings"] == []
+
+
+def test_plan_tells_found_from_usual_techniques(capsys) -> None:
+    code, plan, _ = _run(capsys, "plan", "news intro with a whip pan")
+    assert code == 0
+    assert (plan["format"], plan["format_from"]) == ("news", "sentence")
+    rows = [(t["id"], t["from"], t["words"]) for t in plan["techniques"]]
+    assert rows[0] == ("whip-pan", "sentence", "whip pan")
+    assert [r[:2] for r in rows[1:]] == [(i, "preset") for i in atlas_bridge.FORMAT_ATLAS_IDS["news"]]
+    assert plan["warnings"] == []
+
+    _, plan, _ = _run(capsys, "plan", "make it nice")
+    assert _named(plan) == []
+    assert any("No technique" in w and "eyecanndy atlas search" in w for w in plan["warnings"])
+
+
+def test_plan_keeps_every_named_technique_and_warns_about_a_name_with_two_meanings() -> None:
+    many = "whip pan, match cut, speed ramp, crash zoom, jump cut, freeze frame, dolly zoom, split screen"
+    assert len(_named(atlas_bridge.shot_plan(many))) == 8
+
+    plan = atlas_bridge.shot_plan("fixed cam on the table")
+    assert set(_named(plan)) == {"rig-mount", "static-shot"}
+    assert any("fixed cam" in w and "rig-mount" in w and "static-shot" in w for w in plan["warnings"])
+
+
+@pytest.mark.parametrize("sentence", ["", "   ", "\n"])
+def test_plan_refuses_an_empty_sentence(sentence: str, capsys) -> None:
+    code, out, err = _run(capsys, "plan", sentence)
+    assert (code, out) == (2, {})
+    assert "for example" in err
+
+
+def test_turkish_endings_choose_the_preset() -> None:
+    for sentence, fmt in (("emlakçı için reels", "realtor_3d"), ("yeni reklamı hazırla", "ad_pro"), ("reklam filmi", "ad_pro")):
+        assert atlas_bridge.guess_direction(sentence).get("format") == fmt
+
+
+# --- the file itself ---
+
+
+def test_a_missing_or_broken_atlas_file_is_one_clear_sentence(tmp_path: Path) -> None:
+    with pytest.raises(UserError, match="atlas"):
+        atlas_bridge.load_atlas(tmp_path / "techniques.json")
+    broken = tmp_path / "broken.json"
+    broken.write_text("{", encoding="utf-8")
+    with pytest.raises(UserError, match="atlas"):
+        atlas_bridge.load_atlas(broken)

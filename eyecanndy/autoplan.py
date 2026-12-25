@@ -1758,9 +1758,9 @@ def _sequence(panels: list[_Panel], closing: _Panel | None, st: _Stage, duration
         return _sequence([p for p in panels if p is not spoken[-1]], closing, st, duration, words, notes)
     large = [p.name for p in (*panels, closing) if p and not p.el and p.name]
     if large:
-        notes.append(f"These lines of the brief do not fit a picture of this size and are not in the video: {', '.join(dict.fromkeys(large))}. Use fewer words, or a larger size such as 1080x1920.")
+        notes.append(f"These lines of the brief do not fit a picture of this size and are not in the video: {', '.join(dict.fromkeys(', '.join(large).split(', ')))}. Use fewer words, or a larger size such as 1080x1920.")
     if left:
-        notes.append(f"The clip is too short for these lines of the brief, so they are not in the video: {', '.join(dict.fromkeys(left))}. Make it longer, or remove lines you do not need.")
+        notes.append(f"The clip is too short for these lines of the brief, so they are not in the video: {', '.join(dict.fromkeys(', '.join(left).split(', ')))}. Make it longer, or remove lines you do not need.")
     out: list[dict] = []
     for (a, inside), b in zip(slots, ends, strict=True):
         if not inside:

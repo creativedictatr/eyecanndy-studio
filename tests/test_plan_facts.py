@@ -379,6 +379,8 @@ def test_realtor_names_what_does_not_fit_and_keeps_the_phone() -> None:
     assert "+90 555 000 0000" in flat(plan)
     lost = [name for name, probe in (("Location", "Urla"), ("Floor", "duplex"), ("Features", "Smart home")) if probe not in flat(plan)]
     assert lost and all(name in notes(plan) for name in lost), notes(plan)
+    many = LISTING["en"].replace("Smart home, Terrace", "Smart home, Terrace, Parking")
+    assert [notes(plan_for("realtor_3d", many, seconds=s)).count("Features") for s in (5, 6, 7)] == [1, 1, 1], "a line is named once"
 
 
 def test_realtor_room_names_are_whole_and_late_ones_are_named() -> None:

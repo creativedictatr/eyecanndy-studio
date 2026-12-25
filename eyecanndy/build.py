@@ -84,7 +84,7 @@ def read_picture(info: media.VideoInfo) -> Reading:
     """Read the picture and list its black parts (0.05 s or longer) and frozen parts (0.5 s or longer)."""
     # With even steps a picture that stays until the next one, or until the end, counts for as long as it is seen.
     rate = scan_rate(info.rate, Fraction(info.avg_fps) if info.avg_fps else None)
-    found, log = _read(info.path, "0:v:0", "-vf", f"fps={rate},settb=AVTB,blackdetect=d={BLACK_MIN_S}:pix_th=0.05,freezedetect=n=0.001:d={FREEZE_MIN_S}")
+    found, log = _read(info.path, "0:V:0", "-vf", f"fps={rate},settb=AVTB,blackdetect=d={BLACK_MIN_S}:pix_th=0.05,freezedetect=n=0.001:d={FREEZE_MIN_S}")
     if found.end_s is None:
         return found
     step = float(1 / rate)

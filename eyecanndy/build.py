@@ -382,18 +382,20 @@ def _referenced_asset_paths(el: dict) -> list[str]:
 
 
 def _check_approval(approval_path: Path, plan_sha256: str) -> str | None:
+    """Why the stills count as not approved, and what to do about it."""
+    again = "Draw new stills with: eyecanndy autoedit CLIP OUT --stills-only, look at them and approve them again"
     if not approval_path.is_file():
-        return f"stills approval file missing: {approval_path.name}"
+        return f"stills approval file not found: {approval_path}. Draw the stills with: eyecanndy autoedit CLIP OUT --stills-only, which writes OUT/stills_approval.json"
     try:
         data = json.loads(approval_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError) as exc:
-        return f"stills approval unreadable: {exc}"
+        return f"stills approval unreadable: {approval_path}: {exc}. {again}"
     if not isinstance(data, dict) or data.get("schema") != "eyecanndy-stills-approval.v1":
-        return "stills approval invalid schema (expected eyecanndy-stills-approval.v1)"
+        return f"stills approval invalid schema in {approval_path} (expected eyecanndy-stills-approval.v1). {again}"
     if data.get("status") != "approved":
-        return f"stills approval status is {data.get('status')!r} (expected 'approved')"
+        return f"stills approval status is {data.get('status')!r} (expected 'approved'). Look at the stills. If they are right, set \"status\" to \"approved\" in {approval_path}"
     if data.get("plan_sha256") != plan_sha256:
-        return "stills approval mismatch: plan changed since stills_approval.json"
+        return f"stills approval mismatch: plan changed since the stills were drawn. {again}"
     app_dir = approval_path.resolve().parent
 
     def _contained_file(rel_name: object) -> Path | None:
@@ -416,19 +418,19 @@ def _check_approval(approval_path: Path, plan_sha256: str) -> str | None:
     sheet_ref = data.get("stills_sheet")
     sheet_sha = data.get("stills_sheet_sha256")
     if not isinstance(sheet_ref, str) or not sheet_ref.strip() or not isinstance(sheet_sha, str) or not sheet_sha.strip():
-        return "stills approval incomplete: stills_sheet and stills_sheet_sha256 must both be set"
+        return f"stills approval incomplete: stills_sheet and stills_sheet_sha256 must both be set in {approval_path}. {again}"
     sheet_p = _contained_file(sheet_ref)
     if sheet_p is None or _sha(sheet_p) != sheet_sha:
-        return "stills approval mismatch: stills_sheet changed or missing"
+        return f"stills approval mismatch: stills_sheet changed or missing. {again}"
 
     yon_ref = data.get("yon")
     yon_sha = data.get("yon_sha256")
     if bool(yon_ref) != bool(yon_sha):
-        return "stills approval incomplete: yon and yon_sha256 must both be set"
+        return f"stills approval incomplete: yon and yon_sha256 must both be set in {approval_path}. {again}"
     if yon_ref:
         yon_p = _contained_file(yon_ref)
         if yon_p is None or _sha(yon_p) != yon_sha:
-            return "stills approval mismatch: direction file changed or missing"
+            return f"stills approval mismatch: direction file changed or missing. {again}"
     return None
 
 
@@ -442,6 +444,7 @@ def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | No
         raise UserError(f"{out} is the prepared clip. Choose another name for the finished video.")
     rec: dict = {
         "plan_sha256": job.plan_sha256,
+        "output": None,
         "frames_expected": len(frames),
         "plan_errors": job.errors,
         "n_words": len(words),
@@ -592,6 +595,7 @@ def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | No
             "planned_black": planned_black,
             "flash_screen": flash_screen(out),
             "sync": core.sync_table(plan["elements"], words, fps),
+            "output": str(out),
             "output_sha256": _sha(out),
             "allow_silent": bool(allow_silent),
         }
@@ -601,22 +605,32 @@ def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | No
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="eyecanndy build", description="Build finished MP4 and binary QC receipt.")
-    ap.add_argument("work", type=Path)
-    ap.add_argument("plan", type=Path)
-    ap.add_argument("out", type=Path)
-    ap.add_argument("--require-approval", type=Path, default=None, help="verify matching stills_approval.json before building")
-    ap.add_argument("--allow-silent", action="store_true", help="skip loudness_in_band when build has no audio stream")
+    ap = argparse.ArgumentParser(prog="eyecanndy build", description="Draw a plan over the prepared clip, write the MP4 and check it. Exit code 0: all checks passed, 1: refused or a check failed, 2: could not run.")
+    ap.add_argument("work", type=Path, help="folder with the prepared clip, for example OUT/work from autoedit")
+    ap.add_argument("plan", type=Path, help="plan to build, for example OUT/plan_r0.json")
+    ap.add_argument("out", type=Path, help="video to write, ending in .mp4 (.mov, .m4v and .mkv also work)")
+    ap.add_argument("--require-approval", type=Path, default=None, metavar="FILE", help="build only when this stills_approval.json approves the plan; one next to the plan is always checked")
+    ap.add_argument("--allow-silent", action="store_true", help="accept a video without any sound; the loudness check is then skipped")
     try:
         args = ap.parse_args(argv)
     except SystemExit as exc:
         return 2 if exc.code else 0
 
     rec = build(args.work, args.plan, args.out, require_approval=args.require_approval, allow_silent=args.allow_silent)
-    (args.work / "build_receipt.json").write_text(json.dumps(rec, indent=1, ensure_ascii=False), encoding="utf-8")
-    keys = ("status", "gates", "qa", "loudness_lufs", "speech_minus_sfx_lu", "frames_in_file")
-    print(json.dumps({k: rec.get(k) for k in keys}, ensure_ascii=False))
-    return 0 if rec["status"] in ("OFFLINE_VERIFIED", "OFFLINE_VERIFIED_WITH_SKIPS") else 1
+    receipt = core.inside(args.work, "build_receipt.json")
+    receipt.write_text(json.dumps(rec, indent=1, ensure_ascii=False), encoding="utf-8")
+    keys = ("status", "plan_errors", "approval_verified", "reasons", "warnings", "output", "gates", "qa", "loudness_lufs", "speech_minus_sfx_lu", "frames_in_file")
+    print(json.dumps({**{k: rec[k] for k in keys if k in rec}, "receipt": str(receipt)}, ensure_ascii=False))
+    if rec["status"] != "FAIL":
+        return 0
+    for reason in rec["reasons"]:
+        print(reason, file=sys.stderr)
+    if rec["output"]:
+        print(f"The video was written, but it did not pass: {rec['output']}", file=sys.stderr)
+    else:
+        print(f"No video was written.{f' {args.out} is from an earlier build.' if args.out.exists() else ''}", file=sys.stderr)
+    print(f"Everything that was measured: {receipt}", file=sys.stderr)
+    return 1
 
 
 if __name__ == "__main__":

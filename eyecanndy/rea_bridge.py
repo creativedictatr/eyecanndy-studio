@@ -19,6 +19,7 @@ from typing import Any
 
 from eyecanndy import atlas_bridge, autoplan
 
+REA_VIDEO_URL = "https://github.com/JuneYaooo/rea-video"
 SHA256_HEAD_LIMIT = 64 << 20
 
 SCRUB_EXACT_ENV = frozenset(

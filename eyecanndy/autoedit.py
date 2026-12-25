@@ -527,18 +527,24 @@ def _approval_outdated(out: Path, why: str) -> UserError:
     )
 
 
+def make_folder(out: Path) -> None:
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+    except (FileExistsError, NotADirectoryError):
+        raise UserError(f"cannot use the output folder {out}: a file has this name. Choose another one.") from None
+    except OSError as exc:
+        raise UserError(f"cannot make the output folder {out}: {exc.strerror}") from exc
+    if not os.access(out, os.W_OK):
+        raise UserError(f"no permission to write into the output folder {out}")
+
+
 def claim_folder(out: Path, *inputs: str | Path | None) -> None:
     """Make the output folder, and refuse to work on one of its own results."""
     for src in inputs:
         p = Path(src).resolve() if src else None
         if p and (p.is_relative_to(out / "work") or (p.parent == out and OWN_FILES.fullmatch(p.name))):
             raise UserError(f"{p} is a result of an earlier run and would be overwritten. Choose another output folder.")
-    try:
-        out.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        raise UserError(f"cannot use the output folder {out}: {exc.strerror}") from exc
-    if not os.access(out, os.W_OK):
-        raise UserError(f"no permission to write into the output folder {out}")
+    make_folder(out)
 
 
 def _check_window(info: media.VideoInfo, start: float, end: float | None) -> None:

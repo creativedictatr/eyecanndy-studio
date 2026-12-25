@@ -504,6 +504,13 @@ def test_a_failed_tour_leaves_the_older_one(tmp_path: Path, rooms, monkeypatch) 
     assert out.read_bytes() == b"older tour" and not list(tmp_path.glob(".tour*"))
 
 
+def test_the_built_in_music_stays_below_the_peak_limit(tmp_path: Path) -> None:
+    """The usual AAC mode adds noise of its own and lifted this very tour from -3.1 to -0.7 dBTP."""
+    clips = [_flat(tmp_path / f"{k}.mp4", dur=1.5) for k in range(2)]
+    _tour(clips, tmp_path / "tour.mp4", clip_dur=1.5, trans_dur=0.25, transition="whip", music="synth")
+    assert build.true_peak_dbtp(["-i", str(tmp_path / "tour.mp4")]) <= -1.0
+
+
 def test_quiet_music_gives_a_warning(tmp_path: Path, rooms) -> None:
     for name, level in (("quiet.wav", "-60dB"), ("nothing.wav", "-200dB")):
         res = _tour(rooms[:1], tmp_path / "tour.mp4", music=str(_tone(tmp_path / name, level)))

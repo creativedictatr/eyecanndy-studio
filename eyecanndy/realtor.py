@@ -60,13 +60,6 @@ def _local(raw: str | Path, label: str) -> Path:
     return Path(text)
 
 
-def _make_folder(folder: Path) -> None:
-    try:
-        folder.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        raise RealtorError(f"cannot use the folder {folder}: {exc.strerror}") from exc
-
-
 def _derive_room_label(clip_path: Path) -> str:
     stem = re.sub(r"^[0-9]+[-_.\s]*", "", clip_path.stem)
     words = re.sub(r"[-_,;|=]+", " ", stem).split()  # the last four separate the entries of a Callouts line
@@ -78,7 +71,7 @@ def init_listing(out_path: str | Path, *, force: bool = False) -> Path:
     out = _local(out_path, "listing")
     if out.is_dir():
         raise RealtorError(f"this is a folder, not a listing file: {out}")
-    _make_folder(out.parent)
+    autoedit.make_folder(out.parent)
     try:
         if not force:
             with out.open("x", encoding="utf-8") as fh:
@@ -154,7 +147,7 @@ def _write_tour(video: Path, bed: Path | None, seconds: float, out: Path) -> Non
     sound: list[str | Path] = []
     if bed:
         level, _, _ = build.normalize(["-i", str(bed)], "[1:a]anull", seconds)
-        sound = ["-i", bed, "-filter_complex", f"[1:a]{level}[a]", "-map", "0:v", "-map", "[a]", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest"]
+        sound = ["-i", bed, "-filter_complex", f"[1:a]{level}[a]", "-map", "0:v", "-map", "[a]", "-c:a", "aac", "-aac_coder", "fast", "-b:a", "192k", "-ar", "48000", "-shortest"]
     try:
         media.run_ok(["ffmpeg", "-v", "error", "-y", "-i", video, *sound, "-c:v", "copy", "-movflags", "+faststart", part], f"Writing {out.name}")
         part.replace(out)
@@ -268,7 +261,7 @@ def assemble_tour(
     total_dur = timeline[-1]["t_out"]
     cuts = [row["t_in"] for row in timeline[1:]]
 
-    _make_folder(out_p.parent)
+    autoedit.make_folder(out_p.parent)
     with tempfile.TemporaryDirectory(prefix="eyecanndy_realtor_") as tmp_s:
         tmp = Path(tmp_s)
         parts: list[Path] = []

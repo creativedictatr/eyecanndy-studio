@@ -179,11 +179,13 @@ def compare_frame_dirs(
     diff_threshold: int = 12,
     out_sheet: Path | None = None,
     worst_k: int = 4,
+    fps: float | None = None,
 ) -> dict[str, Any]:
     """Compare two folders of pictures in the order of their names.
 
     PASS needs the same number of pictures, the same picture size, and an average difference
-    of at most `max_mae` (0 to 1) in every pair. "warnings" says in words what differs.
+    of at most `max_mae` (0 to 1) in every pair. "warnings" says in words what differs, with
+    times when the pictures were taken from a video at `fps`.
     """
     _check_limit(max_mae)
     ref_frames = _sorted_frames(Path(ref_dir))
@@ -214,6 +216,10 @@ def compare_frame_dirs(
     max_observed_mae = max(maes)
     passed = count_match and other_size is None and max_observed_mae <= max_mae
     warnings = []
+
+    def named(no: int) -> str:
+        return f"frame {no}" + (f" ({(no - 1) / fps:.2f} s)" if fps else "")
+
     if not count_match:
         warnings.append(f"The first has {len(ref_frames)} frames and the second {len(cand_frames)}. Only the first {n} were compared.")
     if other_size is not None:
@@ -221,12 +227,12 @@ def compare_frame_dirs(
             f"The picture sizes differ: {size_ref[0]}x{size_ref[1]} and {size_cand[0]}x{size_cand[1]}. Export both in one size to compare them properly."
         )
     if max_observed_mae > max_mae:
-        warnings.append(f"The largest difference is in frame {worst[0][0]}: {max_observed_mae:.4f} on average, the limit is {max_mae:g}.")
+        warnings.append(f"The largest difference is in {named(worst[0][0])}: {max_observed_mae:.4f} on average, the limit is {max_mae:g}.")
     no, _, _, part = max(rows, key=lambda r: r[3]["worst_spot"])
     if passed and part["worst_spot"] > SPOT_LIMIT:
         x, y = part["worst_spot_xy"]
         warnings.append(
-            f"Passed on average, but frame {no} differs clearly around x {x}, y {y}. A small missing part looks like this. "
+            f"Passed on average, but {named(no)} differs clearly around x {x}, y {y}. A small missing part looks like this. "
             "Look at that place, or set a lower --max-mae."
         )
     return {
@@ -248,6 +254,7 @@ def compare_frame_dirs(
         "worst_frames": [
             {
                 "frame": f_no,
+                **({"t": round((f_no - 1) / fps, 3)} if fps else {}),
                 "ref": rp.name,
                 "cand": cp.name,
                 **m,
@@ -274,7 +281,8 @@ def _extract_frames(info: media.VideoInfo, out_dir: Path, fps: float) -> list[st
     log = flash_screen.complaints(media.run_ok([*cmd, out_dir / "%05d.png"], f"reading {info.path.name}").stderr)
     if flash_screen.CUT_SHORT.search(log) or flash_screen.DAMAGED.search(log):
         warnings.append(f"{info.path.name} is cut short or damaged, only the readable part was compared. Copy or export it again.")
-    if not any(out_dir.iterdir()):
+    # FFmpeg 9 gives one picture where older versions give none.
+    if (info.duration_s or 1 / fps) * fps < 0.5 or not any(out_dir.iterdir()):
         raise UserError(f"--fps {fps:g} gives no frame of {info.path.name}. Use a higher number")
     return warnings
 
@@ -320,7 +328,7 @@ def compare_videos(
         ref_dir, cand_dir = Path(tmp) / "ref", Path(tmp) / "cand"
         _check_space(infos, fps, Path(tmp))
         remarks = _extract_frames(infos[0], ref_dir, fps) + _extract_frames(infos[1], cand_dir, fps)
-        res = compare_frame_dirs(ref_dir, cand_dir, max_mae=max_mae, out_sheet=base / "parity_sheet.png" if base else None)
+        res = compare_frame_dirs(ref_dir, cand_dir, max_mae=max_mae, out_sheet=base / "parity_sheet.png" if base else None, fps=fps)
         if base:
             _swap_in(ref_dir, base / "ref_frames")
             _swap_in(cand_dir, base / "cand_frames")

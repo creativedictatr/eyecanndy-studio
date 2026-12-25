@@ -111,6 +111,15 @@ def test_a_failed_comparison_says_where(tmp_path: Path) -> None:
     assert any("frame 2" in w and "1.0" in w and "0.05" in w for w in res["warnings"])
 
 
+def test_a_difference_between_videos_is_given_as_a_time(tmp_path: Path, capsys) -> None:
+    grey = "color=c=0x404040"
+    plain = _clip(tmp_path / "plain.mp4", source=grey)
+    late = _clip(tmp_path / "late.mp4", source=grey, vf="drawbox=x=0:y=0:w=320:h=180:c=white:t=fill:enable='gte(t,0.7)'")
+    res = json.loads(_run(capsys, "videos", plain, late)[1])
+    assert any("frame 4 (0.75 s)" in w for w in res["warnings"]), res["warnings"]
+    assert res["worst_frames"][0]["t"] == 0.75
+
+
 def test_numbers_in_file_names_are_read_as_numbers(tmp_path: Path) -> None:
     for k in range(1, 13):
         _picture(tmp_path / "plain" / f"f{k}.png", (k * 20, 0, 0))

@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from eyecanndy.effects import apply_effect, list_effects
+from eyecanndy.effects import apply_effect, list_effects, unavailable_here
 from eyecanndy.qc import audit_video
 
 
@@ -59,13 +59,18 @@ def main() -> int:
         r2 = apply_effect("whip-transition", clip_a, whip_out, second=clip_b, run_qc=True)
         assert r2["exit_code"] == 0, r2
 
-        title_out = d / "title.mp4"
-        r3 = apply_effect("title-card", None, title_out, text="ACT ONE", duration=1.5)
-        assert r3["exit_code"] == 0, r3
-        title_qc = audit_video(title_out, allow_silent=True)
-        assert title_qc["gates"]["no_flash_hazard"] == "PASS"
+        statuses = {"vignette": r1["status"], "whip": r2["status"]}
+        missing = unavailable_here().get("title-card")
+        if missing:
+            print(f"title-card is left out: this FFmpeg has no filter {missing[0]}")
+        else:
+            title_out = d / "title.mp4"
+            r3 = apply_effect("title-card", None, title_out, text="ACT ONE", duration=1.5)
+            assert r3["exit_code"] == 0, r3
+            assert audit_video(title_out, allow_silent=True)["gates"]["no_flash_hazard"] == "PASS"
+            statuses["title"] = r3["status"]
 
-        print(json.dumps({"vignette": r1["status"], "whip": r2["status"], "title": r3["status"]}, indent=2))
+        print(json.dumps(statuses, indent=2))
     return 0
 
 

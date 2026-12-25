@@ -93,6 +93,8 @@ def test_apply_single_dual_and_generator_with_qc(tmp_path: Path) -> None:
     assert res_whip["exit_code"] == 0, res_whip
     assert res_whip["adjusted_offset_s"] == pytest.approx(1.1, abs=0.01), "the first clip is shown to its end"
 
+
+def test_a_title_card_needs_no_clip(tmp_path: Path, drawtext: None) -> None:
     out_title = tmp_path / "title.mp4"
     res_title = effects.apply_effect("title-card", None, out_title, text="Room 1: Patio", duration=1.2, run_qc=False)
     assert res_title["exit_code"] == 0 and out_title.is_file()
@@ -176,6 +178,12 @@ def _picture(path: Path, at: float = 0.4) -> np.ndarray:
     return np.fromfile(raw, "uint8").reshape(info.height, info.width, 3).astype(int)
 
 
+@pytest.fixture
+def drawtext() -> None:
+    if "drawtext" not in media.filters():
+        pytest.skip("this FFmpeg cannot draw text")
+
+
 @pytest.fixture(scope="module")
 def clip(tmp_path_factory: pytest.TempPathFactory) -> Path:
     path = tmp_path_factory.mktemp("clip") / "clip.mp4"
@@ -248,7 +256,7 @@ def test_a_clip_without_a_screen_is_refused_and_a_swap_is_noticed(tmp_path: Path
 
 
 @pytest.mark.parametrize("text", ["50% OFF", "Don't stop", "a\\b: {x} %{pts};[c],='d'", "Çiğ köfte ŞIK İĞNE éàñ"])
-def test_text_is_drawn_exactly_as_typed(text: str, tmp_path: Path, monkeypatch) -> None:
+def test_text_is_drawn_exactly_as_typed(text: str, tmp_path: Path, monkeypatch, drawtext: None) -> None:
     """The same letters read by FFmpeg from a file, where nothing has a special meaning, give the same picture."""
     out = tmp_path / "typed.mp4"
     res = effects.apply_effect("title-card", None, out, text=text, duration=0.5)
@@ -267,7 +275,7 @@ def test_text_is_drawn_exactly_as_typed(text: str, tmp_path: Path, monkeypatch) 
 
 
 @pytest.mark.parametrize("size", [(640, 360), (360, 640)])
-def test_long_text_stays_inside_the_picture(size: tuple[int, int], tmp_path: Path) -> None:
+def test_long_text_stays_inside_the_picture(size: tuple[int, int], tmp_path: Path, drawtext: None) -> None:
     src = tmp_path / "black.mp4"
     _ff("-f", "lavfi", "-i", f"color=c=black:s={size[0]}x{size[1]}:r=30:d=2.5", src)
     text = "This is a longer chapter title that a real editor could type into this box, yes!"
@@ -282,7 +290,7 @@ def test_long_text_stays_inside_the_picture(size: tuple[int, int], tmp_path: Pat
         assert rim.max() < 40, f"{fx} touches the edge"
 
 
-def test_text_effects_ask_for_text_and_captions_follow_the_words(tmp_path: Path, clip: Path) -> None:
+def test_text_effects_ask_for_text_and_captions_follow_the_words(tmp_path: Path, clip: Path, drawtext: None) -> None:
     for fx in effects.TEXT:
         res = effects.apply_effect(fx, clip, tmp_path / "o.mp4")
         assert res["exit_code"] == 2 and "--text" in res["error"]
@@ -337,8 +345,9 @@ def test_messages_name_the_thing_and_the_remedy(tmp_path: Path, clip: Path, caps
 
 
 def test_a_missing_filter_is_named_with_the_version_and_a_remedy(tmp_path: Path, clip: Path, monkeypatch) -> None:
-    assert effects.unavailable_here() == {}, "the FFmpeg of the tests can run every effect"
-    real = media.filters()
+    real = media.filters() | {"drawtext"}
+    monkeypatch.setattr(media, "filters", lambda: real)
+    assert effects.unavailable_here() == {}, "FFmpeg 6 and newer can run every effect, when it can draw text"
     monkeypatch.setattr(media, "filters", lambda: real - {"drawtext", "eq"})
     lacking = effects.unavailable_here()
     assert lacking["title-card"] == ["drawtext"] and lacking["bleach-bypass"] == ["eq"] and "vignette" not in lacking

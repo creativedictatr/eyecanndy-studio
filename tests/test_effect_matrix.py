@@ -141,11 +141,14 @@ def _look(fx: str, out: Path, size: tuple[int, int], rate: str, seconds: float, 
 
 def _run_all(jobs: list[tuple[str, Path | None, Path | None]], out_dir: Path, rate: str, seconds: float) -> None:
     out_dir.mkdir()
+    lacking = effects.unavailable_here()
 
     def one(job: tuple[str, Path | None, Path | None]) -> str:
         fx, first, second = job
         out = out_dir / f"{fx}.mp4"
         res = effects.apply_effect(fx, first, out, second=second, text="SALE 50% OFF" if fx in NEEDS_TEXT else None)
+        if fx in lacking:  # a plain FFmpeg from Homebrew cannot draw text: that must be said, not tried
+            return "" if res["exit_code"] == 2 and lacking[fx][0] in res["error"] else f"{fx}: {res}"
         if res["exit_code"] != 0:
             return f"{fx}: exit {res['exit_code']}: {res.get('error')}"
         size = _size(fx, first)
@@ -167,7 +170,7 @@ def _run_all(jobs: list[tuple[str, Path | None, Path | None]], out_dir: Path, ra
         broken = [line for line in pool.map(one, jobs) if line]
     assert not broken, "\n" + "\n".join(broken)
     left = {p.name for p in out_dir.iterdir() if p.suffix not in {".v", ".a"}}
-    assert left == {f"{fx}.mp4" for fx, _, _ in jobs}, "a run left something behind"
+    assert left == {f"{fx}.mp4" for fx, _, _ in jobs if fx not in lacking}, "a run left something behind"
 
 
 @pytest.mark.parametrize("case", CASES)

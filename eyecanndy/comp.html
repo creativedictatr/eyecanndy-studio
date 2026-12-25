@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: file:; font-src 'self' data: file:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data: file:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: file:; font-src 'self' data: file:; style-src 'self' 'unsafe-inline'; script-src 'sha256-NbxwpKcgPAmbG15/sED5z0JZSa1UGF4yad5BP6stfE4='; img-src 'self' data: file:;">
 <title>Eyecanndy Studio Compositor</title>
 <style>
 @font-face {
@@ -71,7 +71,7 @@ Promise.all([
   document.fonts.load("300 40px 'PoppinsLight'"),
   document.fonts.load("italic 400 40px 'PlayfairItalic'"),
   document.fonts.ready,
-]).then(() => { window.READY = true; });
+]).then(() => { window.READY = true; }, () => { window.READY = 'a font file of Eyecanndy Studio is missing or damaged. Install Eyecanndy Studio again'; });
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -131,8 +131,76 @@ function fmtNum(val, comma, sep = ',', prefix = '', suffix = '') {
 }
 
 let CURRENT_PLAN = null;
-let CURRENT_LAYER = 'front';
 let MOUNTED = [];
+const DRAWN = new Set();
+// Cards with text of their own. Two of them in one place hide each other.
+const PANELS = new Set(['ad_widget', 'card', 'checklist', 'calendar', 'profile', 'collage_scene', 'podcast_frame', 'bubble']);
+
+// The smallest text that can be read, by the rule of core.min_text_px.
+const leastPx = () => Math.ceil(30 * Math.min(...CURRENT_PLAN.size) / 1080);
+const textNodes = n => Array.from(n.childNodes).filter(c => c.nodeType === 3 && c.textContent.trim());
+const withText = root => [root, ...root.querySelectorAll('*')].filter(n => textNodes(n).length);
+
+// Makes text smaller until it fits its box and the height in data-high, but never too small to read.
+// What is still too wide then breaks into lines. All texts of an element shrink alike, so a price stays larger than its label.
+function fitText(root, { together = true, breakWords = true } = {}) {
+  const least = leastPx();
+  const tooWide = () => {
+    const wide = [root, ...root.querySelectorAll('*')].filter(n => n.clientWidth > 0 && n.scrollWidth > n.clientWidth + 1);
+    return wide.filter(n => !wide.some(m => m !== n && n.contains(m)));
+  };
+  for (let step = 0; step < 100; step++) {
+    const texts = new Set(tooWide().flatMap(withText));
+    [root, ...root.querySelectorAll('[data-high]')].filter(n => n.offsetHeight > Number(n.dataset.high) + 1).flatMap(withText).forEach(n => texts.add(n));
+    if (together && texts.size) withText(root).forEach(n => texts.add(n));
+    const sizes = [...texts].map(n => [n, parseFloat(getComputedStyle(n).fontSize)]).filter(([, px]) => px > least);
+    if (!sizes.length) break;
+    sizes.forEach(([n, px]) => { n.style.fontSize = `${Math.max(least, px * 0.96)}px`; });
+  }
+  if (!breakWords) return;
+  tooWide().flatMap(withText).forEach(n => { n.style.whiteSpace = 'normal'; n.style.overflowWrap = 'anywhere'; });
+}
+
+// Texts that somebody would see only in part: outside the frame or outside the box they belong to.
+function cutTexts() {
+  const [W, H] = CURRENT_PLAN.size;
+  const out = [];
+  for (const { el, node, steady } of MOUNTED) {
+    if (!steady) continue;
+    if (node.dataset.crowded) { out.push({ id: el.id, text: String(el.text) }); continue; }
+    const cut = withText(node).find(leaf => {
+      const boxes = [{ left: 0, top: 0, right: W, bottom: H }];
+      for (let n = leaf; ; n = n.parentElement) {
+        if (n !== node && n.style.opacity === '0') return false;
+        if (n.dataset.box) boxes.push(n.getBoundingClientRect());
+        if (n === node) break;
+      }
+      return textNodes(leaf).some(tn => {
+        const range = document.createRange();
+        range.selectNodeContents(tn);
+        return Array.from(range.getClientRects()).some(q => {
+          const air = q.height * 0.22;  // the line is higher than its letters
+          return boxes.some(b => q.left < b.left - 3 || q.right > b.right + 3 || q.top + air < b.top - 3 || q.bottom - air > b.bottom + 3);
+        });
+      });
+    });
+    if (cut) out.push({ id: el.id, text: cut.textContent.trim().slice(0, 60) });
+  }
+  return out;
+}
+
+// Pairs of panels where one hides at least a tenth of the smaller one.
+function coveringPanels() {
+  const shown = MOUNTED.filter(({ el, node }) => PANELS.has(el.type) && node.style.visibility === 'visible' && Number(node.style.opacity) >= 0.5)
+    .map(({ el, node }) => ({ id: el.id, b: node.getBoundingClientRect() }));
+  const out = [];
+  shown.forEach((p, i) => shown.slice(i + 1).forEach(q => {
+    const w = Math.min(p.b.right, q.b.right) - Math.max(p.b.left, q.b.left);
+    const h = Math.min(p.b.bottom, q.b.bottom) - Math.max(p.b.top, q.b.top);
+    if (w > 0 && h > 0 && w * h >= 0.1 * Math.min(p.b.width * p.b.height, q.b.width * q.b.height)) out.push({ ids: [p.id, q.id] });
+  }));
+  return out;
+}
 
 function trackOffset(el, t) {
   if (!el.follow || !CURRENT_PLAN || !CURRENT_PLAN.track || !CURRENT_PLAN.track.length) return [0, 0];
@@ -174,18 +242,19 @@ function presetTransform(el, t) {
   return { op, s, dx: dx + fx, dy: dy + fy + floatY, ry, rot, blur, uIn, uOut };
 }
 
+const countText = ({ count }, u) => fmtNum(lerp(count.from ?? 0, count.to, u), count.comma, count.sep || ',', count.prefix || '', count.suffix || '');
+
 function buildComboLine(ln, wrap) {
   const row = document.createElement('div');
   row.style.cssText = `
     display:inline-flex; align-items:center; justify-content:center; gap:10px;
     font-family:${fontFamily(ln.font)}; font-size:${ln.size}px; line-height:0.96;
     font-style:${ln.font === 'serif' ? 'italic' : 'normal'};
-    letter-spacing:${ln.font === 'black' ? '-0.03em' : ln.font === 'light' ? '0.02em' : '-0.01em'};
     position:relative; white-space:nowrap; max-width:100%;
     text-align:center; padding:2px 6px;
   `;
   const span = document.createElement('span');
-  span.className = 'combo-span';
+  span.style.letterSpacing = ln.font === 'black' ? '-0.03em' : ln.font === 'light' ? '0.02em' : '-0.01em';
   span.textContent = ln.text;
   if (ln.gradient && Array.isArray(ln.gradient)) {
     span.style.backgroundImage = `linear-gradient(135deg, ${ln.gradient.map(c => safeCssColor(c, '#ffffff')).join(',')})`;
@@ -215,7 +284,7 @@ function buildComboLine(ln, wrap) {
 function buildPill(item, isCta = false) {
   const pill = document.createElement('div');
   pill.style.cssText = `
-    display:inline-flex; align-items:center; gap:12px; padding:14px 26px; border-radius:999px;
+    max-width:${CURRENT_PLAN.size[0] * 0.92}px; display:inline-flex; align-items:center; gap:12px; padding:14px 26px; border-radius:999px;
     background:${isCta ? 'linear-gradient(135deg,#ff4fd8,#9333ea)' : 'rgba(20,22,32,0.78)'};
     border:1.5px solid ${isCta ? 'rgba(255,255,255,0.45)' : 'rgba(255,140,225,0.42)'};
     box-shadow:0 10px 28px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.22);
@@ -225,6 +294,7 @@ function buildPill(item, isCta = false) {
   if (item.icon) pill.innerHTML = iconSvg(item.icon, 30, '#fff');
   const txt = document.createElement('span');
   txt.textContent = item.text;
+  txt.style.minWidth = '0';
   pill.appendChild(txt);
   return pill;
 }
@@ -252,6 +322,7 @@ function mountElement(el, layer, stage) {
   node.dataset.y = y;
 
   let updater = () => {};
+  let fitted = () => fitText(node);
   const t = el.type;
 
   if (t === 'word') {
@@ -265,7 +336,7 @@ function mountElement(el, layer, stage) {
     node.appendChild(sp);
   }
   else if (t === 'lead') {
-    node.style.cssText += `font-family:${fontFamily(el.font || 'light')};font-size:${el.size}px;line-height:1.1;white-space:nowrap;display:flex;gap:0.28em;align-items:baseline;color:${safeCssColor(el.color, '#ffffff')};text-shadow:0 4px 18px rgba(0,0,0,0.85);`;
+    node.style.cssText += `max-width:${el.maxWidth || W*0.92}px;font-family:${fontFamily(el.font || 'light')};font-size:${el.size}px;line-height:1.1;display:flex;flex-wrap:wrap;justify-content:center;gap:0 0.28em;align-items:baseline;color:${safeCssColor(el.color, '#ffffff')};text-shadow:0 4px 18px rgba(0,0,0,0.85);`;
     const spans = (el.words || []).map(w => {
       const s = document.createElement('span');
       s.textContent = w.w;
@@ -284,14 +355,15 @@ function mountElement(el, layer, stage) {
   else if (t === 'combo') {
     node.style.cssText += `max-width:${el.maxWidth || W*0.88}px;display:flex;flex-direction:column;align-items:center;gap:4px;`;
     const built = (el.lines || []).map(ln => buildComboLine(ln, node));
+    fitted = () => fitText(node, { together: false });
+    built.forEach(({ span, ln }) => { if (ln.count) span.textContent = countText(ln, 1); });
     updater = (tm) => {
       built.forEach(({ row, span, strike, ln }) => {
         const appear = clamp((tm - (ln.t - 0.04)) / 0.14, 0, 1);
         row.style.opacity = appear > 0 ? 1 : 0;
         if (ln.count) {
           const u = clamp((tm - (ln.t - 0.04)) / Math.max(0.01, ln.count.dur || 0.9), 0, 1);
-          const v = lerp(ln.count.from ?? 0, ln.count.to, easeOutExpo(u));
-          span.textContent = fmtNum(v, ln.count.comma, ln.count.sep || ',', ln.count.prefix || '', ln.count.suffix || '');
+          span.textContent = countText(ln, easeOutExpo(u));
         }
         if (ln.outline_at != null && tm >= ln.outline_at) {
           span.style.color = 'transparent';
@@ -311,7 +383,7 @@ function mountElement(el, layer, stage) {
     node.appendChild(buildPill({ text: el.text, icon: el.icon }, false));
   }
   else if (t === 'pills') {
-    node.style.cssText += 'display:flex;flex-direction:column;align-items:center;gap:14px;';
+    node.style.cssText += `max-width:${W*0.92}px;display:flex;flex-direction:column;align-items:center;gap:14px;`;
     const items = (el.items || []).map(it => {
       const p = buildPill(it, Boolean(it.cta));
       node.appendChild(p);
@@ -326,7 +398,7 @@ function mountElement(el, layer, stage) {
     };
   }
   else if (t === 'halo') {
-    const r = el.radius || 180;
+    const r = Number(el.radius) || 180;
     const sz = r * 2 + 40;
     const circ = 2 * Math.PI * r * 0.72;
     node.style.width = `${sz}px`; node.style.height = `${sz}px`;
@@ -342,27 +414,30 @@ function mountElement(el, layer, stage) {
     };
   }
   else if (t === 'profile') {
-    node.style.cssText += 'width:520px;background:rgba(16,18,26,0.92);border:1.5px solid rgba(255,255,255,0.2);border-radius:28px;padding:24px;color:#fff;box-shadow:0 20px 50px rgba(0,0,0,0.55);';
+    node.style.cssText += `width:${Math.min(520, W*0.92)}px;background:rgba(16,18,26,0.92);border:1.5px solid rgba(255,255,255,0.2);border-radius:28px;padding:24px;color:#fff;box-shadow:0 20px 50px rgba(0,0,0,0.55);`;
+    node.dataset.box = '1';
     const safeAv = safeLocalUrl(el.avatar_url);
-    const av = safeAv ? `<img src="${safeAv}" style="width:76px;height:76px;border-radius:50%;object-fit:cover">` :
-      `<div style="width:76px;height:76px;border-radius:50%;background:linear-gradient(135deg,#38bdf8,#6366f1);display:flex;align-items:center;justify-content:center;font-family:'PoppinsBold';font-size:32px">${esc((el.handle||'@')[1]?.toUpperCase() || 'E')}</div>`;
+    const av = safeAv ? `<img src="${safeAv}" style="flex:none;width:76px;height:76px;border-radius:50%;object-fit:cover">` :
+      `<div style="flex:none;width:76px;height:76px;border-radius:50%;background:linear-gradient(135deg,#38bdf8,#6366f1);display:flex;align-items:center;justify-content:center;font-family:'PoppinsBold';font-size:32px">${esc((el.handle||'@')[1]?.toUpperCase() || 'E')}</div>`;
+    const stats = ['posts', 'followers', 'following'].filter(k => el[k] != null).map(k => `<span><b>${esc(el[k])}</b> ${k}</span>`).join('');
     node.innerHTML = `
-      <div style="display:flex;align-items:center;gap:18px;margin-bottom:16px">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px">
         ${av}
-        <div style="flex:1">
+        <div style="flex:1;min-width:min-content">
           <div style="font-family:'PoppinsBold';font-size:32px">${esc(el.name || el.handle)}</div>
           <div style="font-size:32px;color:#94a3b8">${esc(el.handle)}</div>
         </div>
-        <div id="btn_${esc(el.id)}" style="padding:10px 22px;border-radius:14px;background:#2563eb;font-family:'PoppinsBold';font-size:32px">Follow</div>
+        <div id="btn_${esc(el.id)}" style="flex:none;text-align:center;padding:10px 22px;border-radius:14px;background:#2563eb;font-family:'PoppinsBold';font-size:32px">Follow</div>
       </div>
-      <div style="display:flex;justify-content:space-between;font-size:32px;color:#cbd5e1">
-        <span><b>${esc(el.posts ?? '128')}</b> posts</span>
-        <span><b>${esc(el.followers ?? '48.2K')}</b> followers</span>
-        <span><b>${esc(el.following ?? '210')}</b> following</span>
-      </div>`;
+      ${stats && `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 16px;margin-top:16px;font-size:32px;color:#cbd5e1">${stats}</div>`}`;
+    const btn = node.querySelector(`#btn_${CSS.escape(String(el.id))}`);
+    fitted = () => {
+      if (el.click_at == null) return fitText(node);
+      btn.textContent = 'Following';  // the wider word decides, so that nothing moves at the click
+      fitText(node);
+      btn.style.minWidth = `${btn.offsetWidth}px`;
+    };
     updater = (tm) => {
-      const btn = node.querySelector(`#btn_${CSS.escape(String(el.id))}`);
-      if (!btn) return;
       if (el.click_at != null && tm >= el.click_at) {
         btn.textContent = 'Following';
         btn.style.background = '#1e293b';
@@ -375,7 +450,8 @@ function mountElement(el, layer, stage) {
   else if (t === 'calendar') {
     const first = el.first_weekday || 0, days = el.days || 30;
     const rows = Math.ceil((first + days) / 7);
-    node.style.cssText += `width:440px;background:rgba(15,17,24,0.92);border:1.5px solid rgba(255,255,255,0.22);border-radius:24px;padding:22px;color:#fff;box-shadow:0 18px 44px rgba(0,0,0,0.5);`;
+    node.dataset.box = '1';
+    node.style.cssText += `width:${Math.min(440, W*0.92)}px;background:rgba(15,17,24,0.92);border:1.5px solid rgba(255,255,255,0.22);border-radius:24px;padding:22px;color:#fff;box-shadow:0 18px 44px rgba(0,0,0,0.5);`;
     let cells = '';
     for (let k = 0; k < rows * 7; k++) {
       const d = k - first + 1;
@@ -397,11 +473,13 @@ function mountElement(el, layer, stage) {
       const imgUrl = safeLocalUrl(el.src_url);
       if (imgUrl) node.innerHTML = `<img src="${imgUrl}" style="width:100%;height:100%;object-fit:cover">`;
     } else if (t === 'card' || t === 'checklist') {
-      node.style.cssText += `width:${el.w || 520}px;background:rgba(16,19,28,0.9);border:1.5px solid rgba(255,255,255,0.2);border-radius:24px;padding:24px;color:#fff;`;
+      node.dataset.box = '1';
+      node.style.cssText += `width:${el.w || Math.min(520, W*0.92)}px;background:rgba(16,19,28,0.9);border:1.5px solid rgba(255,255,255,0.2);border-radius:24px;padding:24px;color:#fff;`;
       const items = (el.items || []).map(it => `<div style="font-size:32px;margin-top:8px">• ${esc(typeof it === 'string' ? it : it.text)}</div>`).join('');
       node.innerHTML = `<div style="font-family:'PoppinsBold';font-size:36px">${esc(el.title)}</div>${items}`;
     } else if (t === 'bubble') {
-      node.style.cssText += `max-width:660px;background:#2563eb;color:#fff;padding:18px 26px;border-radius:24px;font-family:'PoppinsBold';font-size:34px;`;
+      node.dataset.box = '1';
+      node.style.cssText += `max-width:${Math.min(660, W*0.92)}px;background:#2563eb;color:#fff;padding:18px 26px;border-radius:24px;font-family:'PoppinsBold';font-size:34px;`;
       node.textContent = el.text;
     } else if (t === 'focus') {
       node.style.cssText += `width:${el.w}px;height:${el.h}px;border:4px solid #38bdf8;border-radius:24px;box-shadow:0 0 28px rgba(56,189,248,.65);`;
@@ -415,6 +493,7 @@ function mountElement(el, layer, stage) {
     }
   }
   else if (t === 'ring') {
+    fitted = () => {};
     const r = el.radius || 220;
     const tilt = el.tilt ?? 18;
     const wds = el.words || [];
@@ -445,17 +524,17 @@ function mountElement(el, layer, stage) {
     const wds = el.words || [];
     const tilt = el.tilt ?? 20;
     const rad = el.radius || Math.round(W * 0.28);
-    const extrude = el.extrude || 10;
+    const extrude = clamp(Math.round(el.extrude ?? 10), 0, 60);
     const makeShadow = (col) => {
       const safeCol = safeCssColor(col, '#0e7490');
-      return Array.from({ length: extrude }, (_, idx) => `0 ${idx + 1}px 0 ${safeCol}`).join(',') + ', 0 18px 34px rgba(0,0,0,0.65)';
+      return [...Array.from({ length: extrude }, (_, idx) => `0 ${idx + 1}px 0 ${safeCol}`), '0 18px 34px rgba(0,0,0,0.65)'].join(',');
     };
     if (mode === 'flythrough') {
-      node.style.cssText += `perspective:${el.perspective || 900}px;transform-style:preserve-3d;display:flex;flex-direction:column;align-items:center;`;
+      node.style.cssText += `max-width:${el.maxWidth || W*0.92}px;perspective:${el.perspective || 900}px;transform-style:preserve-3d;display:flex;flex-direction:column;align-items:center;`;
       const parts = wds.map(w => {
         const sp = document.createElement('div');
         sp.textContent = w.text;
-        sp.style.cssText = `font-family:${fontFamily('black')};font-size:${el.size}px;line-height:0.95;white-space:nowrap;color:${safeCssColor(w.color || el.color, '#fff')};text-shadow:${makeShadow(safeCssColor(el.extrude_color, '#0e7490'))};`;
+        sp.style.cssText = `font-family:${fontFamily('black')};font-size:${el.size}px;line-height:0.95;white-space:nowrap;text-align:center;color:${safeCssColor(w.color || el.color, '#fff')};text-shadow:${makeShadow(safeCssColor(el.extrude_color, '#0e7490'))};`;
         node.appendChild(sp);
         return { sp, w };
       });
@@ -469,6 +548,7 @@ function mountElement(el, layer, stage) {
         });
       };
     } else {
+      fitted = () => {};
       const items = wds.map(w => {
         const d = document.createElement('div');
         d.textContent = w.text;
@@ -500,11 +580,18 @@ function mountElement(el, layer, stage) {
     node.style.width = `${cw}px`; node.style.height = `${ch}px`;
     node.appendChild(canvas);
     const ctx = canvas.getContext('2d');
-    const txt = (el.text || 'STUDIO FLOW') + '   •   ';
+    const chars = [...String(el.text ?? ''), ...'   •   '];
     const turns = el.turns || 1.6;
     const speed = el.speed || 1.8;
     const tint = safeCssColor(el.tint, 'rgba(56,189,248,0.42)');
-    const bandHalf = 28;
+    // Every letter is drawn once. Long texts get smaller letters, so that they stand next to each other.
+    const glyphs = Math.max(26, chars.length);
+    const pitch = 2 * Math.PI * rad * turns / glyphs;
+    const px = Math.max(leastPx(), Math.min(el.fontSize || 34, pitch / 0.8));
+    node.dataset.textPx = px;
+    if (pitch < px * 0.6) node.dataset.crowded = '1';
+    const bandHalf = Math.max(28, px * 0.82);
+    const edge = Math.min(ch / 2, Math.max(ch * 0.14, 28 + bandHalf));
     updater = (tm) => {
       ctx.clearRect(0, 0, cw, ch);
       const phase = (tm - el.t_in) * speed;
@@ -516,7 +603,7 @@ function mountElement(el, layer, stage) {
         const th = u * Math.PI * 2 * turns + phase;
         const sx = cw / 2 + rad * Math.sin(th);
         const cos = Math.cos(th);
-        const sy = lerp(ch * 0.86, ch * 0.14, u) + Math.cos(th) * 26;
+        const sy = lerp(ch - edge, edge, u) + Math.cos(th) * 26;
         pts.push({ sx, sy, cos, u, th });
       }
       for (let i = 0; i < steps; i++) {
@@ -536,10 +623,9 @@ function mountElement(el, layer, stage) {
         ctx.stroke();
       }
       ctx.save();
-      ctx.font = `800 ${el.fontSize || 34}px PoppinsBold, sans-serif`;
+      ctx.font = `800 ${px}px PoppinsBold, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const glyphs = 26;
       for (let g = 0; g < glyphs; g++) {
         const u = g / glyphs;
         const th = u * Math.PI * 2 * turns + phase;
@@ -547,13 +633,12 @@ function mountElement(el, layer, stage) {
         const isFront = cos >= 0;
         if (el.layer === 'both' && isFront !== frontTarget) continue;
         const sx = cw / 2 + rad * Math.sin(th);
-        const sy = lerp(ch * 0.86, ch * 0.14, u) + cos * 26;
-        const chIdx = (txt.length * 10 + g) % txt.length;
+        const sy = lerp(ch - edge, edge, u) + cos * 26;
         ctx.save();
         ctx.translate(sx, sy);
         ctx.scale(Math.max(0.28, Math.abs(cos)), 1);
         ctx.fillStyle = '#ffffff';
-        ctx.fillText(txt[chIdx], 0, 0);
+        ctx.fillText(chars[g % chars.length], 0, 0);
         ctx.restore();
       }
       ctx.restore();
@@ -562,27 +647,39 @@ function mountElement(el, layer, stage) {
   else if (t === 'orbit_cards') {
     const cards = el.cards || [];
     const cw = el.w || 250, ch = el.h || 188;
-    const rad = el.radius || Math.round(W * 0.30);
+    let rad = el.radius || Math.round(W * 0.30);
     const tilt = el.tilt || 0.24;
     const speed = el.speed || 1.25;
     node.style.cssText += 'perspective:1100px;';
     const domCards = cards.map(c => {
       const box = document.createElement('div');
       box.style.cssText = `
-        position:absolute;left:0;top:0;width:${cw}px;height:${ch}px;border-radius:20px;padding:14px 16px;
+        position:absolute;left:0;top:0;width:${cw}px;min-height:${ch}px;border-radius:20px;padding:14px 16px;
         background:${safeCssColor(c.tint, 'rgba(13,18,30,0.92)')};
         border:1.5px solid rgba(255,255,255,0.24);
         box-shadow:0 18px 40px rgba(0,0,0,0.52), inset 0 1px 0 rgba(255,255,255,0.22);
-        color:#f8fafc;display:flex;flex-direction:column;justify-content:center;gap:6px;overflow:hidden;
+        color:#f8fafc;display:flex;flex-direction:column;justify-content:center;gap:6px;
       `;
+      box.dataset.box = '1';
+      box.dataset.high = ch;
       const cardUrl = safeLocalUrl(c.src_url);
       const thumb = cardUrl ? `<img src="${cardUrl}" style="width:100%;height:74px;object-fit:cover;border-radius:10px">` : '';
       const badge = c.badge ? `<span style="align-self:flex-start;padding:4px 12px;border-radius:999px;background:rgba(56,189,248,0.22);color:#7dd3fc;font-size:32px;font-family:'PoppinsBold'">${esc(c.badge)}</span>` : '';
-      const val = c.value ? `<div style="font-family:'PoppinsBlack';font-size:38px;color:#38bdf8;line-height:1">${esc(c.value)}</div>` : '';
+      const val = c.value ? `<div style="font-family:'PoppinsBlack';font-size:38px;color:#38bdf8;line-height:1;${/\d/.test(c.value) ? 'white-space:nowrap' : ''}">${esc(c.value)}</div>` : '';
       box.innerHTML = `${thumb || badge}<div style="font-family:'PoppinsBold';font-size:32px;line-height:1.1">${esc(c.title)}</div>${val}${c.sub?`<div style="font-size:32px;color:#94a3b8">${esc(c.sub)}</div>`:''}`;
       node.appendChild(box);
       return box;
     });
+    fitted = () => {
+      // A figure stays on one line: smaller letters first, then wider cards on a smaller orbit, which need the same room.
+      fitText(node, { breakWords: false });
+      const more = Math.min(cw * 0.4, Math.max(...withText(node).map(n => n.scrollWidth - n.clientWidth)) + 1);
+      if (more > 2) {
+        domCards.forEach(box => { box.style.width = `${cw + more}px`; });
+        rad = Math.max(rad * 0.5, rad - more / 2);
+      }
+      fitText(node);
+    };
     updater = (tm) => {
       const phase = (tm - el.t_in) * speed;
       const frontTarget = layer === 'front';
@@ -602,13 +699,14 @@ function mountElement(el, layer, stage) {
   }
   else if (t === 'ad_widget') {
     const wkind = el.widget;
-    const cw = el.w || 680;
+    const cw = el.w || Math.min(wkind === 'clock' ? 340 : 680, W*0.92);
+    node.dataset.box = '1';
     node.style.cssText += `width:${cw}px;background:rgba(12,16,26,0.93);border:1.5px solid rgba(255,255,255,0.22);border-radius:26px;padding:24px;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,0.58);`;
     if (wkind === 'balance') {
-      const target = Number(el.target ?? 48200);
-      const prefix = el.prefix ?? '$';
-      node.innerHTML = `<div style="font-size:32px;color:#94a3b8;font-family:'PoppinsBold'">${esc(el.headline || 'Monthly Revenue')}</div>
-        <div id="bal_${esc(el.id)}" style="font-family:'PoppinsBlack';font-size:66px;color:#34d399;margin:8px 0">${esc(prefix)}0</div>
+      const target = Number(el.target);
+      const prefix = el.prefix ?? '';
+      node.innerHTML = `<div style="font-size:32px;color:#94a3b8;font-family:'PoppinsBold'">${esc(el.headline)}</div>
+        <div id="bal_${esc(el.id)}" style="font-family:'PoppinsBlack';font-size:66px;color:#34d399;margin:8px 0">${esc(fmtNum(target, true, ',', prefix, el.suffix || ''))}</div>
         <svg width="100%" height="58" viewBox="0 0 320 58"><polyline fill="none" stroke="#34d399" stroke-width="5" stroke-linecap="round" points="4,50 64,42 128,36 196,24 256,14 316,6"/></svg>`;
       const valEl = node.querySelector(`#bal_${CSS.escape(String(el.id))}`);
       updater = (tm) => {
@@ -616,16 +714,15 @@ function mountElement(el, layer, stage) {
         if (valEl) valEl.textContent = fmtNum(u * target, true, ',', prefix, el.suffix || '');
       };
     } else if (wkind === 'clock') {
-      node.style.width = `${el.w || 340}px`;
       node.innerHTML = `<div style="display:flex;align-items:center;gap:18px">
-        <svg width="96" height="96" viewBox="0 0 96 96">
+        <svg width="96" height="96" viewBox="0 0 96 96" style="flex:none">
           <circle cx="48" cy="48" r="42" fill="#0f172a" stroke="#38bdf8" stroke-width="4"/>
           <line id="hr_${esc(el.id)}" x1="48" y1="48" x2="48" y2="26" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
           <line id="mn_${esc(el.id)}" x1="48" y1="48" x2="70" y2="48" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/>
           <circle cx="48" cy="48" r="4" fill="#fff"/>
         </svg>
-        <div><div style="font-family:'PoppinsBold';font-size:32px;color:#94a3b8">${esc(el.headline || 'Time Saved')}</div>
-        <div style="font-family:'PoppinsBlack';font-size:44px">${esc(el.value || '4.2h / day')}</div></div></div>`;
+        <div style="flex:1;min-width:0"><div style="font-family:'PoppinsBold';font-size:32px;color:#94a3b8">${esc(el.headline)}</div>
+        <div style="font-family:'PoppinsBlack';font-size:44px">${esc(el.value)}</div></div></div>`;
       const mn = node.querySelector(`#mn_${CSS.escape(String(el.id))}`), hr = node.querySelector(`#hr_${CSS.escape(String(el.id))}`);
       updater = (tm) => {
         const a = (tm - el.t_in) * 2.8;
@@ -633,19 +730,20 @@ function mountElement(el, layer, stage) {
         if (hr) { hr.setAttribute('x2', String(48 + 16 * Math.sin(a))); hr.setAttribute('y2', String(48 - 16 * Math.cos(a))); }
       };
     } else if (wkind === 'searchbar') {
-      const q = el.query || 'how to close high-ticket leads';
-      node.innerHTML = `<div style="display:flex;align-items:center;gap:16px;background:#070a12;border:1.5px solid rgba(56,189,248,0.55);border-radius:999px;padding:14px 24px">
+      const q = String(el.query ?? '');
+      node.innerHTML = `<div style="display:flex;align-items:center;gap:16px;background:#070a12;border:1.5px solid rgba(56,189,248,0.55);border-radius:40px;padding:14px 24px">
         ${iconSvg('eye', 30, '#38bdf8')}
-        <div id="sq_${esc(el.id)}" style="font-family:'PoppinsBold';font-size:34px;color:#f8fafc;white-space:nowrap;overflow:hidden"></div>
+        <div id="sq_${esc(el.id)}" style="font-family:'PoppinsBold';font-size:34px;color:#f8fafc;white-space:nowrap;flex:1;min-width:0">${esc(q)}|</div>
       </div>`;
       const sq = node.querySelector(`#sq_${CSS.escape(String(el.id))}`);
+      fitted = () => { fitText(node); sq.style.minHeight = `${sq.offsetHeight}px`; };
       updater = (tm) => {
         const u = clamp((tm - el.t_in) / Math.max(0.4, (el.t_out - el.t_in) * 0.65), 0, 1);
         const chars = Math.max(1, Math.round(q.length * u));
         if (sq) sq.textContent = q.slice(0, chars) + (u < 1 ? '|' : '');
       };
     } else if (wkind === 'chat') {
-      const msgs = el.messages || [{ from: 'in', text: 'Wait, how?', t: el.t_in }, { from: 'out', text: 'Built-in 3D templates.', t: el.t_in + 0.35 }];
+      const msgs = el.messages || [];
       node.style.cssText += 'display:flex;flex-direction:column;gap:12px;';
       const rows = msgs.map(m => {
         const r = document.createElement('div');
@@ -663,7 +761,7 @@ function mountElement(el, layer, stage) {
         });
       };
     } else if (wkind === 'comments') {
-      const its = el.items || [{ user: '@viewer', text: 'Drop the workflow!', t: el.t_in }];
+      const its = el.items || [];
       node.style.cssText += 'display:flex;flex-direction:column;gap:12px;';
       const rows = its.map(it => {
         const r = document.createElement('div');
@@ -680,20 +778,22 @@ function mountElement(el, layer, stage) {
         });
       };
     } else if (wkind === 'bar_chart') {
-      const bars = el.bars || [{ label: 'Wk 1', value: 28 }, { label: 'Wk 2', value: 54 }, { label: 'Wk 3', value: 92 }];
-      const mx = Math.max(1, ...bars.map(b => Number(b.value || 0)));
-      node.innerHTML = `<div style="font-family:'PoppinsBold';font-size:34px;margin-bottom:14px">${esc(el.headline || 'Retention Lift')}</div>
-        <div style="display:flex;align-items:flex-end;gap:18px;height:150px">
-          ${bars.map((b, k) => `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;height:100%;justify-content:flex-end">
-            <div id="bar_${esc(el.id)}_${k}" style="width:100%;border-radius:12px 12px 4px 4px;background:linear-gradient(180deg,#38bdf8,#2563eb);height:0%"></div>
-            <div style="font-size:32px;color:#cbd5e1;font-family:'PoppinsBold'">${esc(b.label)}</div>
+      const bars = el.bars || [];
+      const mx = Math.max(1, ...bars.map(b => Number(b.value) || 0));
+      node.innerHTML = `<div style="font-family:'PoppinsBold';font-size:34px;margin-bottom:14px">${esc(el.headline)}</div>
+        <div style="display:flex;gap:18px">
+          ${bars.map((b, k) => `<div style="flex:1 1 0;display:flex;flex-direction:column;align-items:center;gap:8px">
+            <div style="width:100%;height:94px;display:flex;align-items:flex-end">
+              <div id="bar_${esc(el.id)}_${k}" style="width:100%;min-height:3px;border-radius:12px 12px 4px 4px;background:linear-gradient(180deg,#38bdf8,#2563eb)"></div>
+            </div>
+            <div style="flex:none;font-size:32px;color:#cbd5e1;font-family:'PoppinsBold';text-align:center;max-width:100%">${esc(b.label)}</div>
           </div>`).join('')}
         </div>`;
       updater = (tm) => {
         bars.forEach((b, k) => {
           const u = easeOutCubic(clamp((tm - el.t_in - k * 0.12) / 0.35, 0, 1));
           const elBar = node.querySelector(`#bar_${CSS.escape(String(el.id))}_${k}`);
-          if (elBar) elBar.style.height = `${Math.max(12, Math.round((Number(b.value) / mx) * 100 * u))}%`;
+          if (elBar) elBar.style.height = `${Math.max(0, (Number(b.value) || 0) / mx * 100 * u)}%`;
         });
       };
     }
@@ -701,15 +801,17 @@ function mountElement(el, layer, stage) {
   else if (t === 'collage_scene') {
     const cw = el.w || 760, ch = el.h || 540;
     const strips = el.strips || [];
-    node.style.cssText += `width:${cw}px;height:${ch}px;padding:18px 22px;border-radius:18px;background:#161614;border:2px solid #2b2924;box-shadow:0 24px 60px rgba(0,0,0,0.68);overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;`;
-    const grid = strips.slice(0, 4).map((s, k) => {
-      const ang = Number(s.angle ?? ((k % 2 === 0 ? -1 : 1) * (1.8 + k * 0.6)));
+    node.dataset.box = '1';
+    node.dataset.high = ch;
+    node.style.cssText += `width:${cw}px;min-height:${ch}px;padding:18px 22px;border-radius:18px;background:#161614;border:2px solid #2b2924;box-shadow:0 24px 60px rgba(0,0,0,0.68);display:flex;gap:12px;flex-direction:column;justify-content:space-between;`;
+    const grid = strips.map((s, k) => {
+      const ang = Number(s.angle ?? ((k % 2 === 0 ? -1 : 1) * (1.8 + Math.min(k, 3) * 0.6))) || 0;
       const bg = esc(safeCssColor(s.bg, '#ebe5d7'));
       const stripUrl = safeLocalUrl(s.src_url);
       const inner = stripUrl
         ? `<img src="${stripUrl}" style="width:100%;height:96px;object-fit:cover;border-radius:4px">`
-        : `<div style="font-family:'PoppinsBlack';font-size:32px;color:#111;line-height:1.05">${esc(s.label || 'NOTE')}</div><div style="font-size:32px;color:#3f3b32">${esc(s.caption || '')}</div>`;
-      return `<div style="background:${bg};padding:12px 14px;transform:rotate(${ang}deg);clip-path:polygon(1% 3%,98% 0%,99% 96%,2% 99%);box-shadow:0 10px 24px rgba(0,0,0,0.45)">${inner}</div>`;
+        : `<div style="font-family:'PoppinsBlack';font-size:32px;color:#111;line-height:1.05">${esc(s.label)}</div><div style="font-size:32px;color:#3f3b32">${esc(s.caption || '')}</div>`;
+      return `<div data-box="1" data-angle="${ang}" style="background:${bg};padding:12px 14px;min-width:0;clip-path:polygon(1% 3%,98% 0%,99% 96%,2% 99%);box-shadow:0 10px 24px rgba(0,0,0,0.45)">${inner}</div>`;
     }).join('');
     node.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:6px;position:relative">
@@ -719,9 +821,13 @@ function mountElement(el, layer, stage) {
           <span style="position:relative;font-family:'PlayfairItalic';font-size:38px;color:#facc15">${esc(el.accent)}</span>
         </div>` : ''}
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:center">${grid}</div>`;
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:center">${grid}</div>`;
     const hl = node.querySelector(`#hl_${CSS.escape(String(el.id))}`);
     const accentSpan = hl ? hl.nextElementSibling : null;
+    fitted = () => {
+      fitText(node);
+      node.querySelectorAll('[data-angle]').forEach(s => { s.style.transform = `rotate(${s.dataset.angle}deg)`; });
+    };
     updater = (tm) => {
       if (hl && accentSpan) {
         const u = easeOutExpo(clamp((tm - el.t_in - 0.12) / 0.45, 0, 1));
@@ -731,18 +837,20 @@ function mountElement(el, layer, stage) {
     };
   }
   else if (t === 'podcast_frame') {
-    const cw = el.w || 1680;
-    const barsN = el.bars || 16;
+    const cw = el.w || Math.min(1680, W*0.92);
+    const barsN = clamp(Math.round(el.bars || 16), 1, 60);
+    node.dataset.box = '1';
+    if (el.h) node.dataset.high = el.h;
     node.style.cssText += `width:${cw}px;display:flex;align-items:center;justify-content:space-between;gap:28px;padding:24px 32px;border-radius:20px;background:rgba(12,15,24,0.92);border:1.5px solid rgba(255,255,255,0.2);color:#f8fafc;box-shadow:0 20px 48px rgba(0,0,0,0.55);`;
     const barHtml = Array.from({ length: barsN }, (_, k) => `<div id="pw_${esc(el.id)}_${k}" style="width:10px;height:28px;border-radius:99px;background:#38bdf8"></div>`).join('');
     node.innerHTML = `
-      <div style="flex:0 0 34%;border-right:1px solid rgba(255,255,255,0.16);padding-right:24px">
-        ${el.tag ? `<div style="font-size:32px;color:#38bdf8;font-family:'PoppinsBold';text-transform:uppercase">${esc(el.tag)}</div>` : ''}
+      <div style="flex:0 0 34%;min-width:0;border-right:1px solid rgba(255,255,255,0.16);padding-right:24px">
+        ${el.tag ? `<div style="font-size:32px;color:#38bdf8;font-family:'PoppinsBold'">${esc(el.tag)}</div>` : ''}
         <div style="font-family:'PoppinsBlack';font-size:40px;line-height:1.1">${esc(el.speaker)}</div>
         ${el.role ? `<div style="font-size:32px;color:#94a3b8">${esc(el.role)}</div>` : ''}
       </div>
-      <div style="flex:1;font-family:'PlayfairItalic';font-size:44px;line-height:1.15;color:#f1f5f9">“${esc(el.quote)}”</div>
-      <div style="display:flex;align-items:center;gap:6px;height:68px">${barHtml}</div>`;
+      <div style="flex:1;min-width:0;font-family:'PlayfairItalic';font-size:44px;line-height:1.15;color:#f1f5f9">“${esc(el.quote)}”</div>
+      <div style="flex:none;display:flex;align-items:center;gap:6px;height:68px">${barHtml}</div>`;
     updater = (tm) => {
       for (let k = 0; k < barsN; k++) {
         const b = node.querySelector(`#pw_${CSS.escape(String(el.id))}_${k}`);
@@ -755,15 +863,16 @@ function mountElement(el, layer, stage) {
   }
 
   stage.appendChild(node);
+  fitted();
   return { el, node, updater };
 }
 
 window.mountPlan = function(plan, layer) {
   CURRENT_PLAN = plan;
-  CURRENT_LAYER = layer;
   const stage = document.getElementById('stage');
   stage.innerHTML = '';
   MOUNTED = [];
+  DRAWN.clear();
   const splittable = new Set(['ring', 'text3d', 'ribbon3d', 'orbit_cards']);
   for (const el of plan.elements || []) {
     if (el.layer === layer || (el.layer === 'both' && splittable.has(el.type))) {
@@ -774,7 +883,7 @@ window.mountPlan = function(plan, layer) {
   const images = [];
   for (const { el, node } of MOUNTED) {
     if (el.type === 'image') images.push(el.id);
-    let minPx = null;
+    let minPx = node.dataset.textPx ? Number(node.dataset.textPx) : null;
     node.querySelectorAll('*').forEach(ch => {
       if (!ch.childNodes || !Array.from(ch.childNodes).some(n => n.nodeType === 3 && n.textContent.trim())) return;
       const fs = parseFloat(getComputedStyle(ch).fontSize);
@@ -786,28 +895,52 @@ window.mountPlan = function(plan, layer) {
     }
     if (minPx !== null) text_px.push([el.id, +minPx.toFixed(2)]);
   }
-  window.renderAt(0);
+  for (const { node } of MOUNTED) node.style.visibility = 'hidden';
   return { text_px, images };
 };
 
-window.renderAt = function(t) {
+// Draws one moment. Returns what is wrong with it: cut texts and panels that cover each other.
+window.renderAt = async function(t) {
   for (const item of MOUNTED) {
     const { el, node, updater } = item;
     if (t < el.t_in || t >= el.t_out) {
       node.style.visibility = 'hidden';
       node.style.opacity = '0';
+      item.steady = false;
       continue;
     }
     node.style.visibility = 'visible';
     updater(t);
-    const { op, s, dx, dy, ry, rot, blur } = presetTransform(el, t);
+    const { op, s, dx, dy, ry, rot, blur, uIn, uOut } = presetTransform(el, t);
     const x = Number(node.dataset.x);
     const y = Number(node.dataset.y);
+    // at rest, or as visible as it gets when there is no time to rest
+    item.steady = uIn >= 1 && uOut >= 1 || el.t_out - el.t_in < (el.dur_in ?? 0.16) + (el.dur_out ?? 0.28) && op >= 0.7;
     node.style.opacity = String(op);
     node.style.filter = blur > 0.1 ? `blur(${blur.toFixed(1)}px)` : '';
     node.style.transform = `translate(${x + dx}px, ${y + dy}px) translate(-50%, -50%) scale(${s.toFixed(4)}) rotate(${rot.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
   }
+  await sharpen();
+  return { cut: cutTexts(), covering: coveringPanels() };
 };
+
+// The browser keeps the pixels an element had when it first came into view, and only moves them afterwards. A new element
+// therefore goes through one small frame first, which makes it redraw at full size. Without this a single still would
+// look different from the same frame of the video.
+async function sharpen() {
+  let fresh = false;
+  for (const { node } of MOUNTED) {
+    for (const n of [node, ...node.children]) {
+      if (node.style.visibility !== 'visible' || n.style.opacity === '0') DRAWN.delete(n);
+      else if (!DRAWN.has(n)) { DRAWN.add(n); fresh = true; }
+    }
+  }
+  if (!fresh) return;
+  const stage = document.getElementById('stage');
+  stage.style.transform = 'scale(0.5)';
+  await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  stage.style.transform = '';
+}
 </script>
 </body>
 </html>

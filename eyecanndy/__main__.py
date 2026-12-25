@@ -120,21 +120,24 @@ def _cmd_plan(argv: list[str]) -> int:
 
 
 def _cmd_stills(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(prog="eyecanndy stills", description="Render one or more key still frames.")
-    ap.add_argument("work", type=Path)
-    ap.add_argument("plan", type=Path)
-    ap.add_argument("out", type=Path)
-    ap.add_argument("--times", default="0.2", help="comma-separated seconds (renders contact batch if >1)")
+    ap = argparse.ArgumentParser(prog="eyecanndy stills", description="Draw single frames of a plan, as the finished video would show them.")
+    ap.add_argument("work", type=Path, help="folder with the prepared clip, for example OUT/work from autoedit")
+    ap.add_argument("plan", type=Path, help="plan to draw, for example OUT/plan_r0.json")
+    ap.add_argument("out", type=Path, help="folder for the pictures, or a .png file for a single time")
+    ap.add_argument("--times", default="0.2", help="seconds in the clip, separated by commas (default: 0.2)")
     a = ap.parse_args(argv)
     try:
         ts = [float(x) for x in a.times.split(",") if x.strip()]
     except ValueError:
         raise UserError(f"--times takes seconds separated by commas, for example 0.5,1.2, not {a.times}") from None
+    notes: list[str] = []
     if len(ts) == 1:
-        print(still.still(a.work, a.plan, ts[0], a.out))
+        print(still.still(a.work, a.plan, ts[0], a.out, notes))
     else:
-        written = still.still_batch(a.work, a.plan, ts, a.out)
+        written = still.still_batch(a.work, a.plan, ts, a.out, notes=notes)
         print(json.dumps([str(p) for p in written]))
+    for note in notes:
+        print(f"note: {note}", file=sys.stderr)
     return 0
 
 

@@ -51,7 +51,8 @@ TYPES = {
 }
 SPLITTABLE_TYPES = {"ring", "text3d", "ribbon3d", "orbit_cards"}
 PRESETS = {"blurPop", "popIn", "slideUp", "flip3d", "draw"}
-AD_WIDGET_KINDS = {"balance", "clock", "searchbar", "chat", "comments", "bar_chart"}
+# Each widget with the values it shows. Without them it would stay empty.
+AD_WIDGET_KINDS = {"balance": "target", "clock": "value", "searchbar": "query", "chat": "messages", "comments": "items", "bar_chart": "bars"}
 REQUIRED = {
     "word": ("text", "size"),
     "lead": ("words", "size"),
@@ -444,6 +445,18 @@ def _validate_flagship_elements(el: dict, i: str, errs: list[str]) -> None:
     elif tp == "ad_widget":
         if not _one_of(el.get("widget"), AD_WIDGET_KINDS):
             errs.append(f"{i}: ad_widget.widget must be one of {sorted(AD_WIDGET_KINDS)}")
+        else:
+            key = AD_WIDGET_KINDS[el["widget"]]
+            value = el.get(key)
+            rows = key in ("messages", "items", "bars")
+            if key == "target" and not _num(value):
+                errs.append(f"{i}: the {el['widget']} widget needs a number in target")
+            elif rows and not (isinstance(value, list) and value and all(isinstance(v, dict) for v in value)):
+                errs.append(f"{i}: the {el['widget']} widget needs a list of objects in {key}")
+            elif rows and not all(_num(v.get("value" if key == "bars" else "t")) for v in value):
+                errs.append(f"{i}: every entry in {key} needs a number in {'value' if key == 'bars' else 't'}")
+            elif not rows and value in (None, ""):
+                errs.append(f"{i}: the {el['widget']} widget needs {key}")
     elif tp == "collage_scene":
         strips = el.get("strips")
         if not (isinstance(strips, list) and strips and all(isinstance(s, dict) for s in strips)):
@@ -803,142 +816,156 @@ def concurrency(elements: list[dict], fps: float, n_frames: int) -> tuple[int, f
     return best
 
 
-def _text_ok(text: dict | None) -> bool:
-    if not text:
-        return False
-    return text.get("min_px") is None or text["min_px"] >= text["required_px"]
+def why_failed(rec: dict, name: str) -> list[str]:
+    """Why a check failed and what to change, in plain sentences."""
+    qa, text, flash = rec.get("qa") or {}, rec.get("text") or {}, rec.get("flash_screen") or {}
+    if name == "plan_valid":
+        return rec.get("plan_errors") or ["the plan was not checked"]
+    if name == "frames_match":
+        return [f"the video has {rec.get('frames_in_file')} frames instead of {rec.get('frames_expected')}. Build it again and check that the disk is not full"]
+    if name == "sync_ok":
+        late = [f"{r.get('id')} comes {abs(r.get('offset_ms') or 0)} ms {'after' if (r.get('offset_ms') or 0) > 0 else 'before'} its word" for r in rec["sync"] if not r["ok"]]
+        return [f"{'; '.join(late)}. Allowed is {int(LEAD_MAX_S * 1000)} ms before to {LAG_MAX_FRAMES} frame after. Change t_in of these elements"]
+    if name == "face_clear":
+        return [
+            f"graphics cover {'the speaker' if side == '' else 'another face'} in {qa[key]} frames. Move them away from the face or put them on the back layer"
+            for side, key in (("", "face_covered_frames_over_2pct"), ("s", "faces_covered_frames_over_2pct"))
+            if qa.get(key)
+        ] or ["it is not known whether graphics cover a face"]
+    if name == "inside_safe":
+        return [f"graphics reach out of the safe area in {qa.get('frames_with_graphics_outside_safe', 'some')} frames, where the app or the screen edge can hide them. Move them inwards or make them smaller"]
+    if name == "loudness_in_band":
+        if rec.get("loudness_lufs") is None:
+            return ["the video has no sound that can be measured. If it is meant to be silent, build it with --allow-silent"]
+        return [f"the sound has {rec['loudness_lufs']} LUFS and a true peak of {rec.get('true_peak_dbtp')} dBTP. Allowed is -16 to -12 LUFS and at most {TRUE_PEAK_MAX} dBTP. Check the sound of the clip and the gain of the effects"]
+    if name == "no_black_or_freeze":
+        return [f"the picture is black or frozen {rec['black_or_freeze_events']} times. Cut these parts out of the clip, or list black that is wanted under \"black\" in the plan"]
+    if name == "no_flash_hazard":
+        if flash.get("verdict") == "FAIL":
+            return ["the picture flashes in a way that can cause seizures. Take out or soften flashes and fast cuts between dark and bright"]
+        return [f"the flashing check gave no result ({flash.get('error') or flash.get('verdict')}), so the video counts as not safe"]
+    if name == "speech_dominant":
+        if rec.get("has_speech") is not True:
+            return [f"there are {rec.get('n_words')} spoken words but the clip has no sound. Prepare the clip again from a file with sound"]
+        if rec.get("speech_minus_sfx_lu") is None:
+            return ["the loudness of the speech could not be measured, probably because the clip is too quiet or too short"]
+        return [f"speech is {rec['speech_minus_sfx_lu']} LU louder than effects and music, and {SPEECH_OVER_SFX_MIN_LU:g} are needed. Lower the gain of the effects or leave the music out"]
+    if name == "no_black_edges":
+        return [f"the camera move shows the edge of the picture in {rec['camera_edge_frames']} frames. Raise overscan under \"camera\" in the plan, or move and shake less"]
+    if name == "uncluttered":
+        out = []
+        if (rec.get("max_concurrent_graphics") or 0) > MAX_CONCURRENT:
+            busy = rec.get("busiest") or {}
+            out.append(f"{rec['max_concurrent_graphics']} graphics are visible at once ({', '.join(busy.get('ids') or []) or 'see the plan'} at {busy.get('t')} s). Allowed are {MAX_CONCURRENT}. Let some of them end earlier")
+        return out + [f"{c['ids'][0]} and {c['ids'][1]} cover each other at {c['t']} s. End one before the other starts, or move one" for c in rec.get("covering") or []]
+    out = []
+    if text.get("min_px") is not None and text["min_px"] < text["required_px"]:
+        out.append(f"{text.get('smallest_id', 'a text')} is {text['min_px']:g} px high, at least {text['required_px']:g} px can be read on a phone. Give it a larger size")
+    return out + [f"{c['id']}: the text \"{c['text']}\" is cut off at {c['t']} s. Shorten it, or make the element smaller or move it inwards" for c in text.get("clipped") or []]
 
 
 def gates(rec: dict, *, allow_silent: bool | None = None) -> dict:
-    qa = rec.get("qa", {})
+    """The twelve checks. A check without a measurement is NOT_RUN and counts as not passed."""
+    qa = rec.get("qa") or {}
     fl = rec.get("flash_screen") or {}
-    txt = rec.get("text")
+    txt = rec.get("text") or {}
     sync = rec.get("sync")
     speech_applicable = rec.get("has_speech") is not False
     eff_allow_silent = bool(rec.get("allow_silent")) if allow_silent is None else bool(allow_silent)
     silent_allowed = eff_allow_silent and rec.get("loudness_mode") == "silent_no_audio"
 
-    g = {
-        "plan_valid": rec.get("plan_errors") == [],
-        "frames_match": isinstance(rec.get("frames_expected"), int)
-        and rec["frames_expected"] > 0
-        and rec.get("frames_in_file") == rec["frames_expected"],
-        "sync_ok": isinstance(sync, list) and all(r["ok"] for r in sync),
-        "face_clear": qa.get("face_covered_frames_over_2pct", 1) == 0
-        and (not qa.get("faces_measured") or qa.get("faces_covered_frames_over_2pct", 1) == 0),
-        "inside_safe": qa.get("graphics_px_outside_safe_max", 1) == 0,
-        "loudness_in_band": True
-        if silent_allowed
-        else (
-            rec.get("loudness_lufs") is not None
-            and -16.0 <= rec["loudness_lufs"] <= -12.0
-            and rec.get("true_peak_dbtp") is not None
-            and rec["true_peak_dbtp"] <= TRUE_PEAK_MAX
-        ),
-        "no_black_or_freeze": rec.get("black_or_freeze_events", 1) == 0,
-        "no_flash_hazard": fl.get("verdict") == "PASS",
-        "speech_dominant": rec.get("n_words") == 0
-        if not speech_applicable
-        else rec.get("has_speech") is True and (rec.get("speech_minus_sfx_lu") or -99.0) >= SPEECH_OVER_SFX_MIN_LU,
-        "no_black_edges": rec.get("camera_edge_frames") == 0,
-        "uncluttered": rec.get("max_concurrent_graphics") is not None and rec["max_concurrent_graphics"] <= MAX_CONCURRENT,
-        "text_readable": _text_ok(txt),
-    }
+    def known(where: dict, *names: str) -> bool:
+        return all(where.get(n) is not None for n in names)
 
-    details = {
-        "plan_valid": {
-            "status": "PASS" if g["plan_valid"] else "FAIL",
-            "applicable": True,
-            "measured": len(rec.get("plan_errors") or []),
-            "threshold": "0 plan/approval/asset errors",
-        },
-        "frames_match": {
-            "status": "PASS" if g["frames_match"] else "FAIL",
-            "applicable": True,
-            "measured": {"expected": rec.get("frames_expected"), "actual": rec.get("frames_in_file")},
-            "threshold": "frames_in_file == frames_expected > 0",
-        },
-        "sync_ok": {
-            "status": "PASS" if g["sync_ok"] else "FAIL",
-            "applicable": True,
-            "measured": [r.get("offset_ms") for r in sync] if isinstance(sync, list) else None,
-            "threshold": f"-{int(LEAD_MAX_S * 1000)}ms .. +{LAG_MAX_FRAMES} frame",
-        },
-        "face_clear": {
-            "status": "PASS" if g["face_clear"] else "FAIL",
-            "applicable": True,
-            "measured": {
+    # name: (was it measured, is it good, what was measured, what is allowed)
+    checks: dict[str, tuple[bool, bool, object, str]] = {
+        "plan_valid": (True, rec.get("plan_errors") == [], len(rec.get("plan_errors") or []), "0 plan/approval/asset errors"),
+        "frames_match": (
+            known(rec, "frames_in_file"),
+            isinstance(rec.get("frames_expected"), int) and rec["frames_expected"] > 0 and rec.get("frames_in_file") == rec["frames_expected"],
+            {"expected": rec.get("frames_expected"), "actual": rec.get("frames_in_file")},
+            "frames_in_file == frames_expected > 0",
+        ),
+        "sync_ok": (
+            isinstance(sync, list),
+            all(r["ok"] for r in sync or []),
+            [r.get("offset_ms") for r in sync] if isinstance(sync, list) else None,
+            f"-{int(LEAD_MAX_S * 1000)}ms .. +{LAG_MAX_FRAMES} frame",
+        ),
+        "face_clear": (
+            known(qa, "face_covered_frames_over_2pct"),
+            qa.get("face_covered_frames_over_2pct") == 0 and (not qa.get("faces_measured") or qa.get("faces_covered_frames_over_2pct", 1) == 0),
+            {
                 "speaker_over_2pct": qa.get("face_covered_frames_over_2pct"),
                 "faces_measured": qa.get("faces_measured"),
                 "bystander_over_2pct": qa.get("faces_covered_frames_over_2pct"),
             },
-            "threshold": "<= 2% overlap across all face frames",
-        },
-        "inside_safe": {
-            "status": "PASS" if g["inside_safe"] else "FAIL",
-            "applicable": True,
-            "measured": qa.get("graphics_px_outside_safe_max"),
-            "threshold": "0 opaque pixels outside aspect safe rect",
-        },
-        "loudness_in_band": {
-            "status": "SKIPPED" if silent_allowed else ("PASS" if g["loudness_in_band"] else "FAIL"),
-            "applicable": not silent_allowed,
-            "measured": {"lufs": rec.get("loudness_lufs"), "true_peak_dbtp": rec.get("true_peak_dbtp")},
-            "threshold": "skipped (--allow-silent)" if silent_allowed else f"-16.0..-12.0 LUFS and <= {TRUE_PEAK_MAX} dBTP",
-        },
-        "no_black_or_freeze": {
-            "status": "PASS" if g["no_black_or_freeze"] else "FAIL",
-            "applicable": True,
-            "measured": rec.get("black_or_freeze_events"),
-            "threshold": "0 unplanned black or freeze events",
-        },
-        "no_flash_hazard": {
-            "status": "PASS" if g["no_flash_hazard"] else "FAIL",
-            "applicable": True,
-            "measured": fl.get("verdict"),
-            "threshold": "BT.1702-3 / WCAG 2.2 SC 2.3.1 screening PASS",
-        },
-        "speech_dominant": {
-            "status": "PASS" if g["speech_dominant"] else "FAIL",
-            "applicable": speech_applicable,
-            "measured": rec.get("speech_minus_sfx_lu") if speech_applicable else rec.get("n_words"),
-            "threshold": f">= +{SPEECH_OVER_SFX_MIN_LU} LU over SFX+music (or n_words==0 when silent)",
-        },
-        "no_black_edges": {
-            "status": "PASS" if g["no_black_edges"] else "FAIL",
-            "applicable": True,
-            "measured": rec.get("camera_edge_frames"),
-            "threshold": "0 frames showing affine overscan border",
-        },
-        "uncluttered": {
-            "status": "PASS" if g["uncluttered"] else "FAIL",
-            "applicable": True,
-            "measured": rec.get("max_concurrent_graphics"),
-            "threshold": f"<= {MAX_CONCURRENT} concurrent overlays",
-        },
-        "text_readable": {
-            "status": "PASS" if g["text_readable"] else "FAIL",
-            "applicable": True,
-            "measured": txt.get("min_px") if isinstance(txt, dict) else None,
-            "threshold": f">= {txt.get('required_px')} px on short edge" if isinstance(txt, dict) else ">= 30 px at 1080p",
-        },
+            "<= 2% overlap across all face frames",
+        ),
+        "inside_safe": (
+            known(qa, "graphics_px_outside_safe_max"),
+            qa.get("graphics_px_outside_safe_max") == 0,
+            qa.get("graphics_px_outside_safe_max"),
+            "0 opaque pixels outside aspect safe rect",
+        ),
+        "loudness_in_band": (
+            "loudness_lufs" in rec,  # None is a result: there is no sound
+            silent_allowed or (known(rec, "loudness_lufs", "true_peak_dbtp") and -16.0 <= rec["loudness_lufs"] <= -12.0 and rec["true_peak_dbtp"] <= TRUE_PEAK_MAX),
+            {"lufs": rec.get("loudness_lufs"), "true_peak_dbtp": rec.get("true_peak_dbtp")},
+            "skipped (--allow-silent)" if silent_allowed else f"-16.0..-12.0 LUFS and <= {TRUE_PEAK_MAX} dBTP",
+        ),
+        "no_black_or_freeze": (known(rec, "black_or_freeze_events"), rec.get("black_or_freeze_events") == 0, rec.get("black_or_freeze_events"), "0 unplanned black or freeze events"),
+        "no_flash_hazard": (known(fl, "verdict"), fl.get("verdict") == "PASS", fl.get("verdict"), "BT.1702-3 / WCAG 2.2 SC 2.3.1 screening PASS"),
+        "speech_dominant": (
+            known(rec, "has_speech") and (not speech_applicable or "speech_minus_sfx_lu" in rec),
+            (rec.get("speech_minus_sfx_lu") or -99.0) >= SPEECH_OVER_SFX_MIN_LU if speech_applicable else rec.get("n_words") == 0,
+            rec.get("speech_minus_sfx_lu") if speech_applicable else rec.get("n_words"),
+            f">= +{SPEECH_OVER_SFX_MIN_LU} LU over SFX+music (or n_words==0 when silent)",
+        ),
+        "no_black_edges": (known(rec, "camera_edge_frames"), rec.get("camera_edge_frames") == 0, rec.get("camera_edge_frames"), "0 frames showing affine overscan border"),
+        "uncluttered": (
+            known(rec, "max_concurrent_graphics"),
+            (rec.get("max_concurrent_graphics") or 0) <= MAX_CONCURRENT and not rec.get("covering"),
+            rec.get("max_concurrent_graphics"),
+            f"<= {MAX_CONCURRENT} concurrent overlays, no two panels over each other",
+        ),
+        "text_readable": (
+            bool(txt),
+            (txt.get("min_px") is None or txt["min_px"] >= txt["required_px"]) and not txt.get("clipped"),
+            txt.get("min_px"),
+            f">= {txt.get('required_px')} px on short edge and no text cut off" if txt else ">= 30 px at 1080p",
+        ),
     }
-
-    warnings = [w for w in (rec.get("warnings") or []) if not w.startswith(("face_clear:", "loudness_in_band:"))]
-    if not qa.get("faces_measured"):
-        warnings.append("face_clear: faces not measured; passer-by check did not run")
-    elif qa.get("faces_found") == 0:
-        warnings.append("face_clear: face detector found no face; treat as unmeasured")
-    if silent_allowed:
-        warnings.append("loudness_in_band: skipped under allow_silent (no audio stream)")
-    gate_map = {k: "PASS" if v else "FAIL" for k, v in g.items()}
+    gate_map = {name: ("PASS" if good else "FAIL") if measured else "NOT_RUN" for name, (measured, good, _, _) in checks.items()}
     if silent_allowed:
         gate_map["loudness_in_band"] = "SKIPPED"
-    ok_status = "OFFLINE_VERIFIED_WITH_SKIPS" if silent_allowed else "OFFLINE_VERIFIED"
+    applicable = {"speech_dominant": speech_applicable, "loudness_in_band": not silent_allowed}
+    details = {
+        name: {"status": gate_map[name], "applicable": applicable.get(name, True), "measured": measured, "threshold": allowed}
+        for name, (_, _, measured, allowed) in checks.items()
+    }
+
+    reasons = [f"{name}: {why}" for name, status in gate_map.items() if status == "FAIL" for why in why_failed(rec, name)]
+    not_run = [name for name, status in gate_map.items() if status == "NOT_RUN"]
+    if not_run and gate_map["plan_valid"] == "FAIL":
+        reasons.append("The other checks did not run, because no video was made.")
+    else:
+        reasons += [f"{name}: this check did not run, so it does not count as passed. Build the video again" for name in not_run]
+
+    warnings = [w for w in (rec.get("warnings") or []) if not w.startswith(("face_clear:", "loudness_in_band:"))]
+    if gate_map["face_clear"] != "NOT_RUN":
+        if not qa.get("faces_measured"):
+            warnings.append("face_clear: faces not measured; passer-by check did not run")
+        elif qa.get("faces_found") == 0:
+            warnings.append("face_clear: face detector found no face; treat as unmeasured")
+    if silent_allowed:
+        warnings.append("loudness_in_band: skipped under allow_silent (no audio stream)")
+    passed = set(gate_map.values()) <= {"PASS", "SKIPPED"}
     return {
         "gates": gate_map,
         "gate_details": details,
         "verification_scope": "offline_automated",
-        "status": ok_status if all(g.values()) else "FAIL",
+        "status": ("OFFLINE_VERIFIED_WITH_SKIPS" if silent_allowed else "OFFLINE_VERIFIED") if passed else "FAIL",
+        "reasons": reasons,
         "warnings": warnings,
     }

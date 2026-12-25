@@ -22,13 +22,16 @@ def _frame_numbers(times: list[float], fps: float, n_frames: int) -> list[int]:
     return [min(n_frames - 1, round(t * fps)) for t in times]
 
 
-def still(work: Path, plan_path: Path, t: float, out: Path) -> Path:
+def still(work: Path, plan_path: Path, t: float, out: Path, notes: list[str] | None = None) -> Path:
     """Draw one frame. OUT is the file when it ends in .png, otherwise the folder for it."""
-    return still_batch(work, plan_path, [t], out)[0]
+    return still_batch(work, plan_path, [t], out, notes=notes)[0]
 
 
-def still_batch(work: Path, plan_path: Path, times: list[float], out_dir: Path, prefix: str = "still") -> list[Path]:
-    """Draw several frames with one browser start, for example to approve a plan before the full build."""
+def still_batch(work: Path, plan_path: Path, times: list[float], out_dir: Path, prefix: str = "still", notes: list[str] | None = None) -> list[Path]:
+    """Draw several frames with one browser start, for example to approve a plan before the full build.
+
+    NOTES gets a sentence for every text that is cut off or too small and for panels that cover each other: the build would fail on them.
+    """
     out_dir = out_dir.resolve()
     one_file = out_dir.suffix.lower() == ".png" and not out_dir.is_dir()
     if one_file and len(times) > 1:
@@ -39,7 +42,9 @@ def still_batch(work: Path, plan_path: Path, times: list[float], out_dir: Path, 
     plan, fps = job.plan, job.plan["fps"]
     numbers = _frame_numbers(times, fps, len(job.frames))
     preflight.require_renderer()
-    build.draw_layers(job, "still_layers", "plan_runtime_still.json", [i / fps for i in numbers])
+    drawn = build.draw_layers(job, "still_layers", "plan_runtime_still.json", [i / fps for i in numbers])
+    if notes is not None:
+        notes += [*core.why_failed(drawn, "text_readable"), *core.why_failed(drawn, "uncluttered")]
     cuts = core.freeze_cuts(plan.get("transitions"), job.frames, job.mattes, fps, plan.get("grade"))
     (out_dir.parent if one_file else out_dir).mkdir(parents=True, exist_ok=True)
     written: list[Path] = []

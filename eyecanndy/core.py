@@ -443,6 +443,10 @@ def _validate_flagship_elements(el: dict, i: str, errs: list[str]) -> None:
         cards = el.get("cards")
         if not (isinstance(cards, list) and cards and all(isinstance(c, dict) and isinstance(c.get("title"), str) for c in cards)):
             errs.append(f"{i}: orbit_cards cards must be a non-empty list with title")
+        elif any("t" in c for c in cards):
+            times = [c.get("t") for c in cards]
+            if not all(_num(t) for t in times) or any(b - a < 0.5 for a, b in itertools.pairwise(times)):
+                errs.append(f"{i}: when a card has t, every card needs one, at least 0.5 s after the card before it")
     elif tp == "ad_widget":
         if not _one_of(el.get("widget"), AD_WIDGET_KINDS):
             errs.append(f"{i}: ad_widget.widget must be one of {sorted(AD_WIDGET_KINDS)}")

@@ -32,6 +32,7 @@ from eyecanndy import (
     review,
     station,
     still,
+    subtitles,
 )
 from eyecanndy.build import _check_approval, build
 from eyecanndy.errors import UserError
@@ -500,10 +501,19 @@ def still_times(plan: dict) -> list[float]:
     shown = {min(frame(max(0.05, duration * q)), frame(duration - 0.05)) for q in (0.12, 0.40, 0.72)}
     kinds: dict[str, list[tuple[int, int]]] = {}
     for e in plan["elements"]:
-        kinds.setdefault(re.sub(r"\d+", "", str(e.get("id"))), []).append(complete(e))
+        stops = [c["t"] for c in e.get("cards") or [] if isinstance(c.get("t"), (int, float))]
+        for k, t in enumerate(stops):  # a deck shows one card at a time, and every fact is looked at
+            until = stops[k + 1] - 0.35 if k + 1 < len(stops) else e["t_out"] - e.get("dur_out", 0.28)
+            kinds[f"{e['id']} {k}"] = [(frame(t + (0.4 if k == 0 else 0)) + 1, frame(until))]
+        if not stops:
+            kinds.setdefault(re.sub(r"\d+", "", str(e.get("id"))), []).append(complete(e))
     for spans in kinds.values():
         if not any(a <= f <= b for a, b in spans for f in shown):
             shown.add(max(spans, key=lambda span: span[1] - span[0])[1])
+    for f in sorted(shown):  # no two pictures of nearly the same moment, unless both are needed
+        rest = shown - {f}
+        if any(abs(f - g) < 0.5 * fps for g in rest) and all(any(a <= g <= b for a, b in spans for g in rest) for spans in kinds.values()):
+            shown = rest
     return [f / fps for f in sorted(shown)]
 
 
@@ -598,6 +608,7 @@ def run(
     allow_silent: bool = False,
     whisper: str | None = None,
     language: str | None = None,
+    words_path: Path | None = None,
 ) -> dict:
     """Edit one recording. `fmt`, `transition` and `music_src` are explicit choices and win over the brief."""
     from eyecanndy.prep import prep
@@ -607,6 +618,11 @@ def run(
     info = media.probe(raw)
     picture = picture_filter(info)
     _check_window(info, start, end)
+    given = None
+    if words_path:
+        given = autocut.read_words(words_path, min(info.duration_s or math.inf, math.inf if end is None else end) - start)
+        if not given:
+            raise UserError(f"{words_path} has no words. For footage without speech, pass --broll.")
     if rounds < 1:
         raise UserError(f"--rounds must be at least 1, got {rounds}")
     profile = _read_object(profile_path, "profile")
@@ -644,7 +660,11 @@ def run(
         profile["year"] = year
 
     speech: dict | None = None
-    if not broll:
+    if given:
+        words = given
+        speech = {"words_from": words_path.name, "language": language, "words": len(words)}
+        (out / "raw_words.json").write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
+    elif not broll:
         pcm = pcm16k(raw, start, end)
         raw_words = transcribe(raw, whisper, pcm, **({"language": language} if language else {}))
         speech = {"model": getattr(raw_words, "model", None) or whisper, "language": getattr(raw_words, "language", None) or language, "words": len(raw_words)}
@@ -702,7 +722,7 @@ def run(
         if broll:
             prep(*prep_args, fps=fps, broll=True)
         else:
-            prep(*prep_args, speech["model"], None, speech["language"], fps=fps)
+            prep(*prep_args, fps=fps, words=plan_words(cut))
     cut_words = plan_words(cut)
     mattes = sorted((work / "matte").glob("*.png"))
     if not mattes:
@@ -737,6 +757,7 @@ def run(
     if by_approval and (why := _check_approval(out / "stills_approval.json", hashlib.sha256(plan_text.encode("utf-8")).hexdigest())):
         raise _approval_outdated(out, why)
     (work / "words.json").write_text(json.dumps(cut_words, ensure_ascii=False), encoding="utf-8")
+    subtitles.write(cut_words, out)
     (work / SOURCE_KEY).write_text(json.dumps(key, indent=1), encoding="utf-8")
     plan_path.write_text(plan_text, encoding="utf-8")
     made = {
@@ -878,6 +899,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--allow-silent", action="store_true", help="accept a video without any sound")
     ap.add_argument("--language", help="language that is spoken, for example tr or en; without it the language is detected")
     ap.add_argument("--whisper", metavar="MODEL", help="speech model, for example small or large-v3-turbo; default: your saved setting")
+    ap.add_argument("--words", type=Path, metavar="FILE", help="use this word list and recognise no speech, for example OUT/raw_words.json after you corrected a word")
     ap.add_argument("--start", type=float, default=0.0, help="use the recording from this second")
     ap.add_argument("--end", type=float, help="use the recording up to this second")
     ap.add_argument("--size", help="WIDTHxHEIGHT; default: the size of the preset, 1080x1920 for most")
@@ -889,15 +911,17 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if not (a.raw and a.out):
         ap.error("RAW and OUT_DIR are needed")
+    if a.words and a.broll:
+        ap.error("--words is for footage with speech, --broll for footage without it. Use one of them")
     brief = atlas_bridge.parse_direction(read_brief(a.yon)) if a.yon else {}
     fmt = a.format or brief.get("format") or autoplan.suggest(a.niche or "creator")[0]
     card = _read_object(a.card, "card") if a.card else None
     if not a.broll:
         media.probe(a.raw)  # a wrong path is said before the large download that require_ml may ask for
-        preflight.require_ml()
+        preflight.require_ml(speech=not a.words)
     rec = run(
         a.raw, a.out, a.start, a.end, a.size, a.profile, a.rounds, fmt, card, a.music, a.transition, a.yon, a.stills_only,
-        broll=a.broll, allow_silent=a.allow_silent, whisper=a.whisper, language=a.language.strip().lower() if a.language else None,
+        broll=a.broll, allow_silent=a.allow_silent, whisper=a.whisper, language=a.language.strip().lower() if a.language else None, words_path=a.words,
     )
     keys = ("status", "plan_errors", "reasons", "warnings", "rounds", "output", "receipt", "stills_sheet", "approval_html")
     print(json.dumps({k: rec[k] for k in keys if k in rec}, ensure_ascii=False))

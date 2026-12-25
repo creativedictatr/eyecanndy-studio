@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: file:; font-src 'self' data: file:; style-src 'self' 'unsafe-inline'; script-src 'sha256-NbxwpKcgPAmbG15/sED5z0JZSa1UGF4yad5BP6stfE4='; img-src 'self' data: file:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: file:; font-src 'self' data: file:; style-src 'self' 'unsafe-inline'; script-src 'sha256-GCCeliTgBix8yfE9q9pUMseVIEZco/eDoqUcZnovJ9w='; img-src 'self' data: file:;">
 <title>Eyecanndy Studio Compositor</title>
 <style>
 @font-face {
@@ -680,8 +680,17 @@ function mountElement(el, layer, stage) {
       }
       fitText(node);
     };
+    // With a time on every card the deck stops at each one: only the card in front has text, the others are plain and give depth.
+    const stops = cards.length && cards.every(c => Number.isFinite(c.t)) ? cards.map(c => c.t) : null;
+    const zoom = el.zoom || 1;
+    const turned = (tm) => {
+      let k = 0;
+      while (k + 1 < stops.length && tm >= stops[k + 1]) k++;
+      const u = k + 1 < stops.length ? clamp((tm - (stops[k + 1] - 0.35)) / 0.35, 0, 1) : 0;
+      return k + u * u * (3 - 2 * u);
+    };
     updater = (tm) => {
-      const phase = (tm - el.t_in) * speed;
+      const phase = stops ? -turned(tm) / stops.length * Math.PI * 2 : (tm - el.t_in) * speed;
       const frontTarget = layer === 'front';
       domCards.forEach((box, idx) => {
         const th = phase + (idx / Math.max(1, cards.length)) * Math.PI * 2;
@@ -690,8 +699,9 @@ function mountElement(el, layer, stage) {
         const match = el.layer !== 'both' || isFront === frontTarget;
         const ox = rad * sin;
         const oy = rad * tilt * cos;
-        const sc = lerp(0.76, 1.06, (cos + 1) / 2);
-        box.style.opacity = match ? String(lerp(0.65, 1.0, (cos + 1) / 2)) : '0';
+        const sc = lerp(0.76, 1.06, (cos + 1) / 2) * zoom;
+        box.style.opacity = match ? String(lerp(stops ? 0.35 : 0.65, 1.0, (cos + 1) / 2)) : '0';
+        if (stops) for (const part of box.children) part.style.opacity = String(clamp((cos - 0.55) / 0.4, 0, 1));
         box.style.zIndex = String(Math.round((cos + 1) * 50));
         box.style.transform = `translate(-50%,-50%) translate3d(${ox.toFixed(1)}px,${oy.toFixed(1)}px,0) scale(${sc.toFixed(3)}) rotateY(${(sin * -16).toFixed(1)}deg)`;
       });

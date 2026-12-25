@@ -181,7 +181,7 @@ COMMANDS: dict[str, Command] = {
     "studio": Command(studio.main, "open the preset library, or run saved choices"),
     "compare": Command(parity.main, "compare two renders frame by frame"),
     "analyze": Command(rea_bridge.main, "turn a video breakdown into a plan (needs the separate rea-video program)"),
-    "skills": Command(skills_cli.main, "install the three agent skills"),
+    "skills": Command(skills_cli.main, "install the four agent skills"),
     "doctor": Command(lambda rest: station.main(["doctor", *rest]), "show what is installed and what is missing"),
     "fetch-faces": Command(lambda rest: faces.main(["fetch", *rest]), "download the face finder model"),
 }

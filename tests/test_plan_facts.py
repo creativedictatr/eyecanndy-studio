@@ -13,7 +13,7 @@ import pytest
 from PIL import ImageChops
 from test_plan_text import draw
 
-from eyecanndy import atlas_bridge, autoplan, core
+from eyecanndy import atlas_bridge, autoedit, autoplan, core
 from eyecanndy.errors import UserError
 
 parse = atlas_bridge.parse_direction
@@ -367,11 +367,8 @@ def test_realtor_uses_the_language_of_the_listing_and_adds_no_claims() -> None:
 
 def test_every_card_comes_to_the_front_once() -> None:
     deck = next(e for e in plan_for("realtor_3d", LISTING["en"], seconds=24)["elements"] if e["type"] == "orbit_cards")
-    n, seconds = len(deck["cards"]), deck["t_out"] - deck["t_in"]
-    for k in range(n):
-        turned = -deck["speed"] * seconds
-        assert 0 <= 2 * 3.14159 * k / n <= turned < 2 * 3.1416, (k, turned)
-    assert seconds >= 0.9 * n
+    stops = [c["t"] for c in deck["cards"]]
+    assert stops[0] == deck["t_in"] and all(b - a >= 0.9 for a, b in itertools.pairwise([*stops, deck["t_out"]]))
 
 
 def test_realtor_names_what_does_not_fit_and_keeps_the_phone() -> None:
@@ -521,3 +518,26 @@ def test_no_panel_leaves_the_safe_area_while_it_comes_stays_or_goes(size, tmp_pa
         both = ImageChops.lighter(back.getchannel("A"), front.getchannel("A"))
         px = core.outside_safe(core.camera_alpha(both, p["camera"], t), tuple(p["qa"]["safe"]))
         assert px == 0, (p["format"], t, px, [e["id"] for e in p["elements"] if e["t_in"] <= t < e["t_out"]])
+
+
+NOT_SHOWN = {"id", "font", "style", "type", "layer", "preset", "mode", "gradient", "glow", "tint", "color", "accent"}
+
+
+def _shown(value: object) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for k, v in value.items() if k not in NOT_SHOWN for s in _shown(v)]
+    return [s for v in value for s in _shown(v)] if isinstance(value, list) else []
+
+
+@pytest.mark.parametrize("spoken", [True, False])
+@pytest.mark.parametrize("fmt", sorted(autoplan.FORMATS))
+def test_no_preset_shows_a_word_that_nobody_said(fmt: str, spoken: bool) -> None:
+    said = "We bake bread by hand every morning. Our kitchen opens at seven and closes when the last loaf is gone." if spoken else ""
+    words = [{"w": w, "t0": round(0.3 + i * 0.35, 2), "t1": round(0.6 + i * 0.35, 2)} for i, w in enumerate(said.split())]
+    w, h = autoedit.default_size(fmt)
+    plan = autoplan.make_plan(words, 270, 30.0, (w, h), autoedit._default_person(w, h), {}, [], explicit={"format": fmt})
+    known = set(re.findall(r"\w+", said.casefold()))
+    assert [s for e in plan["elements"] for s in _shown(e) if not set(re.findall(r"\w+", s.casefold())) <= known] == []
+    assert bool(plan["elements"]) == spoken

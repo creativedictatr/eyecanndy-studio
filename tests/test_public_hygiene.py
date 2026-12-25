@@ -19,11 +19,9 @@ FORBIDDEN_PATTERNS = (
     ("internal-ledger", re.compile(r"\bS0\d-M\d\b")),
     # Reviewers and private files of the atlas source. Joined from parts, so that this file does not name them.
     ("internal-review", re.compile(r"\b(?:" + "|".join(("j" + "ev", "coun" + "cil", "kon" + "sey", "opus" + "_cc")) + r")\b", re.IGNORECASE)),
+    ("internal-product", re.compile("frame" + "ops", re.IGNORECASE)),
     ("internal-file", re.compile("|".join(("kaynak" + "-gorsel", "wiki_" + "bosluk", "tools/" + "src_")), re.IGNORECASE)),
 )
-# Another product, without the name of the document that still carries it.
-INTERNAL_PRODUCT = re.compile("frame" + r"ops(?!_INTEGRATION\.md)", re.IGNORECASE)
-
 SCANNED_ROOTS = (
     "eyecanndy",
     "scripts",
@@ -46,6 +44,7 @@ SCANNED_ROOTS = (
 )
 
 TEXT_SUFFIXES = {".py", ".js", ".html", ".md", ".toml", ".sh", ".json", ".txt", ".yml", ".yaml", ""}
+PICTURES = {".claude-plugin/icon.png", "docs/images/property-tour.webp"}  # drawn by this project
 MEDIA_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".mov", ".mkv", ".wav", ".mp3", ".webm"}
 
 
@@ -90,11 +89,6 @@ def test_no_private_identifiers_in_public_code() -> None:
     assert hits == [], "\n".join(hits)
 
 
-def test_the_atlas_and_the_map_name_no_other_product() -> None:
-    files = [REPO_ROOT / "APP-MAP.md", *(REPO_ROOT / "atlas").iterdir()]
-    assert [p.name for p in files if INTERNAL_PRODUCT.search(p.read_text(encoding="utf-8"))] == []
-
-
 def test_no_media_or_cache_tracked_in_git() -> None:
     if (REPO_ROOT / ".git").exists():
         r = subprocess.run(["git", "-C", str(REPO_ROOT), "ls-files"], capture_output=True, text=True, check=True)
@@ -105,7 +99,7 @@ def test_no_media_or_cache_tracked_in_git() -> None:
             for p in REPO_ROOT.rglob("*")
             if p.is_file() and "__pycache__" not in p.parts and ".pytest_cache" not in p.parts
         ]
-    bad = [f for f in paths if f.startswith(".cache/") or Path(f).suffix.lower() in MEDIA_EXTS]
+    bad = [f for f in paths if f.startswith(".cache/") or (Path(f).suffix.lower() in MEDIA_EXTS and f not in PICTURES)]
     assert bad == [], f"Media or cache files present: {bad}"
 
 

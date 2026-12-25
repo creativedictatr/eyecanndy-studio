@@ -5,17 +5,26 @@
     "url": "https://github.com/creativedictatr"
   },
   "metadata": {
-    "description": "Eyecanndy Studio: 227-entry audited film-technique atlas, 83 runnable FFmpeg effects, real-estate 3D tour builder, deterministic Chromium compositor, and standalone SDR video QC.",
-    "version": "2.2.0"
+    "description": "Eyecanndy Studio: check, edit and finish short videos on your own computer.",
+    "version": "2.3.0"
   },
   "plugins": [
     {
       "name": "eyecanndy-studio",
       "source": "./",
-      "description": "Bundles three agent skills (eyecanndy-studio, eyecanndy-effects, eyecanndy-realtor) backed by the Eyecanndy CLI, 227-technique atlas, 83 executable FFmpeg routes, multi-room B-roll tour assembly, and WCAG/EBU R128 QC.",
-      "version": "2.2.0",
+      "description": "Checks a finished video before you publish it (flashing, loudness, missing sound, black and frozen parts). Also applies ready FFmpeg effects, makes property tours and cuts talking-head clips. Four skills: eyecanndy-qc, eyecanndy-studio, eyecanndy-effects, eyecanndy-realtor.",
+      "version": "2.3.0",
       "category": "video",
-      "keywords": ["video-editing", "film-techniques", "ffmpeg", "real-estate-video", "video-qc", "wcag", "davinci-resolve"]
+      "keywords": [
+        "video-qc",
+        "photosensitivity",
+        "loudness",
+        "video-editing",
+        "ffmpeg",
+        "captions",
+        "real-estate-video",
+        "davinci-resolve"
+      ]
     }
   ]
 }

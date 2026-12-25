@@ -13,7 +13,7 @@ usage() {
 Usage: bash scripts/install.sh [--ml] [--link-skills]
 
   --ml           also add speech recognition and person cut-outs (faster-whisper, rembg, onnxruntime)
-  --link-skills  also link the three agent skills into ~/.agents, ~/.claude, ~/.codex and ~/.gemini
+  --link-skills  also link the four agent skills into ~/.agents, ~/.claude, ~/.codex and ~/.gemini
   -h, --help     show this text
 
 Everything goes into ~/.eyecanndy, or into the folder that EYECANNDY_HOME names.

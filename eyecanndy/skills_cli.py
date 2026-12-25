@@ -95,7 +95,7 @@ def list_skills(root: Path | None = None) -> list[dict[str, Any]]:
                 "files": files,
             }
         )
-    order = {"eyecanndy-studio": 0, "eyecanndy-effects": 1, "eyecanndy-realtor": 2}
+    order = {"eyecanndy-studio": 0, "eyecanndy-effects": 1, "eyecanndy-realtor": 2, "eyecanndy-qc": 3}
     out.sort(key=lambda s: (order.get(s["dir"], 99), s["dir"]))
     return out
 
@@ -378,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
     ls.add_argument("--json", action="store_true", help="accepted for compatibility (JSON output is always emitted)")
 
     pt = sub.add_parser("path", help="print filesystem path to bundled skills root or named skill")
-    pt.add_argument("name", nargs="?", help="one skill (default: the folder of all three)")
+    pt.add_argument("name", nargs="?", help="one skill (default: the folder of all of them)")
 
     places = "agents | claude | codex | antigravity | all | a path such as ./skills"
     inst = sub.add_parser("install", help="put links to the bundled skills, or copies with --copy, into the folder of an AI tool")

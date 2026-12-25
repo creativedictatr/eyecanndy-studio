@@ -24,9 +24,9 @@ def missing_ml() -> list[str]:
     return [name for module, name in ML_MODULES.items() if importlib.util.find_spec(module) is None]
 
 
-def require_ml(why: str = "Editing a talking head") -> None:
+def require_ml(why: str = "Editing a talking head", *, speech: bool = True) -> None:
     """Speech and person cut-out need the optional machine learning parts."""
-    missing = missing_ml()
+    missing = [name for name in missing_ml() if speech or name != "faster-whisper"]
     if missing:
         raise UserError(f"{why} needs {', '.join(missing)}. Install: {ml_install_command()}. For footage without speech, pass --broll instead.")
 

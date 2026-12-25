@@ -8,21 +8,25 @@ What a `listing.md` may say, and what `eyecanndy realtor` and the `realtor_3d` p
 
 | Purpose | Accepted keys | Example | Where it appears |
 |---|---|---|---|
-| Preset | `Format`, `Biçim`, `Template` | `Format: realtor_3d` | The 3D property look |
-| Title | `Headline`, `Başlık` | `Headline: Bosphorus Duplex` | Glass ribbon, and the ring of letters at the start |
+| Preset | `Format`, `Biçim`, `Template` | `Format: realtor_3d` | The property look with turning cards |
+| Title | `Headline`, `Başlık` | `Headline: Bosphorus Duplex` | 3D letters at the start |
 | Price | `Price`, `Fiyat` | `Price: $420,000` | Card |
 | Area | `Area`, `Metrekare`, `m2`, `Alan`, `sqft` | `Area: 145 m²` | Card |
 | Layout | `Rooms`, `Oda`, `Layout`, `Plan` | `Rooms: 3+1` | Card |
 | Location | `Location`, `Konum`, `District`, `Semt`, `İlçe` | `Location: Urla` | Card |
-| Floor | `Floor`, `Kat` | `Floor: 4th Floor` | Card, when one of the four places is free |
-| Features | `Features`, `Özellikler`, `Highlights` | `Features: Smart Home, Sea View` | Cards, when places are free |
-| Own cards | `Cards`, `Kartlar` | `Cards: Lot: 500 m² [Land] \| Price: 18M TL [Ask]` | Replace the cards above, at most four |
+| Floor | `Floor`, `Kat` | `Floor: 4th Floor` | Card when one of the four places is free, otherwise a line of text after the cards |
+| Features | `Features`, `Özellikler`, `Highlights` | `Features: Smart Home, Sea View` | Like Floor |
+| Own cards | `Cards`, `Kartlar` | `Cards: Lot: 500 m² [Land] \| Price: 18M TL [Ask]` | Come before the facts above |
 | Room names | `Callouts`, `Odalar`, `Rooms Timeline` | `Callouts: 0.3=Exterior, 2.5=Living Room, 5.0=Terrace` | One label at a time at the top, from the second given |
-| Contact | `CTA`, `İletişim`, `Agent`, `Danışman`, `Phone`, `Telefon` | `CTA: Book Viewing`, `Phone: +90 555 000 0000` | Closing line at the end, in a video of at least 2.2 seconds |
+| Contact | `CTA`, `İletişim`, `Agent`, `Danışman`, `Phone`, `Telefon` | `CTA: Book Viewing`, `Phone: +90 555 000 0000` | At the end |
 | Transition | `Transition`, `Geçiş` | `Transition: whip` | Between the rooms: `whip`, `wipe`, `fade` or `cut` |
 | Music | `Music`, `Müzik` | `Music: synth` or `Music: music/ambient.mp3` | Under the whole video, at -14 LUFS |
 
-**Four cards.** There is room for four facts. They are taken in this order: Price, Area, Rooms, Location, Floor, Features. With the first four filled in, Floor and Features are not shown. To choose other facts, write a `Cards:` line.
+**One fact at a time.** Up to four facts are cards. The deck stops at each card, and only the card in front has text. They come in this order: Price, Area, Rooms, Location, Floor, Features. What finds no card follows as lines of text. To choose the first ones yourself, write a `Cards:` line.
+
+**Time.** A listing with everything filled in needs about 12 seconds. In a shorter tour the headline, the first cards and the contact are kept. A warning names each line that found no room.
+
+**Long text** takes a second line. It is never cut.
 
 **Flags win.** `--transition` and `--music` win over the listing, and the listing wins over the defaults (`whip`, no music).
 
@@ -45,8 +49,8 @@ After the pictures are approved (`"status": "approved"` in `stills_approval.json
 
 ## 3. Quality and honesty
 
-- **Never more than four graphics at once:** the ring of letters, then the cards, and one label at a time at the top.
-- **Safe zones:** in 9:16 the upper 14 % and the lower 20 % stay free for the buttons of the apps. Keep the headline under 36 characters and room names under 28.
+- **One place for the facts:** headline, cards and contact follow one another in the middle, and a room name stands above them.
+- **Safe area:** in 9:16 all text stays between 15 % and 65 % of the height, clear of the buttons and captions of TikTok, Reels and Shorts.
 - **Sound:** speech stays at least 6 LU above the music. The finished video measures between -16 and -12 LUFS with peaks up to -1 dBTP. Pass `--allow-silent` for a video that is meant to be silent.
-- **Flashing:** the check covers brightness and red flashes in normal video. It does not replace a certified flash test for broadcast.
+- **Flashing:** the check covers brightness and red flashes in normal video. It is a screening aid and no certificate.
 - **No invented facts:** write only sizes, prices, energy ratings, yields and claims about the area that the owner confirmed.

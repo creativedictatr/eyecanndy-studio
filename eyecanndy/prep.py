@@ -25,14 +25,16 @@ def prep(
     language: str | None = None,
     fps: float = 30,
     broll: bool = False,
+    words: list[dict] | None = None,
 ) -> dict:
     import numpy as np
     from PIL import Image, ImageFilter
 
     if not broll:
-        preflight.require_ml()
-        from faster_whisper import WhisperModel
+        preflight.require_ml(speech=words is None)
         from rembg import new_session, remove
+    if not broll and words is None:
+        from faster_whisper import WhisperModel
 
         from eyecanndy.autoedit import pcm16k, screen_asr
 
@@ -86,9 +88,12 @@ def prep(
     if broll:
         words_file.write_text("[]", encoding="utf-8")
         receipt["asr"] = {"skipped": True, "reason": "broll", "words": 0, "warnings": []}
+    elif words is not None:
+        words_file.write_text(json.dumps(words, indent=1), encoding="utf-8")
+        receipt["asr"] = {"skipped": True, "reason": "the words were given", "words": len(words), "warnings": []}
     else:
         t0 = time.time()
-        if cfg["whisper"]["device"] == "cuda" or cfg["matte"]["providers"][0] != "CPUExecutionProvider":
+        if cfg["whisper"]["device"] == "cuda":
             station.cuda_preload()
         whisper = whisper or cfg["whisper"]["model"]
         model = WhisperModel(whisper, device=cfg["whisper"]["device"], compute_type=cfg["whisper"]["compute_type"])
@@ -130,6 +135,8 @@ def prep(
             blank_matte.save(mattes / f.name)
         receipt["matte"] = {"mode": "broll_empty", "frames": len(files)}
     else:
+        if cfg["matte"]["providers"][0] != "CPUExecutionProvider":
+            station.cuda_preload()
         matte_model = matte_model or cfg["matte"]["model"]
         try:
             session = new_session(matte_model, providers=cfg["matte"]["providers"])

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import itertools
 import json
 import re
 import shlex
@@ -81,9 +82,9 @@ def speech(monkeypatch):
         calls.update(model=model_name, language=language, pcm=pcm)
         return autoedit.Transcript(calls["words"], model=model_name or "small", language=language or "en")
 
-    def prep(src, work, start, end, size, crop, fc, whisper=None, matte_model=None, language=None, fps=30.0):
+    def prep(src, work, start, end, size, crop, fc, whisper=None, matte_model=None, language=None, fps=30.0, words=None):
         calls["prep"] += 1
-        calls.update(prep_whisper=whisper, prep_language=language)
+        calls.update(prep_words=words)
         w, h = (int(v) for v in size.split("x"))
         matte = Image.new("L", (w, h), 0)
         ImageDraw.Draw(matte).rectangle([w // 4, h // 4, w - w // 4, h - 10], fill=255)
@@ -267,11 +268,11 @@ def test_the_command_takes_preset_and_size_from_the_brief(tmp_path: Path, no_bro
     assert [(a[4], a[7]) for a in seen] == [(None, "podcast_16x9"), (None, "story"), (None, "podcast_16x9"), ("200x320", "kinetic")]
 
 
-def test_speech_options_reach_both_speech_steps_and_the_receipt(tmp_path: Path, no_browser, speech) -> None:
+def test_speech_options_reach_the_recognition_and_the_receipt(tmp_path: Path, no_browser, speech) -> None:
     clip = _clip(tmp_path / "a.mp4", sound=True)
     rec = _run(clip, tmp_path / "out", broll=False, whisper="medium", language="tr")
     assert (speech["model"], speech["language"]) == ("medium", "tr")
-    assert (speech["prep_whisper"], speech["prep_language"]) == ("medium", "tr")
+    assert [w["w"] for w in speech["prep_words"]] == ["Build", "Verified"], "the preparation does not listen a second time"
     assert rec["speech"] == {"model": "medium", "language": "tr", "words": 2}
     assert "a remark of the preparation" in rec["warnings"]
 
@@ -549,6 +550,16 @@ def test_the_approval_pictures_show_every_kind_of_graphic(seconds: float) -> Non
     assert _kinds_shown(plan, times) == kinds
     assert times == sorted(set(times)) and len(times) <= 8
     assert all(abs(t * 30 - round(t * 30)) < 0.01 and 0 <= t < seconds for t in times), "each picture is a frame of the video"
+
+
+def test_the_approval_pictures_show_every_fact_and_no_moment_twice() -> None:
+    direction = {"headline": "House at the lake", "price": "$420,000", "area": "145 m²", "rooms": "3+1", "location": "Lake Road", "cta": "Book a viewing", "callouts": [{"t": 0.0, "label": "Exterior"}, {"t": 5.7, "label": "Lake View"}]}
+    plan = autoplan.make_plan([], 351, 30.0, (1080, 1920), autoedit._default_person(1080, 1920), {"format": "realtor_3d"}, direction=direction)
+    times = autoedit.still_times(plan)
+    deck = next(e for e in plan["elements"] if e["type"] == "orbit_cards")
+    stops = [c["t"] for c in deck["cards"]]
+    assert all(any(a <= t <= b - 0.3 for t in times) for a, b in zip(stops, [*stops[1:], deck["t_out"]], strict=True)), (stops, times)
+    assert all(b - a >= 0.5 for a, b in itertools.pairwise(times)), times
 
 
 def test_contact_sheet_holds_many_pictures(tmp_path: Path) -> None:

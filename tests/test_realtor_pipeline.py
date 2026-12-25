@@ -125,11 +125,10 @@ def test_realtor_3d_data_driven_cards_no_fabricated_specs_and_bounded_concurrenc
     assert vals_sp.get("Area") == "185 m²"
     assert "$950,000" in vals_sp.get("Price", "")
 
-    # 3. Empty words + empty direction produces neutral labels, never hardcoded 3+1/South/Direct
+    # 3. Without words and without a brief nothing is shown, and the plan says what to add
     plan_empty = autoplan.make_plan([], 90, 30.0, (1080, 1920), person, {"format": "realtor_3d"})
-    orb_empty = next(e for e in plan_empty["elements"] if e["type"] == "orbit_cards")
-    empty_vals = {c.get("value") for c in orb_empty["cards"]}
-    assert "3+1" not in empty_vals and "South" not in empty_vals and "Direct" not in empty_vals
+    assert plan_empty["elements"] == []
+    assert any("no brief and no speech" in w for w in plan_empty["warnings"])
 
     # 4. ad_pro respects Target override
     ad_dir = atlas_bridge.parse_direction("Format: ad_pro\nTarget: ₺2.5M\nWidgets: balance\n")

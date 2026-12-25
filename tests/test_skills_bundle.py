@@ -1,4 +1,4 @@
-"""Tests for bundled 3-skill suite, 227-entry catalog coverage, Claude plugin manifests, and skills CLI."""
+"""Tests for the bundled skills, 227-entry catalog coverage, Claude plugin manifests, and skills CLI."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from eyecanndy import __main__ as cli
 from eyecanndy import atlas_bridge, effects, skills_cli
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-EXPECTED_SKILLS = ("eyecanndy-studio", "eyecanndy-effects", "eyecanndy-realtor")
+EXPECTED_SKILLS = ("eyecanndy-studio", "eyecanndy-effects", "eyecanndy-realtor", "eyecanndy-qc")
 
 
 def _frontmatter(skill_md: Path) -> tuple[dict[str, str], str]:
@@ -30,7 +30,7 @@ def _frontmatter(skill_md: Path) -> tuple[dict[str, str], str]:
     return meta, m.group(2)
 
 
-def test_all_three_skills_meet_structure_and_catalog_coverage() -> None:
+def test_every_skill_meets_structure_and_catalog_coverage() -> None:
     listed = skills_cli.list_skills()
     assert tuple(s["dir"] for s in listed) == EXPECTED_SKILLS
 
@@ -95,6 +95,22 @@ def test_all_three_skills_meet_structure_and_catalog_coverage() -> None:
     assert "realtor_3d" in playbook.read_text(encoding="utf-8")
 
 
+def _fenced(skill: str) -> list[str]:
+    text = (REPO_ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+    blocks = re.findall(r"^ *```\w*\n(.*?)^ *```", text, re.DOTALL | re.MULTILINE)
+    return [ln.strip() for b in blocks for ln in b.replace("\\\n", " ").splitlines()]
+
+
+def test_the_skills_never_let_an_agent_approve_for_the_person() -> None:
+    for skill in ("eyecanndy-studio", "eyecanndy-realtor"):
+        text = " ".join((REPO_ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8").split())
+        assert "wait for a clear yes" in text.lower() and "Never approve on your own" in text, skill
+    lines = [ln for skill in EXPECTED_SKILLS for ln in _fenced(skill)]
+    builds = [ln for ln in lines if re.match(r"eyecanndy build\b", ln)]
+    assert builds and all("--require-approval" in ln for ln in builds), "a build without the approval file skips the person"
+    assert not [ln for ln in lines if "--allow-silent" in ln], "a silent video is a choice of the person, not an example to copy"
+
+
 def test_claude_plugin_manifests_valid_and_aligned() -> None:
     mp = REPO_ROOT / ".claude-plugin" / "marketplace.json"
     pj = REPO_ROOT / ".claude-plugin" / "plugin.json"
@@ -105,6 +121,7 @@ def test_claude_plugin_manifests_valid_and_aligned() -> None:
     assert plg["name"] == "eyecanndy-studio"
     assert plg["license"] == "MIT"
     assert plg["version"] == mkt["metadata"]["version"]
+    assert sorted(Path(rel).name for rel in plg["skills"]) == sorted(EXPECTED_SKILLS)
     for rel_skill in plg["skills"]:
         assert (REPO_ROOT / rel_skill / "SKILL.md").is_file()
 
@@ -112,12 +129,12 @@ def test_claude_plugin_manifests_valid_and_aligned() -> None:
 def test_skills_cli_install_copy_and_symlink(tmp_path: Path, capsys) -> None:
     assert cli.main(["skills", "list", "--json"]) == 0
     ls_out = json.loads(capsys.readouterr().out)
-    assert ls_out["count"] == 3
+    assert ls_out["count"] == len(EXPECTED_SKILLS)
 
     copy_dir = tmp_path / "copied_skills"
     assert cli.main(["skills", "install", "--target", str(copy_dir), "--copy"]) == 0
     cp_out = json.loads(capsys.readouterr().out)
-    assert cp_out["status"] == "INSTALLED" and cp_out["count"] == 3
+    assert cp_out["status"] == "INSTALLED" and cp_out["count"] == len(EXPECTED_SKILLS)
     for sk in EXPECTED_SKILLS:
         assert (copy_dir / sk / "SKILL.md").is_file()
     assert (copy_dir / "eyecanndy-effects" / "references" / "catalog.md").is_file()
@@ -321,14 +338,14 @@ def test_install_does_not_start_when_a_place_cannot_be_a_folder(home: Path, caps
 
 def test_install_reports_each_place(home: Path, capsys) -> None:
     code, got = _skills(capsys, "install", "--target", "all")
-    assert code == 0 and got["count"] == 12
-    assert [i["result"] for i in got["installations"]] == ["linked"] * 12
+    assert code == 0 and got["count"] == 16
+    assert [i["result"] for i in got["installations"]] == ["linked"] * 16
     assert {i["destination"] for i in got["installations"]} == {f"~/{place}/{skill}" for place in PLACES for skill in EXPECTED_SKILLS}
     (home / ".codex/skills/eyecanndy-studio").unlink()
     code, got = _skills(capsys, "install", "--target", "all")
     assert code == 0
     assert {i["destination"] for i in got["installations"] if i["result"] == "linked"} == {"~/.codex/skills/eyecanndy-studio"}
-    assert sum(i["result"] == "already there" for i in got["installations"]) == 11
+    assert sum(i["result"] == "already there" for i in got["installations"]) == 15
 
 
 def test_a_disk_error_half_way_names_what_is_already_in_place(home: Path, capsys, monkeypatch) -> None:
@@ -380,12 +397,12 @@ def test_uninstall_takes_back_links_and_copies_and_nothing_else(home: Path, caps
 
     before = _tree(home)
     code, got = _skills(capsys, "uninstall", "--dry-run")
-    assert code == 0 and got["status"] == "DRY_RUN" and got["count"] == 6 and _tree(home) == before
+    assert code == 0 and got["status"] == "DRY_RUN" and got["count"] == 8 and _tree(home) == before
 
     code, got = _skills(capsys, "uninstall")
-    assert code == 0 and got["status"] == "UNINSTALLED" and got["count"] == 6
+    assert code == 0 and got["status"] == "UNINSTALLED" and got["count"] == 8
     by_place = {r["destination"]: r["result"] for r in got["removals"]}
-    assert [by_place[f"~/.agents/skills/{s}"] for s in EXPECTED_SKILLS] == ["removed"] * 3
+    assert [by_place[f"~/.agents/skills/{s}"] for s in EXPECTED_SKILLS] == ["removed"] * 4
     assert by_place["~/.claude/skills/eyecanndy-studio"] == "removed"
     assert by_place["~/.claude/skills/eyecanndy-effects"] == "left alone"
     assert by_place["~/.codex/skills/eyecanndy-effects"] == "removed", "a link into a removed installation leads nowhere"
@@ -407,7 +424,7 @@ def test_uninstall_never_touches_the_bundled_skills_themselves(home: Path, capsy
     (home / ".claude/skills").symlink_to(bundled)
     code, got = _skills(capsys, "uninstall", "--target", "claude")
     assert code == 0 and got["count"] == 0
-    assert len(got["warnings"]) == 3 and not any("Delete it" in w for w in got["warnings"]), "deleting these would break the program"
+    assert len(got["warnings"]) == len(EXPECTED_SKILLS) and not any("Delete it" in w for w in got["warnings"]), "deleting these would break the program"
     assert sorted(p.name for p in bundled.iterdir()) == sorted(EXPECTED_SKILLS)
     assert all((bundled / s / "SKILL.md").is_file() for s in EXPECTED_SKILLS)
 
@@ -438,7 +455,7 @@ def test_an_unchanged_copy_is_updated_and_a_changed_one_is_not(home: Path, capsy
     monkeypatch.setattr(skills_cli, "skills_root", lambda: newer.resolve())
 
     code, got = _skills(capsys, "install", "--target", "claude", "--copy")
-    assert code == 0 and [i["result"] for i in got["installations"]] == ["copied"] * 3
+    assert code == 0 and [i["result"] for i in got["installations"]] == ["copied"] * 4
     assert "new text" in (copied / "SKILL.md").read_text(encoding="utf-8")
 
     (copied / "my-notes.txt").write_text("keep", encoding="utf-8")

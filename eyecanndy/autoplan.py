@@ -2095,18 +2095,19 @@ def _deck(st: _Stage, facts: list[tuple[str, str, str]], badges: dict[str, str])
     wide = inner + 60  # its padding and border, and the padding of the badge
     cards = [{k: v if _text_w(v, *type_of[k]) <= inner else _glue(v) for k, v in c.items()} for c in cards]
     tall = max(sum(len(_wrap(v, *type_of[k], inner) or [""]) * line[k] + 7 for k, v in c.items()) + (8 if "badge" in c else 0) + 34 for c in cards)
-    radius = min(0.26 * st.w, st.w / 2 - wide / 2)
-    tilt = min(0.22, (st.h / 2 - 0.53 * tall) / max(radius, 1))
+    zoom = max(1.0, min(1.8, 0.75 * st.w / (1.06 * wide), 0.8 * st.h / (1.06 * tall)))
+    radius = min(0.26 * st.w, (st.w - wide * zoom) / 2)
+    tilt = min(0.22, (st.h / 2 - 0.53 * tall * zoom) / max(radius, 1))
     if radius < 0 or tilt < 0.02:
         return None
-    return {"id": "orb0", "type": "orbit_cards", "layer": "both", "w": math.ceil(wide), "h": math.ceil(tall), "radius": max(1, math.floor(radius)), "tilt": round(tilt, 3), "cards": cards}
+    return {"id": "orb0", "type": "orbit_cards", "layer": "both", "w": math.ceil(wide), "h": math.ceil(tall), "radius": max(1, math.floor(radius)), "tilt": round(tilt, 3), "zoom": round(zoom, 3), "cards": cards}
 
 
 def _turn(deck: dict) -> None:
-    """Bring every card to the front once, in its order, while the deck is on the screen."""
-    n = len(deck["cards"])
-    # The first card starts at the front and the last one stays there until the end; one card stands still.
-    deck["speed"] = -round(math.tau * (n - 0.5) / n / (deck["t_out"] - deck["t_in"]), 4) if n > 1 else 0.0001
+    """Bring every card to the front once, in its order, for the same time each."""
+    each = (deck["t_out"] - deck["t_in"]) / len(deck["cards"])
+    for k, card in enumerate(deck["cards"]):
+        card["t"] = round(deck["t_in"] + k * each, 3)
 
 
 def _realtor_3d(
@@ -2121,7 +2122,7 @@ def _realtor_3d(
     direction: dict,
     notes: list[str],
 ) -> list[dict]:
-    """Property tour: a 3D headline, the facts on turning cards inside a ribbon, the contact at the end, and room names above."""
+    """Property tour: a 3D headline, the facts on turning cards, the contact at the end, and room names above."""
     tr = _in_turkish(direction, words)
     rooms, unit = direction.get("callouts") or [], min(w, h) / 1080
     # A room name rises a little while it fades out and needs that room as well.
@@ -2134,8 +2135,8 @@ def _realtor_3d(
     facts = _facts(direction, tr)
     facts += _spoken_facts(words, {f[0] for f in facts} | ({"price", "area", "rooms"} if direction.get("cards") else set()), tr)
     if not (facts or panels or closing or rooms or words):
-        facts = [("", "Emlak", "Tur"), ("", "Mekan", "Gezinti")] if tr else [("", "Property", "Tour"), ("", "Spaces", "Walkthrough")]
-        notes.append("There is no brief and no speech, so the cards say only that this is a tour. Add lines such as: Headline: Sea-view flat, Price: $420,000, Area: 145 m², Phone: +90 555 000 0000")
+        notes.append("There is no brief and no speech, so there is nothing to show. Add lines such as: Headline: Sea-view flat, Price: $420,000, Area: 145 m², Phone: +90 555 000 0000")
+        return []
     badges = {str(c["title"]): str(c["badge"]) for c in direction.get("cards") or [] if c.get("badge")}
     left = duration - sum(_shown_s(p)[0] + 0.04 for p in (*panels, closing) if p and p.el)
     decks = [facts[:n] for n in range(min(4, len(facts), max(1, int(left / CARD_S))), 0, -1)]
@@ -2149,13 +2150,11 @@ def _realtor_3d(
     deck = next((e for e in elements if e["type"] == "orbit_cards"), None)
     if deck:
         _turn(deck)
-        a, b = deck["t_in"], deck["t_out"]
-    else:
-        a = max((e["t_out"] for e in elements if e["type"] == "text3d"), default=0.0)
-        b = min((e["t_in"] - 0.04 for e in elements if e["type"] != "text3d"), default=duration)
-    if b - a >= 0.6:
-        # The ribbon has 26 places for letters. A name that does not fit is not cut, dots take its place.
-        name = next((t for t in (_caps(str(direction.get(k) or "").strip(), tr) for k in ("headline", "location")) if 0 < len(t) <= 26), "•")
+    a = max((e["t_out"] for e in elements if e["type"] == "text3d"), default=0.0)
+    b = min((e["t_in"] - 0.04 for e in elements if e["type"] != "text3d"), default=duration)
+    # The ribbon has 26 places for letters. It fills the time without a panel; behind the cards nobody could read it.
+    name = next((t for t in (_caps(str(direction.get(k) or "").strip(), tr) for k in ("headline", "location")) if 0 < len(t) <= 26), "")
+    if name and not deck and b - a >= 0.6:
         text = "   •   ".join([name] * ((26 + 7) // (len(name) + 7))).ljust(26)
         elements.insert(0, {
             "id": "rib0",

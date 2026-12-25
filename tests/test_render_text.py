@@ -100,6 +100,20 @@ def test_a_long_ribbon_text_shows_every_letter(tmp_path: Path) -> None:
     assert same or colour
 
 
+def test_a_deck_with_stops_shows_the_text_of_one_card_at_a_time(tmp_path: Path) -> None:
+    def deck(*titles: str) -> dict:
+        cards = [{"title": title, "value": "145 m²", "t": float(k)} for k, title in enumerate(titles)]
+        return _plan(_el("d", "orbit_cards", 540, 900, w=300, h=122, radius=100, zoom=1.5, dur_in=0.01, cards=cards))
+
+    for name, titles in (("a", ("Price", "Area", "Rooms", "Place")), ("b", ("Price", "Floor", "Parks", "Lakes")), ("c", ("Prime", "Area", "Rooms", "Place"))):
+        _draw(tmp_path / name, deck(*titles), 0.4, 1.4)
+    first, second = ([Image.open(tmp_path / n / "layers" / "front" / f"0000{k}.png").convert("RGBA") for n in "abc"] for k in (1, 2))
+    assert ImageChops.difference(first[0], first[1]).getbbox(alpha_only=False) is None, "the cards behind have no text that shows through"
+    assert ImageChops.difference(first[0], first[2]).getbbox(alpha_only=False), "the card in front can be read"
+    assert ImageChops.difference(second[0], second[1]).getbbox(alpha_only=False), "the next card has come to the front"
+    assert ImageChops.difference(second[0], second[2]).getbbox(alpha_only=False) is None
+
+
 # --- what cannot be repaired is reported ---------------------------------------------------------
 
 

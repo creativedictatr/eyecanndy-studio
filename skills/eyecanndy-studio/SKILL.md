@@ -1,45 +1,55 @@
 ---
 name: eyecanndy-studio
-description: "Turn raw talking-head, product, real-estate B-roll, documentary, or podcast footage into deterministic verified edits with Eyecanndy Studio's 227-technique atlas, 83 runnable FFmpeg effects, real-estate tour assembler, interactive Constructor UI, Canvas 2D/SVG/CSS-3D compositor, stills-first preview gate, and standalone `eyecanndy qc` gate. Do not use for non-video coding tasks or bypassing human review before publishing. Turkish cues: eyecanndy studio, video kurgula, reklam videosu, 3D kurgu, kolaj video, stills çıkar, eyecanndy atlas."
+description: "Cut and caption a recording, or add graphics to footage, with the eyecanndy command: talking-head clips, adverts, tutorials, podcasts, B-roll. Makes still pictures first, waits for the user's approval, then renders and checks the video. Also hands a finished edit to DaVinci Resolve. Use when someone has a recording and wants a short video from it. Do not use to check a finished video (eyecanndy-qc), to put one effect on a clip (eyecanndy-effects), for property tours (eyecanndy-realtor), or for free-hand editing in a video editor. Turkish cues: video kurgula, reklam videosu, altyazı ekle, konuşma videosu, podcast kurgusu, eyecanndy studio."
 ---
 
-# Eyecanndy Studio Skill
+# Edit a recording
 
-Zero After Effects required. Unified Python + FFmpeg + headless Playwright Chromium pipeline combining standalone delivery QC, 83 executable atlas effects, multi-room B-roll real-estate editing, and 12 deterministic compositor presets.
+Needs FFmpeg, Node.js with Chromium and, for speech, a speech model. `eyecanndy doctor` shows what is missing and the command for it. If the command `eyecanndy` itself is missing: `pipx install git+https://github.com/creativedictatr/eyecanndy-studio.git`.
 
-## Specialized Companion Capabilities
+## Steps
 
-- Use `eyecanndy-effects` when selecting film techniques from the 227-entry atlas, running `eyecanndy effect apply`, or checking 59 safety `risk_notes`.
-- Use `eyecanndy-realtor` for real-estate (`emlakçı`) B-roll or broker tours (`eyecanndy realtor assemble`, bilingual `listing.md`, `realtor_3d`).
-- Run `eyecanndy skills list` or `eyecanndy skills install --target all` when bundling these skills for supported local tools.
+1. **Ask what is not known.** Who is it for, and what should it say? Prices, names, numbers and claims come from the user or from the recording, never from you. Write them into a text file, one `Key: value` per line, for example:
 
-## Non-Negotiable Workflow
-
-1. **Probe host hardware once**
-   Run `eyecanndy doctor` to verify `ffmpeg`, `ffprobe`, `node` + pinned `playwright@1.63.0`, hardware encoders (`nvenc` / `videotoolbox` / `libx264`), YuNet face weights, and optional ML packages (`[ml]`).
-
-2. **Query the 227-entry atlas & runnable effects first**
-   ```bash
-   eyecanndy atlas search "<query>" [--family ...] [--role ...] [--ffmpeg]
-   eyecanndy atlas show <id>
-   eyecanndy atlas plan "<editing brief>"
-   eyecanndy effect apply <id> INPUT.mp4 OUT.mp4 [--second B.mp4] --qc
+   ```text
+   Headline: Three mistakes with sourdough
+   Speaker: Ada Yilmaz
+   CTA: Book a class
    ```
 
-3. **Constructor & Stills-First Gate (Never Blind-Render Full Video First)**
-   - Optional interactive picker UI: `eyecanndy studio build CLIP.mp4` (or `eyecanndy studio library ./studio_ui` offline).
-   - Run stills-first preview (`--broll` skips Whisper/rembg for speech-free B-roll footage):
-     ```bash
-     eyecanndy autoedit CLIP.mp4 ./out_dir --format ad_pro --stills-only --yon yon.md [--broll]
-     ```
-   - Inspect `./out_dir/stills_sheet.png` and `./out_dir/approval.html`, confirm safe placement, then set `"status": "approved"` in `./out_dir/stills_approval.json`.
+2. **Choose a preset.** `eyecanndy autoedit --suggest educator` prints the ones for a kind of work: creator, educator, marketer, podcaster, product or realtor.
 
-4. **Verified Build, Standalone QC & Delivery Gates**
-   - Full compositor build: `eyecanndy build ./out_dir/work ./out_dir/plan_r0.json ./out_dir/final.mp4 --require-approval ./out_dir/stills_approval.json`.
-   - Standalone QC on any rendered `.mp4`/`.mov`: `eyecanndy qc final.mp4 [--allow-silent] [--skip-flash] [--out qc_report.json]`.
-   - Delivery requires all 12 binary gates in `build_receipt.json` to report `PASS` (`status: OFFLINE_VERIFIED`): `no_flash_hazard` (SDR ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1, HDR rejected unless opted out), `face_clear`, `inside_safe`, `loudness_in_band` (`-16..-12 LUFS`, `<= -1.0 dBTP`), `speech_dominant` (`>= +6 LU` when speech exists), `text_readable`, `uncluttered` (`<= 4`), `no_black_or_freeze`, `sync_ok`, `frames_match`, `no_black_edges`, `plan_valid`.
+3. **Make still pictures.** Name the language that is spoken. For footage without speech use `--broll` in its place.
 
-5. **12 Presets, NLE Handoff & Clean-Room Analysis**
-   - Flagship presets: `ad_pro`, `realtor_3d`, `vox_collage`, `podcast_16x9` (descriptive genre labels only). Classic presets: `luxe`, `glow`, `ring`, `kinetic`, `fast`, `story`, `tutorial`, `news`.
-   - Export NLE layers (`ProRes 4444` alpha + `WAV` stems + `EDL`/`FCPXML`/`OTIO`): `eyecanndy resolve ./out_dir [--install]`.
-   - Offline breakdown / frame determinism: `eyecanndy analyze run CLIP.mp4 ./out_rea --write-drafts` (`evidence_only: true`) and `eyecanndy compare determinism ./plan_runtime.json ./det_out`.
+   ```bash
+   eyecanndy autoedit clip.mp4 ./out_dir --format story --language en --yon brief.txt --stills-only
+   ```
+
+4. **Get the approval.** Look at `./out_dir/stills_sheet.png` yourself first and fix what is wrong. Then show it to the user and wait for a clear yes. Only after that yes set `"status": "approved"` in `./out_dir/stills_approval.json`. Never approve on your own.
+
+5. **Render.** The command refuses a plan that was changed after the approval.
+
+   ```bash
+   eyecanndy build ./out_dir/work ./out_dir/plan_r0.json ./out_dir/final.mp4 --require-approval ./out_dir/stills_approval.json
+   ```
+
+6. **Report.** Exit code 0 means that all checks passed. With 1, `reasons` names the check, the place and what to change. Tell the user about every entry in `warnings`, also after a pass, and which checks were skipped.
+
+## When a check fails
+
+| Check | What helps |
+|---|---|
+| `inside_safe`, `face_clear` | move the element, or use another preset |
+| `text_readable`, `uncluttered` | shorten the text or remove a line from the brief |
+| `loudness_in_band`, `speech_dominant` | other music, or `--music none` |
+| `no_flash_hazard` | another transition; never skip this check |
+
+After a change to the plan the approval no longer counts: make new pictures with `eyecanndy stills` or step 3, and ask again.
+
+## More
+
+- Recognised words can be wrong, names most of all. Read `./out_dir/raw_words.json` before you show the pictures. Correct the text of a word there, leave its times alone, and repeat step 3 with `--words ./out_dir/raw_words.json`.
+- `./out_dir/captions.srt` and `captions.vtt` are subtitle files for the finished video.
+- `eyecanndy resolve ./out_dir` exports layers, sound and timeline files for DaVinci Resolve and other editors.
+- `eyecanndy review page ./out_dir` makes a page on which the user can write notes with a time.
+- Use only music that the user may use. `--music synth` makes a simple bed without any rights.

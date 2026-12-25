@@ -105,7 +105,7 @@ jobs:
           eyecanndy atlas search "crash zoom" | grep -qE '"count": [1-9]'
           eyecanndy atlas show crash-zoom | grep -q '"id": "crash-zoom"'
           eyecanndy effect apply vignette clip.mp4 vignette.mp4 --qc --allow-silent
-          eyecanndy skills list --json | grep -q '"count": 3'
+          eyecanndy skills list --json | grep -q '"count": 4'
           eyecanndy skills install --target ./skills --copy
           eyecanndy realtor init listing.md
           eyecanndy qc clip.mp4 --json

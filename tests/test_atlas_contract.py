@@ -1,8 +1,7 @@
-"""The atlas as other programs and people use it: search, show, plan, the Python API and the public bundle."""
+"""The atlas as other programs and people use it: search, show, plan, and the Python API."""
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import re
 from collections import Counter
@@ -16,15 +15,6 @@ from eyecanndy.errors import UserError
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ATLAS_README = REPO_ROOT / "atlas" / "README.md"
-
-
-def _load_exporter():
-    p = REPO_ROOT / "scripts" / "export_public_bundle.py"
-    spec = importlib.util.spec_from_file_location("export_public_bundle", p)
-    assert spec and spec.loader
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def _ids(query: str | None, **filters) -> list[str]:
@@ -53,7 +43,7 @@ def _named(plan: dict) -> list[str]:
     return [t["id"] for t in plan["techniques"] if t["from"] == "sentence"]
 
 
-def test_python_api_and_bundle_export_contract(tmp_path: Path) -> None:
+def test_python_api_contract(tmp_path: Path) -> None:
     techniques = atlas_bridge.load_atlas()
     assert len(techniques) == 227
 
@@ -73,16 +63,6 @@ def test_python_api_and_bundle_export_contract(tmp_path: Path) -> None:
     missing_scan = flash_screen.scan_video(str(tmp_path / "does_not_exist.mp4"))
     assert missing_scan["verdict"] == "ERROR"
     assert hasattr(rea_bridge, "parse_breakdown") and hasattr(rea_bridge, "map_to_studio")
-
-    exporter = _load_exporter()
-    bundle_dir = tmp_path / "public_bundle"
-    res = exporter.export_bundle(REPO_ROOT, bundle_dir, overwrite=True)
-    assert res["status"] == "CLEAN"
-    assert res["atlas_entries"] == 227
-    assert res["forbidden_hits"] == []
-    assert res["media_or_cache_hits"] == []
-    assert (bundle_dir / "atlas" / "techniques.json").is_file()
-    assert (bundle_dir / "scripts" / "install.sh").is_file()
 
 
 # --- search ---

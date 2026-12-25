@@ -1391,21 +1391,21 @@ _FACES = {"black": "Poppins-Black", "sans": "Poppins-ExtraBold", "regular": "Pop
 
 
 @functools.cache
-def _font(face: str) -> ImageFont.FreeTypeFont:
+def _typeface(face: str) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(str(Path(__file__).with_name("fonts") / f"{_FACES[face]}.ttf"), 200)
 
 
 @functools.lru_cache(maxsize=4096)
 def _borrowed(c: str, face: str) -> bool:
     """Whether the bundled font has no such letter, so that the browser takes it from another font."""
-    return not c.isspace() and bytes(_font(face).getmask(c)) == bytes(_font(face).getmask("\uffff"))
+    return not c.isspace() and bytes(_typeface(face).getmask(c)) == bytes(_typeface(face).getmask("\uffff"))
 
 
 @functools.lru_cache(maxsize=4096)
 def _text_w(text: str, face: str, size: float) -> float:
     """Width of one line in px, with 3 % to spare because the browser sets letters a little differently."""
     own = "".join(c for c in text if not _borrowed(c, face))
-    return (_font(face).getlength(own) / 200 + 1.25 * (len(text) - len(own))) * size * 1.03
+    return (_typeface(face).getlength(own) / 200 + 1.25 * (len(text) - len(own))) * size * 1.03
 
 
 def _glue(text: str) -> str:
@@ -1467,7 +1467,7 @@ def _stage(person: dict, w: int, h: int, max_w: float, top: float, bottom: float
     return _Stage(round(w / 2), round((y0 + y1) / 2), max_w / 1.03 - 12, max(0.0, (y1 - y0 - 24) / 1.12), math.ceil(core.min_text_px(w, h)), min(w, h) / 1080)
 
 
-def _fit(st: _Stage, rows: list[tuple[str, str, float, str]], width: float) -> tuple[list[dict], int] | None:
+def _fit_rows(st: _Stage, rows: list[tuple[str, str, float, str]], width: float) -> tuple[list[dict], int] | None:
     """Rows of (text, font, size, colour) as lines and their height, made smaller together until all of the text fits.
 
     Letters up to a fifth smaller are fine when that saves a line.
@@ -1492,7 +1492,7 @@ def _fit(st: _Stage, rows: list[tuple[str, str, float, str]], width: float) -> t
 
 def _block(st: _Stage, rows: list[tuple[str, str, float, str]]) -> dict | None:
     """Text on the footage, with a dark glow so that it can be read on a bright picture."""
-    fitted = _fit(st, rows, st.w)
+    fitted = _fit_rows(st, rows, st.w)
     return fitted and {"type": "combo", "lines": [{**ln, "glow": "rgba(0,0,0,0.9)"} for ln in fitted[0]], "maxWidth": round(st.w + 12), "h": fitted[1]}
 
 
@@ -1502,7 +1502,7 @@ def _fact(st: _Stage, label: str, value: str) -> dict | None:
 
 def _title(st: _Stage, text: str) -> dict | None:
     """The headline in 3D letters that fly in, on as many lines as it needs. They end up 6 % larger than their size."""
-    fitted = _fit(st, [(text, "black", 104, "#ffffff")], st.w / 1.06)
+    fitted = _fit_rows(st, [(text, "black", 104, "#ffffff")], st.w / 1.06)
     if not fitted:
         return None
     lines, tall = fitted
@@ -1871,7 +1871,7 @@ def _ad_pro(
 
     elements = _sequence(panels, _closing(st, direction), st, duration, words, notes)
     until = min([3, *(a.first for a in _amounts([str(x["w"]) for x in words])), *(i for i, x in enumerate(words) if x.get("unsure"))])
-    opening = _fit(st._replace(h=110 * st.unit), [(_caps(" ".join(_bare(x["w"]) for x in words[:until]), tr), "black", 108, "#ffffff")], max_w / 1.09 - 12)
+    opening = _fit_rows(st._replace(h=110 * st.unit), [(_caps(" ".join(_bare(x["w"]) for x in words[:until]), tr), "black", 108, "#ffffff")], max_w / 1.09 - 12)
     if words[:until] and "headline" not in given and opening and duration >= 0.6:
         t_in = round(max(0.0, words[0]["t0"] - 0.05), 3)
         lines, tall = opening
@@ -2168,6 +2168,7 @@ def make_plan(
     if fmt_name not in FORMATS:
         fmt_name = "story"
     fmt = FORMATS[fmt_name]
+    warnings: list[str] = []
     words_max = min(profile.get("captions", {}).get("words_max", 4), fmt["words_max"])
     margin = (round(0.05 * w), round(0.05 * h), w - round(0.05 * w), h - round(0.05 * h))
     safe, _ = core.effective_safe(list(margin), w, h)
@@ -2237,7 +2238,6 @@ def make_plan(
     max_w = max(240.0, float(lim_x1 - lim_x0))
 
     look = fmt.get("look")
-    notes: list[str] = []
     if look == "luxe":
         def lvl(row: float, t0: float, t1: float) -> float:
             sub = [core.camera_params(camera, f / fps) for f in range(max(0, math.floor(t0 * fps)), min(n_frames, math.ceil(t1 * fps)))]
@@ -2246,7 +2246,7 @@ def make_plan(
             return row
         elements = _luxe(words, duration, person, w, h, max_w, lim_y0, lim_y1, faces=faces, fps=fps, level=lvl if side else None, cuts=cuts)
     elif look == "ad_pro":
-        elements = _ad_pro(words, duration, person, w, h, max_w, lim_y0, lim_y1, dir_cfg, notes)
+        elements = _ad_pro(words, duration, person, w, h, max_w, lim_y0, lim_y1, dir_cfg, warnings)
     elif look == "realtor_3d":
         elements = _realtor_3d(words, duration, person, w, h, max_w, lim_y0, lim_y1, dir_cfg)
     elif look == "vox_collage":
@@ -2306,8 +2306,8 @@ def make_plan(
     }
     if fmt.get("grade"):
         plan["grade"] = dict(fmt["grade"])
-    if notes:
-        plan["warnings"] = notes
+    if warnings:
+        plan["warnings"] = warnings
     return plan
 
 

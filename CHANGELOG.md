@@ -12,6 +12,8 @@ This version puts the check of a finished video first, and repairs what a full r
 - Mono sound now reads about 3 LU louder, as players play it. A mono clip that failed as too quiet may pass now.
 - `title-card` is 1080x1920 instead of 1280x720, and transitions show the whole first clip unless you pass `--offset`.
 - `one-word-captions` and `label-callout-box` need `--text`. An option that an effect cannot use is an error.
+- The approval pictures of a tour with a full listing show the headline too.
+- `realtor` fades between the rooms unless you choose something else. The whip pan of earlier versions could fail our own flash check.
 - `realtor` names its report after the output: `villa.mp4` gives `villa_manifest.json`.
 - `load_atlas()` raises `UserError` when the file is missing. It returned an empty list before.
 - `autoedit` and `autocut` refuse an output folder with files that an edit would replace and no earlier run made.

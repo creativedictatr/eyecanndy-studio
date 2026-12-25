@@ -26,8 +26,8 @@ LISTING = """# Property listing. English and Turkish keys work, for example Pric
 # Remove the "#" in front of a key and write your own facts. Use only facts you have checked.
 # The text is drawn in the version with graphics: eyecanndy realtor assemble ... --yon listing.md --studio-out FOLDER
 Format: realtor_3d
-# Between the rooms: whip, wipe, fade or cut
-Transition: whip
+# Between the rooms: fade, wipe, whip or cut
+Transition: fade
 # Headline: Sea-View Terrace Residence
 # The cards hold four facts, taken in this order: Price, Area, Rooms, Location, Floor, Features.
 # Price: $420,000
@@ -203,7 +203,7 @@ def assemble_tour(
     direction = atlas_bridge.parse_direction(listing) if yon_p else {}
     warnings = [w for info in infos for w in autoedit.hdr_warning(info)] + autoedit.unread_lines(direction)
 
-    wanted = core.fold_key(transition.strip()) if transition else direction.get("transition") or "whip"
+    wanted = core.fold_key(transition.strip()) if transition else direction.get("transition") or "fade"
     wanted = "cut" if wanted == "none" else wanted
     if transition and wanted not in VALID_TRANSITIONS:
         raise RealtorError(f"--transition must be one of {', '.join(sorted(VALID_TRANSITIONS))}, got {transition!r}")
@@ -372,7 +372,7 @@ def main(argv: list[str] | None = None) -> int:
     asm.add_argument("--size", default="1080x1920", help="WIDTHxHEIGHT; clips are scaled to fill it and cropped at the centre (default 1080x1920)")
     asm.add_argument("--fps", type=float, default=30.0, help="pictures per second, 1 to 120 (default 30)")
     asm.add_argument("--clip-dur", type=float, default=2.5, help="use at most this many seconds of each clip, 0 for whole clips (default 2.5)")
-    asm.add_argument("--transition", choices=sorted(VALID_TRANSITIONS), help="between the clips; without it the listing decides, then whip")
+    asm.add_argument("--transition", choices=sorted(VALID_TRANSITIONS), help="between the clips; without it the listing decides, then fade")
     asm.add_argument("--trans-dur", type=float, default=0.3, help="length of a transition in seconds, 0.1 to 1; shorter for short clips (default 0.3)")
     asm.add_argument("--music", help="'synth', 'none' or an audio file; without it the listing decides")
     asm.add_argument("--yon", type=Path, metavar="LISTING", help="listing with the facts, the transition and the music (listing.md)")

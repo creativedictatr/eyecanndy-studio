@@ -43,6 +43,7 @@ No code was taken from these projects, but they showed the way. Thank you.
 
 | Project | What it inspired |
 |---|---|
+| [hyperframes](https://github.com/heygen-com/hyperframes) (Apache-2.0) | The list of the areas that TikTok, Reels and Shorts keep free, used as numbers in `eyecanndy/safe_zones.py` |
 | [reanimate](https://github.com/NiazMorshed2007/reanimate) (MIT) | Comparing two renders frame by frame, `eyecanndy compare` |
 | [rea-games](https://github.com/erkamyaman/rea-games) (MIT) | Rendering the same plan twice and expecting the same frames |
 | [claude-real-video](https://github.com/HUANGCHIHHUNGLeo/claude-real-video) (MIT) | Picking frames where the scene changes |

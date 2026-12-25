@@ -173,7 +173,7 @@ def test_realtor_assemble_tour_and_broll_no_ml(tmp_path: Path, monkeypatch) -> N
 
     parsed_default = atlas_bridge.parse_direction(listing)
     assert parsed_default.get("format") == "realtor_3d"
-    assert parsed_default.get("transition") == "whip"
+    assert parsed_default.get("transition") == "fade"
     for unverified_key in (
         "headline", "price", "area", "rooms", "location", "floor",
         "features", "callouts", "cta", "agent", "phone", "music",

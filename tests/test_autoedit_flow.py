@@ -567,6 +567,17 @@ def test_the_approval_pictures_show_every_fact_and_no_moment_twice() -> None:
     assert all(b - a >= 0.5 for a, b in itertools.pairwise(times)), times
 
 
+def test_the_approval_pictures_show_the_headline_of_a_tour() -> None:
+    """The headline of a six-room tour left before the first picture, so nobody could check it."""
+    direction = {"headline": "Sea Villa", "price": "$420,000", "area": "145 m²", "rooms": "3+1", "location": "Lake Road", "floor": "3rd Floor", "features": ["Lift", "Sea View", "Fibre"], "cta": "Book a visit", "agent": "Ada Stone", "phone": "+90 555 000 0000"}
+    plan = autoplan.make_plan([], 366, 30.0, (1080, 1920), autoedit._default_person(1080, 1920), {"format": "realtor_3d"}, direction=direction)
+    titles = [e for e in plan["elements"] if e["type"] == "text3d"]
+    assert titles
+    times = autoedit.still_times(plan)
+    for e in titles:
+        assert any(e["t_in"] + 0.5 * (e["t_out"] - e["t_in"]) <= t <= e["t_out"] for t in times), (e["id"], e["t_in"], e["t_out"], times)
+
+
 def test_contact_sheet_holds_many_pictures(tmp_path: Path) -> None:
     files = []
     for k in range(6):

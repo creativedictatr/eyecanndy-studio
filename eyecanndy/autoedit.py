@@ -506,7 +506,8 @@ def still_times(plan: dict) -> list[float]:
             until = stops[k + 1] - 0.35 if k + 1 < len(stops) else e["t_out"] - e.get("dur_out", 0.28)
             kinds[f"{e['id']} {k}"] = [(frame(t + (0.4 if k == 0 else 0)) + 1, frame(until))]
         if not stops:
-            kinds.setdefault(re.sub(r"\d+", "", str(e.get("id"))), []).append(complete(e))
+            # The type belongs to the name: "fact0" can be a headline and "fact2" the price.
+            kinds.setdefault(f"{e['type']} " + re.sub(r"\d+", "", str(e.get("id"))), []).append(complete(e))
     for spans in kinds.values():
         if not any(a <= f <= b for a, b in spans for f in shown):
             shown.add(max(spans, key=lambda span: span[1] - span[0])[1])

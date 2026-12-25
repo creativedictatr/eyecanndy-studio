@@ -35,11 +35,12 @@ The tour needs FFmpeg only, the graphics also Node.js with Chromium. `eyecanndy 
    eyecanndy build ./realtor_out/work ./realtor_out/plan_r0.json ./realtor_out/final.mp4 --require-approval ./realtor_out/stills_approval.json
    ```
 
-7. **Report** every entry in `warnings`. They name facts that found no room, clips that were cropped a lot and lines that were not understood.
+7. **Report** every entry in `warnings`. They name facts that found no room, HDR clips that were converted and lines that were not understood. Look yourself whether a wide clip lost something important at its sides.
 
 ## Limits
 
 - A wide clip loses its sides in an upright tour. `--size 1920x1080` keeps them.
+- Below 720x1280 the facts can come as a plain list and not as cards.
 - A filled-in listing needs about 12 seconds. In a shorter tour some facts are left out, and a warning names them.
 - One clip in which an agent speaks: `eyecanndy autoedit agent.mp4 ./realtor_out --format realtor_3d --yon listing.md --stills-only`, then from step 5.
 - Use only music that the user may use. Never write a price, a size, a yield or a claim about the area that nobody confirmed.

@@ -8,7 +8,7 @@ Everything here works without a window and without a network. Commands print JSO
 eyecanndy qc render.mp4 --json --out report.json
 ```
 
-`status` is `PASS`, `PASS_WITH_SKIPS`, `FAIL` or `ERROR`. `gates` holds one result per check, `metrics` the numbers and the times. In GitHub Actions, copy [examples/ci_video_qc.yml](../examples/ci_video_qc.yml).
+`status` is `PASS`, `PASS_WITH_SKIPS`, `FAIL`, `ERROR` or `UNSUPPORTED` (HDR video). `gates` holds one result per check, `metrics` the numbers and the times. In GitHub Actions, copy [examples/ci_video_qc.yml](../examples/ci_video_qc.yml).
 
 Only the flash check, from Python:
 

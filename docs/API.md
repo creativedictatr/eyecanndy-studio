@@ -51,7 +51,7 @@ A `.ts` file does not say how long it is. When it was cut off, `qc` notices that
 
 ### `eyecanndy flash-scan`
 
-Only the flashing check, as one line of JSON with `verdict`.
+Only the flashing check, as one line of JSON with `verdict`. With `--table`, one line of plain text.
 
 ```bash
 eyecanndy flash-scan final.mp4
@@ -245,7 +245,7 @@ eyecanndy realtor assemble 01_kitchen.mp4 02_terrace.mp4 --out tour.mp4 --yon li
 | `--size SIZE` | `1080x1920` | WIDTHxHEIGHT; clips are scaled to fill it and cropped at the centre |
 | `--fps FPS` | `30.0` | Pictures per second, 1 to 120 |
 | `--clip-dur CLIP_DUR` | `2.5` | Use at most this many seconds of each clip, 0 for whole clips |
-| `--transition cut\|fade\|whip\|wipe` |  | Between the clips; without it the listing decides, then whip |
+| `--transition cut\|fade\|whip\|wipe` |  | Between the clips; without it the listing decides, then fade |
 | `--trans-dur TRANS_DUR` | `0.3` | Length of a transition in seconds, 0.1 to 1; shorter for short clips |
 | `--music MUSIC` |  | 'synth', 'none' or an audio file; without it the listing decides |
 | `--yon LISTING` |  | Listing with the facts, the transition and the music (listing.md) |
@@ -600,7 +600,7 @@ Takes links and unchanged copies away again. A copy that you changed stays.
 
 ## The brief file
 
-`--yon` takes a text file with one `Key: value` per line. English and Turkish keys work. Lines that start with `#` are ignored, and a line that was not understood is named in a warning.
+`--yon` takes a text file with one `Key: value` per line. English and Turkish keys work. Lines that start with `#` are ignored, and a line with a colon that was not understood is named in a warning. Lines without a colon are your own notes.
 
 | Purpose | Keys | Example |
 |---|---|---|

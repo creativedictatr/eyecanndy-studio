@@ -4,7 +4,7 @@ What a `listing.md` may say, and what `eyecanndy realtor` and the `realtor_3d` p
 
 ## 1. The listing
 
-`eyecanndy realtor init listing.md` writes a template. Each line is `Key: value`. English and Turkish keys work, in capitals or not, with or without Turkish letters. Lines that start with `#` are ignored. A line that was not understood has no effect and is named in `warnings`.
+`eyecanndy realtor init listing.md` writes a template. Each line is `Key: value`. English and Turkish keys work, in capitals or not, with or without Turkish letters. Lines that start with `#` are ignored. A line with a colon that was not understood has no effect and is named in `warnings`.
 
 | Purpose | Accepted keys | Example | Where it appears |
 |---|---|---|---|
@@ -19,7 +19,7 @@ What a `listing.md` may say, and what `eyecanndy realtor` and the `realtor_3d` p
 | Own cards | `Cards`, `Kartlar` | `Cards: Lot: 500 m² [Land] \| Price: 18M TL [Ask]` | Come before the facts above |
 | Room names | `Callouts`, `Odalar`, `Rooms Timeline` | `Callouts: 0.3=Exterior, 2.5=Living Room, 5.0=Terrace` | One label at a time at the top, from the second given |
 | Contact | `CTA`, `İletişim`, `Agent`, `Danışman`, `Phone`, `Telefon` | `CTA: Book Viewing`, `Phone: +90 555 000 0000` | At the end |
-| Transition | `Transition`, `Geçiş` | `Transition: whip` | Between the rooms: `whip`, `wipe`, `fade` or `cut` |
+| Transition | `Transition`, `Geçiş` | `Transition: fade` | Between the rooms: `fade`, `wipe`, `whip` or `cut`. In a `whip`, window frames and railings rush past, and the flash check can then fail |
 | Music | `Music`, `Müzik` | `Music: synth` or `Music: music/ambient.mp3` | Under the whole video, at -14 LUFS |
 
 **One fact at a time.** Up to four facts are cards. The deck stops at each card, and only the card in front has text. They come in this order: Price, Area, Rooms, Location, Floor, Features. What finds no card follows as lines of text. To choose the first ones yourself, write a `Cards:` line.
@@ -28,7 +28,7 @@ What a `listing.md` may say, and what `eyecanndy realtor` and the `realtor_3d` p
 
 **Long text** takes a second line. It is never cut.
 
-**Flags win.** `--transition` and `--music` win over the listing, and the listing wins over the defaults (`whip`, no music).
+**Flags win.** `--transition` and `--music` win over the listing, and the listing wins over the defaults (`fade`, no music).
 
 **Music files.** A relative path is looked up next to the listing first, then in the current folder. `Music: none` means no music.
 

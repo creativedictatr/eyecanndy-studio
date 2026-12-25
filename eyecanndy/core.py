@@ -51,7 +51,8 @@ TYPES = {
 }
 SPLITTABLE_TYPES = {"ring", "text3d", "ribbon3d", "orbit_cards"}
 PRESETS = {"blurPop", "popIn", "slideUp", "flip3d", "draw"}
-AD_WIDGET_KINDS = {"balance", "clock", "searchbar", "chat", "comments", "bar_chart"}
+# Each widget with the values it shows. Without them it would stay empty.
+AD_WIDGET_KINDS = {"balance": "target", "clock": "value", "searchbar": "query", "chat": "messages", "comments": "items", "bar_chart": "bars"}
 REQUIRED = {
     "word": ("text", "size"),
     "lead": ("words", "size"),
@@ -444,6 +445,18 @@ def _validate_flagship_elements(el: dict, i: str, errs: list[str]) -> None:
     elif tp == "ad_widget":
         if not _one_of(el.get("widget"), AD_WIDGET_KINDS):
             errs.append(f"{i}: ad_widget.widget must be one of {sorted(AD_WIDGET_KINDS)}")
+        else:
+            key = AD_WIDGET_KINDS[el["widget"]]
+            value = el.get(key)
+            rows = key in ("messages", "items", "bars")
+            if key == "target" and not _num(value):
+                errs.append(f"{i}: the {el['widget']} widget needs a number in target")
+            elif rows and not (isinstance(value, list) and value and all(isinstance(v, dict) for v in value)):
+                errs.append(f"{i}: the {el['widget']} widget needs a list of objects in {key}")
+            elif rows and not all(_num(v.get("value" if key == "bars" else "t")) for v in value):
+                errs.append(f"{i}: every entry in {key} needs a number in {'value' if key == 'bars' else 't'}")
+            elif not rows and value in (None, ""):
+                errs.append(f"{i}: the {el['widget']} widget needs {key}")
     elif tp == "collage_scene":
         strips = el.get("strips")
         if not (isinstance(strips, list) and strips and all(isinstance(s, dict) for s in strips)):
@@ -803,7 +816,7 @@ def concurrency(elements: list[dict], fps: float, n_frames: int) -> tuple[int, f
     return best
 
 
-def _reasons(rec: dict, name: str) -> list[str]:
+def why_failed(rec: dict, name: str) -> list[str]:
     """Why a check failed and what to change, in plain sentences."""
     qa, text, flash = rec.get("qa") or {}, rec.get("text") or {}, rec.get("flash_screen") or {}
     if name == "plan_valid":
@@ -841,7 +854,7 @@ def _reasons(rec: dict, name: str) -> list[str]:
         return [f"the camera move shows the edge of the picture in {rec['camera_edge_frames']} frames. Raise overscan under \"camera\" in the plan, or move and shake less"]
     if name == "uncluttered":
         out = []
-        if rec["max_concurrent_graphics"] > MAX_CONCURRENT:
+        if (rec.get("max_concurrent_graphics") or 0) > MAX_CONCURRENT:
             busy = rec.get("busiest") or {}
             out.append(f"{rec['max_concurrent_graphics']} graphics are visible at once ({', '.join(busy.get('ids') or []) or 'see the plan'} at {busy.get('t')} s). Allowed are {MAX_CONCURRENT}. Let some of them end earlier")
         return out + [f"{c['ids'][0]} and {c['ids'][1]} cover each other at {c['t']} s. End one before the other starts, or move one" for c in rec.get("covering") or []]
@@ -932,7 +945,7 @@ def gates(rec: dict, *, allow_silent: bool | None = None) -> dict:
         for name, (_, _, measured, allowed) in checks.items()
     }
 
-    reasons = [f"{name}: {why}" for name, status in gate_map.items() if status == "FAIL" for why in _reasons(rec, name)]
+    reasons = [f"{name}: {why}" for name, status in gate_map.items() if status == "FAIL" for why in why_failed(rec, name)]
     not_run = [name for name, status in gate_map.items() if status == "NOT_RUN"]
     if not_run and gate_map["plan_valid"] == "FAIL":
         reasons.append("The other checks did not run, because no video was made.")

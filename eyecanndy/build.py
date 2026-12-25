@@ -326,7 +326,7 @@ def _check_pictures(job: Job) -> None:
 
 
 def draw_layers(job: Job, folder: str, runtime_name: str, times: list[float] | None = None) -> dict:
-    """Draw the graphics into WORK/FOLDER/back and front, every frame or only the given times. Returns what the browser measured."""
+    """Draw the graphics into WORK/FOLDER/back and front, every frame or only the given times. Returns what the browser measured on them."""
     for side in ("back", "front"):
         core.empty_frames(job.work, folder, side)
     base_dir = job.plan_path.parent
@@ -345,7 +345,19 @@ def draw_layers(job: Job, folder: str, runtime_name: str, times: list[float] | N
     )
     if r.returncode:
         raise UserError(f"drawing the graphics failed: {media.first_error(r.stderr) or f'render.js ended with code {r.returncode}'}")
-    return json.loads(r.stdout.strip().splitlines()[-1])
+    rec = json.loads(r.stdout.strip().splitlines()[-1])
+    layers = list(rec["render"].values())
+    texts = [t for lay in layers for t in lay["text_px"]]
+    smallest = min(texts, key=lambda t: t[1]) if texts else (None, None)
+    rec["text"] = {
+        "min_px": smallest[1],
+        "smallest_id": smallest[0],
+        "required_px": core.min_text_px(*job.plan["size"]),
+        "images_not_measured": sorted({i for lay in layers for i in lay["images"]}),
+        "clipped": list({c["id"]: c for lay in layers for c in lay["cut"]}.values()),
+    }
+    rec["covering"] = rec["render"]["front"]["covering"]
+    return rec
 
 
 def _composite_frame(job: tuple) -> tuple[float, int, float]:
@@ -473,15 +485,6 @@ def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | No
     rows = tuple(qa["face_rows"])
     safe, floor = core.effective_safe(qa["safe"], w, h)
     rec.update(draw_layers(job, "layers", "plan_runtime.json"))
-    layers = rec["render"].values()
-    texts = [t for lay in layers for t in lay.get("text_px", [])]
-    smallest = min(texts, key=lambda t: t[1]) if texts else (None, None)
-    rec["text"] = {
-        "min_px": smallest[1],
-        "smallest_id": smallest[0],
-        "required_px": core.min_text_px(w, h),
-        "images_not_measured": sorted(i for lay in layers for i in lay.get("images", [])),
-    }
     peak, at, ids = core.concurrency(plan["elements"], fps, len(frames))
     rec["max_concurrent_graphics"] = peak
     rec["busiest"] = {"t": at, "ids": ids}

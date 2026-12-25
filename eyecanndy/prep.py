@@ -158,19 +158,19 @@ def prep(
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("inp")
-    ap.add_argument("out", type=Path)
-    ap.add_argument("--start", type=float, default=0.0)
-    ap.add_argument("--end", type=float, required=True)
-    ap.add_argument("--size", default="1080x1350")
-    ap.add_argument("--crop")
-    ap.add_argument("--fc", help="ffmpeg filter_complex ending in [v]")
-    ap.add_argument("--whisper", default=None)
-    ap.add_argument("--matte", default=None)
-    ap.add_argument("--fps", type=float, default=30)
-    ap.add_argument("--language", default=None)
-    ap.add_argument("--broll", action="store_true", help="skip Whisper and person matte segmentation")
+    ap = argparse.ArgumentParser(prog="python -m eyecanndy.prep", description=__doc__.splitlines()[0])
+    ap.add_argument("inp", help="the video to prepare; it is only read")
+    ap.add_argument("out", type=Path, help="folder for the frames, the word timings and the receipt; stills and build need it")
+    ap.add_argument("--start", type=float, default=0.0, help="first second to use (default: 0)")
+    ap.add_argument("--end", type=float, required=True, help="second to stop at")
+    ap.add_argument("--size", default="1080x1350", help="WIDTHxHEIGHT of the finished video in pixels, both even (default: 1080x1350)")
+    ap.add_argument("--crop", help="part of the picture to use, as WIDTH:HEIGHT:X:Y (default: the largest part of this shape, from the middle)")
+    ap.add_argument("--fc", help="FFmpeg filter graph to use instead of the crop; it reads [0:v] and ends in [v]")
+    ap.add_argument("--whisper", default=None, help="speech model (default: the one in the machine settings, small without them)")
+    ap.add_argument("--matte", default=None, help="model that finds the person (default: the one in the machine settings, u2net_human_seg without them)")
+    ap.add_argument("--fps", type=float, default=30, help="frames per second of the finished video (default: 30)")
+    ap.add_argument("--language", default=None, help="spoken language, for example tr or en (default: found from the sound)")
+    ap.add_argument("--broll", action="store_true", help="for clips without a speaker: skip the word timings and the search for the person")
     a = ap.parse_args(argv)
     print(
         json.dumps(

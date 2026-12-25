@@ -13,7 +13,7 @@
 | lens/optics | 21 |
 | speed/time | 17 |
 
-83 entries have an FFmpeg command that you can run, 160 describe a version for a web page and 59 carry a safety note.
+83 entries have an FFmpeg command that you can run, 160 describe a version for a web page and 64 carry a safety note.
 
 ## On the command line
 

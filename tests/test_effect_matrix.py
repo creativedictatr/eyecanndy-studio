@@ -109,7 +109,7 @@ def _decode(path: Path) -> tuple[np.ndarray, float]:
     cmd += ["-map", "0:v", "-vf", "scale=64:64:flags=area,format=gray", "-fps_mode", "passthrough", "-f", "rawvideo", str(raw_v)]
     if media.probe(path).has_audio:
         cmd += ["-map", "0:a", "-ac", "1", "-ar", "8000", "-f", "s16le", str(raw_a)]
-    r = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    r = subprocess.run(cmd, check=False, capture_output=True, text=True, stdin=subprocess.DEVNULL)
     assert r.returncode == 0 and not r.stderr, f"{path.name} does not play: {r.stderr[:300]}"
     return np.fromfile(raw_v, "uint8").reshape(-1, 64, 64), raw_a.stat().st_size / 16000 if raw_a.exists() else 0.0
 
@@ -195,7 +195,7 @@ def test_every_recipe_works_as_pasted(tmp_path: Path) -> None:
         for name, clip in (("in.mp4", first), ("b.mp4", second)):
             if clip:
                 os.link(clip, folder / name)
-        r = subprocess.run(shlex.split(FX[fx]["ffmpeg"]), cwd=folder, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        r = subprocess.run(shlex.split(FX[fx]["ffmpeg"]), check=False, cwd=folder, capture_output=True, text=True, stdin=subprocess.DEVNULL)
         if r.returncode:
             return f"{fx}: {r.stderr[-200:]}"
         seconds = fixed.get(fx) or SECONDS.get(fx, lambda d: d)(3)

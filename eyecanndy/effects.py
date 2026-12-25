@@ -38,9 +38,8 @@ FONT = Path(__file__).with_name("fonts") / "Poppins-ExtraBold.ttf"
 TRANSITIONS = ("whip-transition", "wipe", "cross-dissolve")
 SPHERE = ("omnidirectional", "tiny-planet")
 TEXT = ("title-card", "label-callout-box", "one-word-captions")
-# Which clip holds the person in front of the screen, and how close a colour must be to count as screen.
+# Which clip holds the person in front of the screen.
 KEYED = {"chroma-key": "INPUT", "creator-cutout-over-broll": "--second"}
-KEY_LIMITS = "0.14:0.05"
 INSETS = ("screen-in-screen", "creator-cutout-over-broll")  # the second clip keeps its own shape
 # These hold the whole clip in memory before the first picture is written.
 BACKWARDS = ("reverse-motion", "boomerang", "infinite-loop")
@@ -315,15 +314,18 @@ def _key(fx: str, graph: str, first: media.VideoInfo, second: media.VideoInfo, k
     else:
         found = _screen_colour(person)
         if found is None:
-            swapped = f" The screen is in {other.path.name}: swap the two clips." if _screen_colour(other) else ""
-            raise EffectError(
-                f"no green or blue screen at the edge of {person.path.name}, the clip given as {KEYED[fx]}.{swapped}"
-                " If there is one, name its colour, for example --key-color 00B140"
+            advice = (
+                f"The screen is in {other.path.name}: swap the two clips"
+                if _screen_colour(other)
+                else "If there is one, name its colour, for example --key-color 00B140"
             )
+            raise EffectError(f"no green or blue screen at the edge of {person.path.name}, the clip given as {KEYED[fx]}. {advice}")
         colour = found
     y, u, v = colour
     spill = "blue" if u > 128 else "green"
-    graph = re.sub(r"chromakey=[^,]*", f"chromakey=0x{y:02X}{u:02X}{v:02X}:{KEY_LIMITS}:yuv=1", graph)
+    # A dull screen is closer to skin and grey cloth, so fewer colours around it may count as screen.
+    reach = min(0.19, 0.85 * math.hypot(u - 128, v - 128) / (255 * math.sqrt(2)))
+    graph = re.sub(r"chromakey=[^,]*", f"chromakey=0x{y:02X}{u:02X}{v:02X}:{reach * 0.74:.3f}:{reach * 0.26:.3f}:yuv=1", graph)
     # despill works in RGB. Say how to come back, or the person changes colour.
     return graph.replace("despill=green", f"despill={spill},scale=out_color_matrix=bt709:out_range=tv,format=yuva420p")
 
@@ -353,6 +355,7 @@ def _prepared(info: media.VideoInfo, size: tuple[int, int], rate: Fraction, fram
     chain = [*_colours(info), f"scale={tw}:{th}", "setsar=1"]
     if (tw, th) != (w, h):
         chain.append(f"crop={w}:{h}")
+    chain.append("format=yuv420p")  # otherwise the next filter may ask for another format and change the colours
     # A clip whose picture starts late or ends early is filled with its first or last picture.
     chain += [f"fps={rate}:start_time=0", f"tpad=stop_mode=clone:stop_duration={float(frames / rate) + 1:.3f}", f"trim=end_frame={frames}"]
     return ",".join(chain)
@@ -383,6 +386,8 @@ def _retime(fx: str, graph: str, sound: str, d: float, fps: float) -> tuple[str,
         graph = re.sub(r"min\(t/[\d.]+,1\)", f"min(t/{_number(d)},1)", graph)
     else:  # a move that the clip is too short for would stop half-way
         graph = re.sub(r"min\(t/([\d.]+),1\)", lambda m: f"min(t/{_number(min(float(m[1]), d))},1)", graph)
+    if fx == "motion-blur":  # FFmpeg 6 forgets here which colours the picture has
+        graph = re.sub(r"tmix=[^,;\[]*", lambda m: f"{m[0]},{media.BT709}", graph)
     if fx == "axial-cut":
         graph = graph.replace("gte(t,1.5)", f"gte(t,{_number(d / 2)})")
     if fx == "slow-motion":
@@ -418,8 +423,10 @@ def _retime(fx: str, graph: str, sound: str, d: float, fps: float) -> tuple[str,
         x = max(1, round(min(0.5, d / 3) * fps)) / fps
         graph = re.sub(r"\b(start|end|d)=0\.5\b", lambda m: f"{m[1]}={_number(x)}", graph)
         sound = (
-            f"asplit[s1][s2];[s1]atrim=start={x:.6f},asetpts=PTS-STARTPTS[s3];[s2]atrim=end={x:.6f}[s4];"
-            f"[s3][s4]acrossfade=d={x:.6f},asplit=3[s5][s6][s7];[s5][s6][s7]concat=n=3:v=0:a=1"
+            # Not acrossfade: FFmpeg 6 gives no sound at all when the second part is as long as the fade.
+            f"asplit[s1][s2];[s1]atrim=start={x:.6f},asetpts=PTS-STARTPTS,afade=t=out:st={d - 2 * x:.6f}:d={x:.6f}[s3];"
+            f"[s2]atrim=end={x:.6f},afade=t=in:d={x:.6f},adelay={1000 * (d - 2 * x):.3f}:all=1[s4];"
+            f"[s3][s4]amix=2:normalize=0:duration=first,asplit=3[s5][s6][s7];[s5][s6][s7]concat=n=3:v=0:a=1"
         )
         return graph, sound, 3 * (d - x)
     return graph, sound, d
@@ -716,6 +723,7 @@ def apply_effect(
         result["output_video"] = _told(_write(argv, Path(argv[-1]), timeout_s))
     except (UserError, OSError) as exc:
         words = f"cannot write to {exc.filename}: {exc.strerror}" if isinstance(exc, OSError) else str(exc)
+        result.pop("output_video", None)
         return result | {"status": "ERROR", "effect_status": "ERROR", "exit_code": 2, "error": _scrub_home(words), "ffmpeg": tech["ffmpeg"]}
 
     if run_qc:

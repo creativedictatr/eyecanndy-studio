@@ -105,7 +105,7 @@ def _video(out_dir: Path, name: str | None) -> Path:
     made = [p for p in names if p.is_file()]
     if not made:
         raise UserError(
-            f"no finished video in {out_dir}. If the pictures of this edit wait for your approval, open approval.html there first. A video with another name: --video NAME"
+            f"no finished video in {out_dir.resolve()}. If the pictures of this edit wait for your approval, open approval.html there first. A video with another name: --video NAME"
         )
     return max(made, key=lambda p: p.stat().st_mtime_ns)
 

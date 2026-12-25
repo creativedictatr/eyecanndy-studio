@@ -154,6 +154,8 @@ def handoff(run: Path, out: Path | None = None) -> dict:
     again = f"Build the edit again: {shlex.join(['eyecanndy', 'build', str(work), str(plan_p), str(master)])}"
     if not isinstance(plan, dict) or not isinstance(rec, dict) or rec.get("plan_sha256") != plan_sha256:
         raise UserError(f"{rec_p.name} does not belong to {plan_p.name}, which was changed after the build. {again}")
+    if rec.get("plan_errors"):
+        raise UserError(f"the last build made no video: {rec['plan_errors'][0]}. After you solve that: {again}")
     fps = _number(plan.get("fps"), "fps", plan_p, 1, media.MAX_RATE)
     duration = _number(plan.get("duration"), "duration", plan_p, 0.001, 86400)
     size = plan.get("size")

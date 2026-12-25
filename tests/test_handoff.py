@@ -367,6 +367,8 @@ def test_a_missing_step_is_named_in_one_line(run: Path, tmp_path: Path, capsys: 
     assert "eyecanndy autoedit" in refused(tmp_path / "empty")
     shutil.rmtree(run / "work" / "layers" / "front")
     assert "eyecanndy build" in refused(run)
+    _change(run / "receipt_r0.json", plan_errors=["stills approval status is 'pending'"])
+    assert "approval status is 'pending'" in refused(run)
     (run / "plan_r0.json").write_text('{"fps": 25}', encoding="utf-8")
     assert "eyecanndy build" in refused(run)
     (run / "receipt_r0.json").unlink()

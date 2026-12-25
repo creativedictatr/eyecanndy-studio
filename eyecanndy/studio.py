@@ -129,7 +129,7 @@ pre { background:var(--field); border:1px solid var(--line); border-radius:10px;
   <div class="pills" id="music"></div>
   <div id="trackPart" hidden>
     <label for="track">Path of the track. Use only music you have the rights to.</label>
-    <input type="text" id="track" placeholder="/home/me/music/track.mp3">
+    <input type="text" id="track" placeholder="Music/track.mp3">
   </div>
 
   <div id="widgetPart">

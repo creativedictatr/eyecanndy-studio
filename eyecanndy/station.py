@@ -420,6 +420,8 @@ def _parts(d: dict) -> dict[str, Part]:
         name = "Chromium browser of Playwright" if problem == NO_BROWSER else f"a Chromium that starts ({problem})"
         chromium = Part(not problem or no_playwright, name, playwright_command("install", "chromium"))
     ml = ml_install_command()
+    chosen = os.environ.get("EYECANNDY_REA_VIDEO_BIN")
+    rea_video = f"rea-video (EYECANNDY_REA_VIDEO_BIN names {chosen}, but nothing is there)" if chosen else "rea-video (optional, a separate program)"
     return {
         "python": Part(sys.version_info >= (3, 11), f"Python 3.11 or newer (this is {versions['python']})", "https://www.python.org/downloads/"),
         "ffmpeg": ff("ffmpeg"),
@@ -433,7 +435,7 @@ def _parts(d: dict) -> dict[str, Part]:
         "playwright": Part(not no_playwright, "Playwright with its Chromium browser", playwright_install_command()),
         "chromium": chromium,
         "settings": Part(not d["settings_problem"], f"usable settings ({settings_file()} is broken)", _own_command("doctor", "--write")),
-        "rea_video": Part(d["rea_video"], "rea-video (optional, a separate program)", rea_bridge.REA_VIDEO_URL),
+        "rea_video": Part(d["rea_video"], rea_video, rea_bridge.REA_VIDEO_URL),
     }
 
 

@@ -1,4 +1,4 @@
-"""`eyecanndy doctor`, the saved machine settings and the face finder download."""
+"""`eyecanndy doctor`, the saved machine settings, the face finder download and the bridge to rea-video."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from eyecanndy import __main__ as cli
-from eyecanndy import __version__, faces, media, preflight, station
+from eyecanndy import __version__, faces, media, preflight, rea_bridge, station
 from eyecanndy.errors import UserError
 
 REPO = Path(__file__).resolve().parents[1]
@@ -460,3 +460,173 @@ def test_fetch_faces_help_names_the_command_as_it_is_typed(capsys) -> None:
     with pytest.raises(SystemExit):
         cli.main(["fetch-faces", "--help"])
     assert capsys.readouterr().out.startswith("usage: eyecanndy fetch-faces")
+
+
+# --- the separate rea-video program ----------------------------------------------
+
+# Names as they are really used: model services, code hosts, clouds, databases, mail, chat.
+SECRETS = [
+    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "MISTRAL_API_KEY", "DASHSCOPE_API_KEY", "ELEVENLABS_API_KEY",
+    "REPLICATE_API_TOKEN", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "WANDB_API_KEY", "REA_VLM_BASE_URL", "DOUBAO_MODEL", "GITHUB_TOKEN",
+    "GH_TOKEN", "GITHUB_PAT", "CI_JOB_TOKEN", "NPM_TOKEN", "NODE_AUTH_TOKEN", "npm_config__auth", "TWINE_PASSWORD", "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE", "AWS_CONFIG_FILE", "aws_secret_access_key", "AZURE_CLIENT_SECRET",
+    "AZURE_TENANT_ID", "AZURE_STORAGE_CONNECTION_STRING", "ARM_CLIENT_ID", "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT",
+    "CLOUDSDK_CONFIG", "GCP_PROJECT", "GCLOUD_PROJECT", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "ALIBABA_CLOUD_ACCESS_KEY_SECRET",
+    "TENCENTCLOUD_SECRET_ID", "OCI_CLI_USER", "DIGITALOCEAN_ACCESS_TOKEN", "KUBECONFIG", "DOCKER_AUTH_CONFIG", "SSH_AUTH_SOCK", "SSHPASS",
+    "GPG_PASSPHRASE", "PGPASSWORD", "PGPASSFILE", "MYSQL_PWD", "DB_PASS", "SMTP_PASSWD", "VAULT_TOKEN", "STRIPE_SECRET_KEY",
+    "SLACK_BOT_TOKEN", "TWILIO_AUTH_TOKEN", "SESSION_COOKIE", "YOUTUBE_COOKIES",
+]  # fmt: skip
+LOGINS = {
+    "DATABASE_URL": "postgres://me:pw@db.example/app",
+    "REDIS_URL": "redis://:pw@cache.example:6379/0",
+    "MONGODB_URI": "mongodb+srv://me:pw@cluster.example/app",
+    "PIP_INDEX_URL": "https://a1b2c3@packages.example/simple",
+    "HTTPS_PROXY": "http://me:pw@proxy.example:8080",
+}
+HARMLESS = {
+    "USER": "me", "LANG": "en_US.UTF-8", "LC_ALL": "C", "TERM": "xterm", "TMPDIR": "/tmp", "OLDPWD": "/", "HF_HOME": "/data/hf",
+    "HF_HUB_OFFLINE": "1", "TORCH_HOME": "/data/torch", "XDG_CACHE_HOME": "/data/cache", "CUDA_VISIBLE_DEVICES": "0", "CUDA_HOME": "/opt/cuda",
+    "LD_LIBRARY_PATH": "/opt/cuda/lib", "VIRTUAL_ENV": "/data/venv", "CONDA_PREFIX": "/opt/conda", "HTTP_PROXY": "http://proxy.example:8080",
+    "NO_PROXY": "localhost", "SSL_CERT_FILE": "/etc/ssl/ca.pem", "OMP_NUM_THREADS": "2",
+}  # fmt: skip
+
+
+@pytest.fixture
+def clip(tmp_path: Path) -> Path:
+    path = tmp_path / "clip.mp4"
+    path.write_bytes(b"clip")
+    return path
+
+
+def _rea_video(tmp_path: Path, extra: str = "") -> str:
+    """A stand-in for rea-video. It notes what it was given and answers with one shot."""
+    source = {"duration": 2.0, "fps": 30.0, "width": 1080, "height": 1920, "sha256_head": hashlib.sha256(b"clip").hexdigest()}
+    shot = {"start": 0.0, "end": 2.0, "duration": 2.0}
+    (tmp_path / "answer.json").write_text(json.dumps({"schema": "rea_video.breakdown.v1", "source": source, "summary": {}, "shots": [shot]}))
+    return _script(
+        tmp_path / "rea-video",
+        f"""[ "$1" = clean-paths ] && exit 0
+/usr/bin/env > '{tmp_path}/env.txt'
+{extra}
+while [ $# -gt 2 ]; do shift; done
+echo "$2" > '{tmp_path}/clip.txt'
+/bin/cp '{tmp_path}/answer.json' "$1/breakdown.json" && echo '# One shot' > "$1/VIDEO.md\"""",
+    )
+
+
+def _analyze(capsys, *argv: object) -> tuple[int, str, str]:
+    code = cli.main(["analyze", "run", *map(str, argv)])
+    return (code, *capsys.readouterr())
+
+
+def _one_line(err: str) -> bool:
+    return err.startswith("eyecanndy analyze: ") and err.count("\n") == 1
+
+
+def test_the_external_program_gets_no_passwords_or_accounts(tmp_path: Path, monkeypatch, capsys, clip: Path) -> None:
+    for name, value in {**dict.fromkeys(SECRETS, "x"), **LOGINS, **HARMLESS}.items():
+        monkeypatch.setenv(name, value)
+    code, _, err = _analyze(capsys, clip, tmp_path / "out", "--bin", _rea_video(tmp_path))
+    assert (code, err) == (0, "")
+    seen = dict(line.split("=", 1) for line in (tmp_path / "env.txt").read_text(encoding="utf-8").splitlines() if "=" in line)
+    assert sorted(seen.keys() & {*SECRETS, *LOGINS}) == []
+    assert HARMLESS.items() <= seen.items()
+    assert (seen["HOME"], seen["PATH"]) == (os.environ["HOME"], os.environ["PATH"])
+
+
+def test_analyze_without_rea_video_says_what_it_is_and_where_to_get_it(tmp_path: Path, capsys, clip: Path) -> None:
+    code, out, err = _analyze(capsys, clip, tmp_path / "out")
+    assert (code, out) == (2, "") and _one_line(err)
+    for part in ("separate", "optional", rea_bridge.REA_VIDEO_URL, "5a36dda", "Apache-2.0", "EYECANNDY_REA_VIDEO_BIN", "`eyecanndy analyze parse`"):
+        assert part in err
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("way", ["--bin", "EYECANNDY_REA_VIDEO_BIN"])
+def test_a_wrong_path_to_rea_video_is_named_and_no_other_copy_runs(tmp_path: Path, monkeypatch, capsys, clip: Path, way: str) -> None:
+    _only(tmp_path, monkeypatch, **{"rea-video": _rea_video(tmp_path)})
+    wrong = tmp_path / "old" / "rea-video"
+    if way == "--bin":
+        code, _, err = _analyze(capsys, clip, tmp_path / "out", way, wrong)
+    else:
+        monkeypatch.setenv(way, str(wrong))
+        code, _, err = _analyze(capsys, clip, tmp_path / "out")
+    assert code == 2 and _one_line(err) and str(wrong) in err and way in err
+    assert not (tmp_path / "env.txt").exists()
+
+
+def test_doctor_names_a_wrong_path_to_rea_video(tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("EYECANNDY_REA_VIDEO_BIN", str(tmp_path / "old" / "rea-video"))
+    _, got = _doctor(capsys)
+    assert got["machine"]["rea_video"] is False
+    [missing] = got["services"]["video_analysis"]["missing"]
+    assert "EYECANNDY_REA_VIDEO_BIN" in missing and str(tmp_path / "old" / "rea-video") in missing
+
+
+def test_rea_video_may_be_a_link_or_a_relative_path(tmp_path: Path, monkeypatch, capsys, clip: Path) -> None:
+    program = _rea_video(tmp_path)
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "rea-video").symlink_to(program)
+    code, _, err = _analyze(capsys, clip, tmp_path / "one", "--bin", tmp_path / "bin" / "rea-video")
+    assert (code, err) == (0, ""), "pipx, uv and Homebrew put links into their bin folders"
+    monkeypatch.chdir(tmp_path)
+    code, _, err = _analyze(capsys, clip, tmp_path / "two", "--bin", "./rea-video")
+    assert (code, err) == (0, "")
+    monkeypatch.setenv("EYECANNDY_REA_VIDEO_BIN", "rea-video")
+    code, _, err = _analyze(capsys, clip, tmp_path / "three")
+    assert (code, err) == (0, "")
+
+
+def test_a_clip_name_is_never_taken_for_an_option(tmp_path: Path, monkeypatch, capsys, clip: Path) -> None:
+    program = _rea_video(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    clip.rename(tmp_path / "-clip.mp4")
+    code, _, err = _analyze(capsys, "--bin", program, "--", "-clip.mp4", "out")
+    assert (code, err) == (0, "")
+    assert (tmp_path / "clip.txt").read_text(encoding="utf-8").strip() == str(tmp_path / "-clip.mp4")
+
+
+def test_output_that_is_not_utf8_does_not_lose_the_result(tmp_path: Path, capsys, clip: Path) -> None:
+    code, _, err = _analyze(capsys, clip, tmp_path / "out", "--bin", _rea_video(tmp_path, r"printf 'caf\351\n' >&2"))
+    assert (code, err) == (0, "")
+
+
+def test_rea_video_does_not_eat_the_list_of_a_shell_loop(tmp_path: Path, clip: Path) -> None:
+    program = _rea_video(tmp_path, f"/bin/cat > '{tmp_path}/stdin.txt'")
+    cmd = [sys.executable, "-m", "eyecanndy", "analyze", "run", str(clip), str(tmp_path / "out"), "--bin", program]
+    r = subprocess.run(cmd, input="next.mp4\n", capture_output=True, text=True, cwd=REPO, check=False)
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "stdin.txt").read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("exec /bin/sleep 20", ["0.5 s", "--timeout"]),
+        ("echo 'reading' >&2; echo 'No such option: --no-moments' >&2; exit 2", ["No such option: --no-moments"]),
+        ("exit 3", ["code 3"]),
+    ],
+)
+def test_a_failing_rea_video_is_one_line_with_the_cause(tmp_path: Path, capsys, clip: Path, body: str, expected: list[str]) -> None:
+    code, out, err = _analyze(capsys, clip, tmp_path / "out", "--timeout", "0.5", "--bin", _script(tmp_path / "rea-video", body))
+    assert (code, out) == (2, "") and _one_line(err)
+    assert all(part in err for part in expected), err
+
+
+def test_a_rea_video_whose_python_is_gone_is_named(tmp_path: Path, capsys, clip: Path) -> None:
+    program = tmp_path / "rea-video"
+    program.write_text("#!/nowhere/venv/bin/python\n", encoding="utf-8")
+    program.chmod(0o755)
+    code, _, err = _analyze(capsys, clip, tmp_path / "out", "--bin", program)
+    assert code == 2 and _one_line(err)
+    assert f"{program} cannot be started" in err and rea_bridge.REA_VIDEO_URL in err
+
+
+def test_a_linked_clip_is_refused_with_the_path_to_use(tmp_path: Path, capsys, clip: Path) -> None:
+    link = tmp_path / "link.mp4"
+    link.symlink_to(clip)
+    folder = tmp_path / "footage"
+    folder.symlink_to(tmp_path)
+    for name in (link, folder / "clip.mp4"):
+        code, _, err = _analyze(capsys, name, tmp_path / "out", "--bin", _rea_video(tmp_path))
+        assert code == 2 and _one_line(err) and str(clip) in err

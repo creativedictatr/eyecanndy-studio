@@ -1,4 +1,4 @@
-"""DaVinci Resolve Scripts-menu helper (Workspace > Scripts > Utility > Eyecanndy Reel Setup)."""
+"""Makes the project and the timeline of an Eyecanndy export. Start it in DaVinci Resolve: Workspace > Scripts > Eyecanndy Reel Setup."""
 
 import json
 import os
@@ -16,9 +16,26 @@ def get_resolve():
     g = globals()
     if "resolve" in g and hasattr(g["resolve"], "GetVersion"):
         return g["resolve"]
-    import DaVinciResolveScript as dvr
-
+    try:
+        import DaVinciResolveScript as dvr
+    except ImportError:
+        return None
     return dvr.scriptapp("Resolve")
+
+
+def rate_text(fps):
+    """The frame rate as Resolve writes it: 23.976, 29.97, 24."""
+    return f"{fps:.3f}".rstrip("0").rstrip(".")
+
+
+def set_up(project, key, value):
+    """Resolve refuses to set the rate of a project that has a timeline, also when it is the same rate already."""
+    if project.SetSetting(key, value):
+        return True
+    try:
+        return abs(float(project.GetSetting(key)) - float(value)) < 0.001
+    except (TypeError, ValueError):
+        return False
 
 
 def choose_render(project, prefer, report):
@@ -43,20 +60,39 @@ def ensure_tracks(tl, kind, n, sub=None):
 
 
 def run(job, resolve):
-    report = {"status": "STARTED", "time": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    report = {"status": "STARTED", "time": time.strftime("%Y-%m-%dT%H:%M:%S"), "problems": []}
+    if resolve is None:
+        report["status"] = "FAILED: DaVinci Resolve did not answer. Start this script in Resolve: Workspace > Scripts"
+        return report
     report["resolve"] = f"{resolve.GetProductName()} {resolve.GetVersionString()}"
     pm = resolve.GetProjectManager()
     project = pm.LoadProject(job["project"]) or pm.CreateProject(job["project"])
     if not project:
         report["status"] = "FAILED: no project"
         return report
-    for key, val in (
-        ("timelineResolutionWidth", job["width"]),
-        ("timelineResolutionHeight", job["height"]),
-        ("timelineFrameRate", job["fps"]),
-        ("timelinePlaybackFrameRate", job["fps"]),
-    ):
-        report.setdefault("settings", {})[key] = bool(project.SetSetting(key, str(val)))
+    rate = rate_text(job["fps"])
+    report["settings"] = {
+        key: set_up(project, key, value)
+        for key, value in (
+            ("timelineResolutionWidth", str(job["width"])),
+            ("timelineResolutionHeight", str(job["height"])),
+            ("timelineFrameRate", rate),
+            ("timelinePlaybackFrameRate", rate),
+        )
+    }
+    refused = []
+    if not report["settings"]["timelineFrameRate"]:
+        refused.append(f"the frame rate {rate}")
+    if not (report["settings"]["timelineResolutionWidth"] and report["settings"]["timelineResolutionHeight"]):
+        refused.append(f"the size {job['width']}x{job['height']}")
+    if refused:
+        report["status"] = (
+            f"FAILED: Resolve refused {' and '.join(refused)}, so no timeline was made. "
+            f"If the project {job['project']!r} was used before, rename or delete it in the Project Manager and start this script again"
+        )
+        return report
+    if not report["settings"]["timelinePlaybackFrameRate"]:
+        report["problems"].append(f"Resolve did not take {rate} as playback rate. Set it by hand in the project settings.")
     mp = project.GetMediaPool()
     paths = [os.path.join(job["dir"], v["file"]) for v in job["video"] + job["audio"]]
     items = mp.ImportMedia(paths) or []
@@ -69,9 +105,12 @@ def run(job, resolve):
         for f in job.get("alpha_files", [])
         if f in by_name
     }
+    opaque = [f for f, ok in report["alpha_straight"].items() if not ok]
+    if opaque:
+        report["problems"].append(f"Set the alpha mode to Straight by hand in the clip attributes of {', '.join(opaque)}, otherwise their edges look dark.")
     tl = mp.CreateEmptyTimeline(job["timeline"])
     if not tl:
-        report["status"] = "FAILED: no timeline (name may already exist)"
+        report["status"] = f"FAILED: no timeline was made. If the project already has one named {job['timeline']!r}, rename or delete it and start this script again"
         return report
     project.SetCurrentTimeline(tl)
     ensure_tracks(tl, "video", max([v["track"] for v in job["video"]] or [1]))
@@ -116,14 +155,17 @@ def run(job, resolve):
             "CustomName": r["name"],
             "FormatWidth": job["width"],
             "FormatHeight": job["height"],
-            "FrameRate": float(job["fps"]),
+            "FrameRate": float(rate),
         }
     )
     report["render_job"] = project.AddRenderJob()
     if r.get("start") and report["render_job"]:
         report["rendering"] = bool(project.StartRendering(report["render_job"]))
     pm.SaveProject()
-    report["status"] = "DONE" if all(p["ok"] for p in placed) and not report.get("missing") else "PARTIAL"
+    absent = [*report.get("missing", []), *(p["file"] for p in placed if not p["ok"])]
+    if absent:
+        report["problems"].append(f"Not on the timeline: {', '.join(absent)}. Drag them in from {job['dir']}.")
+    report["status"] = "PARTIAL" if report["problems"] else "DONE"
     return report
 
 
@@ -132,14 +174,24 @@ def main(argv=None):
     if argv:
         job_path = argv[0]
     else:
-        with open(POINTER, encoding="utf-8") as f:
-            job_path = json.load(f)["job"]
-    with open(job_path, encoding="utf-8") as f:
-        job = json.load(f)
+        job_path = POINTER
+    try:
+        with open(job_path, encoding="utf-8") as f:
+            job = json.load(f)
+        if not argv:
+            job_path = job["job"]
+            with open(job_path, encoding="utf-8") as f:
+                job = json.load(f)
+    except (OSError, ValueError, KeyError) as exc:
+        report = {"status": f"FAILED: no export to open ({exc}). Make one in a terminal: eyecanndy resolve RUN --install"}
+        log(report["status"])
+        return report
     report = run(job, get_resolve())
     with open(os.path.join(os.path.dirname(job_path), "resolve_report.json"), "w", encoding="utf-8") as f:
         json.dump(report, f, indent=1, ensure_ascii=False)
     log(report["status"])
+    for problem in report["problems"]:
+        log(problem)
     return report
 
 

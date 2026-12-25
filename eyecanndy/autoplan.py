@@ -4,16 +4,22 @@ from __future__ import annotations
 
 import calendar as _cal
 import copy
+import functools
 import itertools
 import math
 import re
 import statistics
+import unicodedata
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageFont
 
 from eyecanndy import core
+from eyecanndy.errors import UserError
+
+# room(t_in, t_out): left, top, right and bottom of what stays inside the safe area while the camera moves.
+Room = Callable[[float, float], tuple[float, float, float, float]]
 
 _STOP_WORDS = (
     "a an the and or but if so to of in on at for from by with as is are was were be been am i you he "
@@ -109,11 +115,25 @@ EXIT_S = 0.28
 LEAD_OUT_S = 0.12
 LEAD_RISE_S = 0.16
 LEAD_READ_S = 0.3
-FACE_PAD = 0.15
 LEAD_FLOOR_S = 0.2
 LEAD_SOLO_S = 0.6
 PILL_PITCH = 100
 CARD_HALF = (335, 230)
+CAL_WIDTH = 440
+POP = 1.03  # how far a panel or word swings past its size when it pops in
+SLIDE = 16  # how far a text rises while it fades out
+
+FONT_DIR = Path(__file__).resolve().parent / "fonts"
+# The type of the page: font file, and letter spacing in em. The first four are the lines of a combo.
+TYPE = {
+    "black": ("Poppins-Black.ttf", -0.03),
+    "sans": ("Poppins-ExtraBold.ttf", -0.01),
+    "light": ("Poppins-Light.ttf", 0.02),
+    "serif": ("PlayfairDisplay-Italic.ttf", -0.01),
+    "word": ("Poppins-Black.ttf", 0.0),
+    "caption": ("Poppins-Light.ttf", 0.0),
+    "plain": ("Poppins-ExtraBold.ttf", 0.0),
+}
 
 NICHES = {
     "creator": ["kinetic", "ring", "glow"],
@@ -134,12 +154,9 @@ FILLS = [
     {"gradient": ["#ffd6f0", "#ff6fc3", "#d8459f"], "glow": "rgba(255,255,255,.85)"},
 ]
 RED = {"color": "#e8231f"}
-MONTHS = {
-    m: (k + 1, m[:3].upper())
-    for k, m in enumerate(
-        ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
-    )
-}
+MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
+MONTH_AFTER = {"in", "on", "by", "until", "till", "since", "from", "of", "before", "after", "during", "through", "around"}
+MONTH_ALSO_AFTER = {"this", "next", "last", "every", "each", "early", "late", "mid", "the", "our"}
 
 LIST_LEAD = {"have", "has", "had", "with", "include", "includes", "including", "offer", "offers", "featuring", "features", "like"}
 LIST_TRIM = {"and", "or", "plus", "a", "an", "the", "even", "also", "then"}
@@ -372,6 +389,31 @@ def _time_at(words: list[dict], i: int) -> tuple[str, int] | None:
     return None
 
 
+def _date_at(words: list[dict], i: int) -> tuple[int, int | None] | None:
+    """(month, day or None) when word i names a month.
+
+    "May" and "march" are everyday words, and June or August may be a person: they count only with a day, a year or
+    a word such as "in" or "on" beside them. "March 10 miles" and "may 5 star" are no dates."""
+    name = _clean(words[i]["w"]).lower()
+    if name not in MONTHS:
+        return None
+    after = [_bare(x["w"]).lower() for x in words[i + 1 : i + 3]] if not re.search(r"[.!?;:,]$", words[i]["w"]) else []
+    before = _clean(words[i - 1]["w"]).lower() if i and not re.search(r"[.!?;:,]$", words[i - 1]["w"]) else ""
+    number = _DAY.match(after[0]) if after else None
+    day = int(number.group(1)) if number and 1 <= int(number.group(1)) <= 31 else None
+    year = next((True for x in after[: 2 if day else 1] if re.fullmatch(r"(19|20)\d{2}", x)), False)
+    if day and not (number.group(2) or year):
+        # A bare number is a day when nothing is counted with it: "March 12." or "March 12 at 2 PM", in capitals.
+        ends = re.search(r"[.!?;:,]$", words[i + 1]["w"]) or len(after) < 2 or after[1] in {"at", "from", "to", "until", "through", "and", "for", "-", "–"}
+        if not (ends and (words[i]["w"][:1].isupper() or name not in ("may", "march"))):
+            day = None
+    if day or year or before in MONTH_AFTER:
+        return MONTHS.index(name) + 1, day
+    if name in ("may", "march") or (name in ("april", "june", "august") and before not in MONTH_ALSO_AFTER):
+        return None
+    return MONTHS.index(name) + 1, None
+
+
 def _tr_month(w: str) -> str | None:
     root = _fold(w)
     for m in TR_MONTHS:
@@ -437,10 +479,9 @@ def said_dates(words: list[dict]) -> list[dict]:
     out: list[dict] = []
     i = 0
     while i < len(words):
-        name = _clean(words[i]["w"]).lower()
-        nxt = _bare(words[i + 1]["w"]) if i + 1 < len(words) else ""
-        if name in MONTHS and _DAY.match(nxt):
-            out.append({"text": f"{name.capitalize()} {nxt}", "icon": "cal", "t": words[i]["t0"], "i0": i, "i1": i + 1})
+        date = _date_at(words, i)
+        if date and date[1]:
+            out.append({"text": f"{MONTHS[date[0] - 1].capitalize()} {_bare(words[i + 1]['w'])}", "icon": "cal", "t": words[i]["t0"], "i0": i, "i1": i + 1})
             i += 2
             continue
         tm = _time_at(words, i)
@@ -629,7 +670,7 @@ def corner_side(person: dict, w: int, h: int) -> int:
 
 
 def person_box(mattes: list[Path]) -> dict:
-    tops, bottoms, cxs = [], [], []
+    tops, bottoms, cxs, wide = [], [], [], []
     for p in mattes:
         m = core._mask(Image.open(p))
         box = m.getbbox()
@@ -640,10 +681,11 @@ def person_box(mattes: list[Path]) -> dict:
         tops.append(top)
         bottoms.append(bottom)
         cxs.append((head[0] + head[2]) / 2 if head else m.size[0] / 2)
+        wide.append(head[2] - head[0] if head else 0)
     if not tops:
         raise ValueError("no person in the matte")
     top, bottom = int(statistics.median(tops)), int(statistics.median(bottoms))
-    return {"head_top": top, "bottom": bottom, "cx": round(statistics.median(cxs)), "face_rows": [top, top + int(0.3 * (bottom - top))], "probe": int(top + 0.1 * (bottom - top))}
+    return {"head_top": top, "bottom": bottom, "cx": round(statistics.median(cxs)), "face_rows": [top, top + int(0.3 * (bottom - top))], "probe": int(top + 0.1 * (bottom - top)), "head_w": round(statistics.median(wide))}
 
 
 def _fit_counts(elements: list[dict], n_frames: int, fps: float) -> None:
@@ -668,71 +710,121 @@ def _is_name(words: list[dict], e: int | None) -> bool:
 
 
 def _hold(chunks: list[list[int]], words: list[dict], duration: float, min_s: float = 0.8, keep_sentences: bool = False) -> list[list[int]]:
+    """Join a phrase that would be gone before it is read with the one after it, the last one with the one before."""
     out: list[list[int]] = []
     for ids in chunks:
         if out:
             prev = out[-1]
             shown = words[ids[0]]["t0"] - words[prev[0]]["t0"]
             ends = keep_sentences and re.search(r"[.!?]$", words[prev[-1]]["w"])
-            if shown < min_s and len(prev) + len(ids) <= 6 and not ends:
+            if shown < min_s and (len(prev) + len(ids) <= 6 or shown < 0.1) and not ends:
                 out[-1] = prev + ids
                 continue
         out.append(list(ids))
+    if len(out) > 1 and duration - words[out[-1][0]]["t0"] < min(min_s, 0.25):
+        out[-2:] = [out[-2] + out[-1]]
     return out
 
 
+@functools.cache
+def _font(name: str) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(str(FONT_DIR / TYPE[name][0]), 1000, layout_engine=ImageFont.Layout.BASIC)
+
+
+@functools.cache
+def _ink(text: str, font: str) -> tuple[float, float, float]:
+    """How the page draws a line, per pixel of type size: its width, and its reach above and below the middle of its row."""
+    text = unicodedata.normalize("NFC", text)
+    face, spacing = _font(font), TYPE[font][1] * 1000
+    ascent, descent = face.getmetrics()
+    base = (ascent - descent) / 2
+    left, top, right, bottom = face.getbbox(text, anchor="ls")
+    absent = face.getbbox("\uffff"), face.getlength("\uffff")
+    # A letter the font does not have is drawn by another font of the machine: take its widest usual form.
+    other = sum((1250 if unicodedata.east_asian_width(c) in "WF" else 900) - absent[1] for c in text if (face.getbbox(c), face.getlength(c)) == absent)
+    half = (face.getlength(text) + len(text) * spacing + other) / 2
+    reach = max(half - left, right + other + (len(text) - 1) * spacing - half)
+    return 2 * reach / 1000, (-top - base) / 1000, (bottom + base) / 1000
+
+
+def _wide(ln: dict) -> float:
+    """Drawn width of a line in pixels, with a little spare: browsers round, and join the letters of the italic."""
+    font, size, text = ln["font"], ln["size"], ln["text"]
+    if ln.get("count"):
+        text = re.sub(r"\d", max("0123456789", key=_font(font).getlength), text)
+    badge = 10 + max(22, 0.35 * size) if ln.get("badge") else 0
+    return _ink(text, font)[0] * size * (1.05 if font == "serif" else 1.01) + badge + 4
+
+
+def _reach(lines: list[dict]) -> tuple[float, float]:
+    """How far a stack of lines is drawn above and below its middle."""
+    tall = [0.96 * ln["size"] + 4 for ln in lines]
+    y = -(sum(tall) + 4 * (len(tall) - 1)) / 2
+    up = down = 0.0
+    for ln, one in zip(lines, tall, strict=True):
+        _, above, below = _ink(ln["text"], ln["font"])
+        up, down = max(up, above * ln["size"] - y - one / 2), max(down, y + one / 2 + below * ln["size"])
+        y += one + 4
+    return up, down
+
+
+def _fit(lines: list[dict], wide: float, high: float, least: int) -> None:
+    """Make type smaller until every line fits the width and the stack the height. Only text that is still too wide
+    at the smallest readable size is cut short."""
+    for ln in lines:
+        while _wide(ln) > wide and ln["size"] > least:
+            ln["size"] = max(least, min(ln["size"] - 1, int(ln["size"] * wide / _wide(ln))))
+        text = ln["text"]
+        while _wide(ln) > wide and len(text) > 1:
+            text = text[:-1].rstrip()
+            ln["text"] = text + "…"
+    while (tall := sum(_reach(lines))) > high and any(ln["size"] > least for ln in lines):
+        for ln in (ln for ln in lines if ln["size"] > least):
+            ln["size"] = max(least, min(ln["size"] - 1, int(ln["size"] * high / tall)))
+
+
 def _lead_em(texts: list[str]) -> float:
-    return sum(0.72 if c.isupper() else 0.65 for t in texts for c in t) + 0.28 * len(texts)
+    """Width of a caption line per pixel of type size, with one gap to spare."""
+    return sum(_ink(t, "caption")[0] + 0.28 for t in texts)
 
 
-def _small(words: list[dict], ids: list[int], size: int) -> dict:
-    return {"text": " ".join(_chest_word(words[i]) for i in ids), "font": "serif", "size": size, "t": words[ids[0]]["t0"]}
+def _small(words: list[dict], ids: list[int], size: int, wide: float, font: str = "serif", **look) -> list[dict]:
+    """The words beside a stressed one: on one line, or on two when one line would get much smaller than the rest."""
+
+    def line(part: list[int]) -> dict:
+        return {"text": " ".join(_chest_word(words[i]) for i in part), "font": font, "size": size, "t": words[part[0]]["t0"], **look}
+
+    if len(ids) < 2 or 0.6 * _wide(line(ids)) <= wide:
+        return [line(ids)]
+    cut = min(range(1, len(ids)), key=lambda k: max(_wide(line(ids[:k])), _wide(line(ids[k:]))))
+    return [line(ids[:cut]), line(ids[cut:])]
 
 
-def _ring_gap(words_txt: list[str], r_size: int, radius: int) -> float:
-    total = sum(len(w) for w in words_txt) * 0.58 * r_size
-    circ = 2 * math.pi * radius
-    return max(0.25, round(circ / max(total, 1.0), 2))
+def _head(person: dict) -> tuple[float, float]:
+    """Left and right edge of the head, as measured in the matte, else as wide as heads of this height are."""
+    half = (person.get("head_w") or 0.75 * (person["face_rows"][1] - person["head_top"])) / 2
+    return person["cx"] - half, person["cx"] + half
 
 
-def _ring_run(chunks: list[list[int]], words: list[dict], cal_win: tuple | None, side: dict) -> int | None:
-    def plain(ids: list[int]) -> bool:
-        a, b = words[ids[0]]["t0"], words[ids[-1]]["t1"]
-        return not _is_name(words, emphasis(words, ids)) and not any(MONTHS.get(_clean(words[i]["w"]).lower()) for i in ids) and not (cal_win and a < cal_win[1] and b > cal_win[0])
+def _behind(ln: dict, person: dict, box: tuple[float, float, float, float], grow_to: int, number: bool = False) -> int | None:
+    """The row where a big word can stand behind the speaker and still be read, or None if there is none.
 
-    best, k = None, 0
-    while k < len(chunks):
-        j, n = k, 0
-        while j < len(chunks) and plain(chunks[j]) and n + len(chunks[j]) <= 9:
-            n += len(chunks[j])
-            j += 1
-            if words[chunks[j - 1][-1]]["t1"] - words[chunks[k][0]]["t0"] >= 2.4:
-                break
-        if n >= 4:
-            dur = words[chunks[j - 1][-1]]["t1"] - words[chunks[k][0]]["t0"]
-            if best is None or dur > best[2]:
-                best = (k, j, dur)
-        k = max(j, k + 1)
-    if best is None:
-        return None
-    a, b, _ = best
-    chunks[a:b] = [[i for ids in chunks[a:b] for i in ids]]
-    moved = {(kk if kk < a else kk - (b - a - 1)): v for kk, v in side.items()}
-    side.clear()
-    side.update(moved)
-    return a
-
-
-def _speaking_pill(elements: list[dict], w: int, max_w: float, lim_y0: float, label: str = "Speaking") -> None:
-    top = [e for e in elements if e["type"] in ("profile", "calendar")]
-    for ph in (e for e in elements if e["type"] in ("combo", "ring", "text3d") and e["id"].startswith(("ph", "ring", "t3d"))):
-        a, b = ph["t_in"], ph["t_out"]
-        if b - a < 1.0 or any(e["t_in"] < b and a < e["t_out"] for e in top):
-            continue
-        busy = max(sum(1 for e in elements if e["t_in"] <= t < e["t_out"]) for t in [a + (b - a) * q / 8 for q in range(8)])
-        if busy <= 3:
-            elements.append({"id": "pill0", "type": "pill", "layer": "back", "text": label, "icon": "speak", "x": round(w / 2 - max_w / 2 + 170), "y": round(lim_y0 + 60), "t_in": a, "t_out": b, "preset": "popIn", "rot0": -6, "sync": ph["sync"]})
-            return
+    Enough of it has to show beside the head; a short word may grow for that. Digits cannot be guessed, so a number
+    is only covered when the captions show it too (`number`). What cannot stand behind the head may stand above it."""
+    x0, y0, x1, y1 = box
+    left, right = _head(person)
+    x = (x0 + x1) / 2
+    for size in (ln["size"], max(ln["size"], grow_to)):
+        half = _wide({**ln, "size": size}) / 2
+        covered = max(0.0, min(right, x + half) - max(left, x - half))
+        if (number or not re.search(r"\d", ln["text"])) and 2 * half <= x1 - x0 and covered <= 1.1 * half:
+            ln["size"] = size
+            up, down = _reach([ln])
+            y = person["head_top"] + 0.06 * (person["bottom"] - person["head_top"])
+            return round(min(max(y, y0 + up + SLIDE), y1 - down))
+    up, down = _reach([ln])
+    y = person["head_top"] - 8 - down
+    return round(y) if y - up - SLIDE >= y0 else None
 
 
 def _drawn(t_in: float, t_out: float, fps: float, n_all: int) -> range:
@@ -741,17 +833,13 @@ def _drawn(t_in: float, t_out: float, fps: float, n_all: int) -> range:
     return range(a, max(a, b))
 
 
-def _feet(kept: list[dict], e: dict) -> list[float]:
-    return [c["y"] + sum(ln["size"] for ln in c["lines"]) * 0.95 / 2 + 12 for c in kept if c["type"] == "combo" and c["t_in"] < e["t_out"] and e["t_in"] < c["t_out"]]
-
-
 def _shift_word_off_faces(e: dict, boxes: list, lim_y0: float, lim_y1: float, default_span: float) -> None:
     """Shift a keyword element vertically clear of 2D face intersections when a free band exists."""
     if not boxes:
         return
     sz = float(e.get("size") or default_span)
     half_h = sz * 0.62 + 12.0
-    half_w = min(float(e.get("maxWidth") or 900.0), max(1, len(str(e.get("text", "")))) * sz * 0.85) * 0.5 + 16.0
+    half_w = _wide({"text": e["text"], "font": "word", "size": sz}) * 0.5 + 16.0
     wx = float(e.get("x", 540))
     ex0, ex1 = wx - half_w, wx + half_w
     hit_boxes = [bx for bx in boxes if bx[0] < ex1 and ex0 < bx[2]]
@@ -835,7 +923,7 @@ def _off_faces(
         clear = next((c for c in candidates if not overlaps(c, half_h, boxes)), None)
         if clear is None and e.get("type") == "combo" and e.get("lines"):
             for ln in e["lines"]:
-                ln["size"] = max(48, round(ln["size"] * 0.58))
+                ln["size"] = min(ln["size"], max(48, round(ln["size"] * 0.58)))
             half_h = sum(ln["size"] for ln in e["lines"]) * 0.54 + 14.0
             eff_y0 = max(lim_y0 + half_h, float(face_rows[1]) + half_h + 4.0) if (face_rows and y >= face_rows[1]) else (lim_y0 + half_h)
             candidates = sorted(
@@ -847,138 +935,196 @@ def _off_faces(
             e["y"] = round(clear)
 
 
-def _kinetic(
-    words: list[dict],
-    duration: float,
-    person: dict,
-    w: int,
-    h: int,
-    max_w: float,
-    lim_y0: float,
-    profile: dict,
-) -> list[dict]:
-    tr = is_turkish(words)
-    span = person["bottom"] - person["head_top"]
-    y_head = round(person["head_top"] + 0.06 * span)
-    big, small = round(0.28 * w), round(0.1 * w)
-    fmt = FORMATS.get(profile.get("format"), {})
-    glow = fmt.get("look") == "glow"
-    x_mid = round(w / 2)
-    width = round(max(0.4 * w, min(0.9 * w, max_w)))
-    elements: list[dict] = []
-    cal_win: tuple[float, float] | None = None
-    for i, wd in enumerate(words):
-        m = MONTHS.get(_clean(wd["w"]).lower())
-        if not m:
+def _calendar(words: list[dict], duration: float, person: dict, size: tuple[int, int], room: Room, year: int | None) -> dict | None:
+    """The first month that is spoken of, beside the head and on the side where the marked day stays in sight."""
+    for i in range(len(words)):
+        date = _date_at(words, i)
+        if not date:
             continue
-        said = None
-        for x in words[i : i + 4]:
-            if x is not wd and re.fullmatch(r"(19|20)\d{2}", _bare(x["w"])):
-                said = int(_bare(x["w"]))
-                break
-            if re.search(r"[.!?]$", x["w"]):
-                break
-        year = said or profile.get("year")
-        if not year:
+        month, day = date
+        said = next((int(_bare(x["w"])) for x in words[i + 1 : i + 4] if re.fullmatch(r"(19|20)\d{2}", _bare(x["w"]))), None)
+        if not (said or year):
             continue
-        first, days = _cal.monthrange(year, m[0])
-        nxt = _clean(words[i + 1]["w"]) if i + 1 < len(words) else ""
-        day = int(re.match(r"\d+", nxt).group()) if re.match(r"\d+", nxt) else None
-        t_in = round(max(0.0, wd["t0"] - 0.1), 3)
-        cal_h = 118 + 54 * math.ceil((first + days) / 7)
-        cal = {"id": "cal0", "type": "calendar", "layer": "back", "month": m[1], "year": year, "days": days, "first_weekday": first, "x": x_mid, "y": round(lim_y0 + cal_h / 2 + 12), "t_in": t_in, "t_out": round(min(t_in + 2.6, duration), 3), "preset": "popIn", "sync": i}
+        first, days = _cal.monthrange(said or year, month)
+        t_in = round(max(0.0, words[i]["t0"] - 0.1), 3)
+        t_out = round(min(t_in + 2.6, duration), 3)
+        x0, y0, x1, y1 = room(t_in, t_out)
+        half, high = 0.5 * CAL_WIDTH * POP, (118 + 54 * math.ceil((first + days) / 7)) * POP
+        if x1 - x0 < 2 * half or y1 - y0 < high or core.min_text_px(*size) > 32:
+            return None
+        left, right = _head(person)
+        places = [(x0 + left) / 2 if left - x0 >= 2 * half + 16 else x0 + half, (right + x1) / 2 if x1 - right >= 2 * half + 16 else x1 - half]
+        column = (first + day - 1) % 7 if day and day <= days else 3
+        x = max(places, key=lambda c: abs(c + 57 * (column - 3) - person["cx"]))
+        cal = {"id": "cal0", "type": "calendar", "layer": "back", "month": list(MONTHS)[month - 1][:3].upper(), "year": said or year, "days": days, "first_weekday": first, "x": round(x), "y": round(y0 + high / 2), "t_in": t_in, "t_out": t_out, "preset": "popIn", "sync": i}
         if day and day <= days:
             cal.update(day=day, t_mark=words[i + 1]["t0"])
-        elements.append(cal)
-        cal_win = (cal["t_in"], cal["t_out"])
-        break
+        return cal
+    return None
 
-    chunks = _hold(caption_chunks(words, 3), words, duration)
-    side: dict[int, list[dict]] = {}
-    if cal_win is not None:
-        cal_el = elements[0]
-        m_at = cal_el["sync"]
-        k = next(n for n, ids in enumerate(chunks) if m_at in ids)
-        own = len(chunks[k]) >= 3 and sum(i < m_at for i in chunks[k]) >= 2
-        if not own and k and words[m_at]["t0"] - words[chunks[k - 1][0]]["t0"] <= 2.5 and len(chunks[k - 1]) >= 3 and not _is_name(words, emphasis(words, chunks[k - 1])):
-            k -= 1
-        if chunks[k][0] < m_at:
-            cal_el.update(t_in=round(max(0.0, words[chunks[k][0]]["t0"] - 0.1), 3), sync=chunks[k][0], t_out=round(max(cal_el["t_out"], min(words[m_at]["t0"] + 2.2, duration)), 3))
-            cal_win = (cal_el["t_in"], cal_el["t_out"])
-        lead = [i for i in chunks[k] if i < m_at][:2]
-        if len(lead) == 2 and len(chunks[k]) >= 3:
-            vs = round(0.12 * w)
-            edges = ((w / 2 - max_w / 2 + vs * 0.6, -90), (w / 2 + max_w / 2 - vs * 0.6, 90))
-            for i, (x, rot) in zip(lead, edges, strict=True):
-                side.setdefault(k, []).append({"id": f"side{i}", "type": "combo", "layer": "back", "x": round(x), "y": cal_el["y"], "rotate": rot, "lines": [_small(words, [i], vs)], "t_in": round(max(cal_el["t_in"], words[i]["t0"] - 0.05), 3), "t_out": cal_el["t_out"], "preset": "slideUp", "dur_in": 0.01, "sync": i})
-            chunks[k] = [i for i in chunks[k] if i not in lead]
 
+def _on_ring(turn: float, radius: float, tilt: float) -> tuple[float, float, float]:
+    """Where the page draws a word of the ring: offset from its middle, and scale. At turn 0 it is in front."""
+    near = radius * math.cos(turn)
+    scale = 950 / (950 - 0.45 * near * math.cos(tilt))
+    return radius * math.sin(turn) * scale, near * math.sin(tilt), scale
+
+
+def _ring(words: list[dict], ids: list[int], t_in: float, t_out: float, person: dict, size: tuple[int, int], room: Room) -> dict | None:
+    """The words on a ring around the head, or None when they do not fit. The ring turns at the pace of the speech,
+    so that every word passes in front of the chest while it is said."""
+    s, n = min(size), len(ids)
+    x0, y0, x1, y1 = room(t_in, t_out)
+    chin, eyes = person["face_rows"][1], person["probe"]
+    texts = [_bare(words[i]["w"]) for i in ids]
+    at = [words[i]["t0"] - t_in for i in ids]
+    step = 2 * math.pi / n
+    pace = step * sum(k * t for k, t in enumerate(at)) / sum(t * t for t in at)
+
+    def free(type_px: int, radius: float, tilt: float, mid: float) -> bool:
+        for q in range(int((t_out - t_in) * 12) + 1):
+            boxes = []
+            for k, text in enumerate(texts):
+                if q / 12 < at[k] - 0.04:
+                    break
+                dx, dy, scale = _on_ring(k * step - pace * q / 12, radius, tilt)
+                wide, up, down = (v * type_px * scale for v in _ink(text, "plain"))
+                boxes.append((person["cx"] + dx - wide / 2 - 6, mid + dy - up - SLIDE, person["cx"] + dx + wide / 2 + 6, mid + dy + down))
+            if any(b[0] < x0 or b[1] < y0 or b[2] > x1 or b[3] > y1 for b in boxes):
+                return False
+            if any(a[0] < b[2] and b[0] < a[2] and a[1] + SLIDE < b[3] and b[1] + SLIDE < a[3] for a, b in itertools.combinations(boxes, 2)):
+                return False
+        return True
+
+    for type_px in range(round(0.06 * s), math.ceil(1.3 * core.min_text_px(*size)) - 1, -2):
+        rise = (chin + 1.2 * type_px - eyes) / 2
+        for radius in (0.34 * s, 0.31 * s, 0.28 * s, 0.25 * s):
+            if rise <= 0.9 * radius and free(type_px, radius, tilt := math.asin(rise / radius), eyes + rise):
+                e = emphasis(words, ids)
+                return {"id": "ring0", "type": "ring", "layer": "both", "x": round(person["cx"]), "y": round(eyes + rise), "radius": round(radius), "tilt": -round(math.degrees(tilt), 2), "spin": -round(pace / 0.22, 2), "size": type_px, "front_below": chin, "words": [{"text": t, "t": words[i]["t0"], **({"color": SKY["color"], "glow": SKY["glow"]} if i == e else {})} for i, t in zip(ids, texts, strict=True)], "t_in": t_in, "t_out": t_out, "preset": "slideUp", "sync": ids[0]}
+    return None
+
+
+def _ring_run(chunks: list[list[int]], words: list[dict], duration: float, person: dict, size: tuple[int, int], room: Room, cal: dict | None) -> tuple[int, dict] | None:
+    """Turn the longest plain stretch of speech that fits into one phrase on a ring: its place in the chunks, and the ring."""
+
+    def plain(ids: list[int]) -> bool:
+        a, b = words[ids[0]]["t0"], words[ids[-1]]["t1"]
+        return not _is_name(words, emphasis(words, ids)) and not (cal and a < cal["t_out"] and b > cal["t_in"])
+
+    runs = []
+    for a in range(len(chunks)):
+        for b in range(a, len(chunks)):
+            ids = [i for c in chunks[a : b + 1] for i in c]
+            if not plain(chunks[b]) or len(ids) > 9:
+                break
+            long = words[ids[-1]]["t1"] - words[ids[0]]["t0"]
+            if len(ids) >= 4:
+                runs.append((-min(long, 4.0), a, b + 1, ids))
+    for _, a, b, ids in sorted(runs):
+        nxt = words[chunks[b][0]]["t0"] - 0.05 if b < len(chunks) else duration
+        ring = _ring(words, ids, round(max(0.0, words[ids[0]]["t0"] - 0.05), 3), round(min(words[ids[-1]]["t1"] + 0.8, nxt), 3), person, size, room)
+        if ring:
+            chunks[a:b] = [ids]
+            return a, ring
+    return None
+
+
+def _speaking_pill(elements: list[dict], person: dict, size: tuple[int, int], room: Room, label: str) -> None:
+    """A small sign in the top corner during the first longer phrase that leaves this corner free."""
+    wide = _ink(label, "plain")[0] * 34 + 97
+    for host in elements:
+        a, b = host["t_in"], host["t_out"]
+        x0, y0, _, _ = room(a, b)
+        others = [e for e in elements if e is not host and e["t_in"] < b and a < e["t_out"]]
+        if b - a < 1.0 or host["layer"] == "front" or host["type"] == "calendar" or len(others) > 2 or any(e["type"] in ("calendar", "profile") for e in others):
+            continue
+        if core.min_text_px(*size) > 34 or x0 + wide > _head(person)[0]:
+            return
+        if host["type"] == "combo":
+            host["y"] = max(host["y"], round(y0 + 84 + _reach(host["lines"])[0]))
+        elements.append({"id": "pill0", "type": "pill", "layer": "back", "text": label, "icon": "speak", "x": round(x0 + wide / 2), "y": round(y0 + 38), "t_in": a, "t_out": b, "preset": "popIn", "rot0": -6, "sync": host["sync"]})
+        return
+
+
+def _kinetic(words: list[dict], duration: float, person: dict, size: tuple[int, int], room: Room, fmt: dict, profile: dict, warnings: list[str]) -> list[dict]:
+    """One stressed word per phrase, large and behind the speaker, and the words around it in front of the chest."""
+    tr, glow, s = is_turkish(words), fmt.get("look") == "glow", min(size)
+    big, small = round(0.28 * s), round(0.1 * s)
+    least = math.ceil(core.min_text_px(*size))
+    side = {"font": "sans", "color": "#ffffff"} if glow else {"font": "serif"}
+    cal = _calendar(words, duration, person, size, room, profile.get("year"))
     card = profile.get("person_card")
-    ring_at = _ring_run(chunks, words, cal_win, side) if fmt.get("ring") else None
+    if card and not {"handle", "posts", "followers", "following"} <= set(card):
+        warnings.append("The profile card was left out: it needs a handle, posts, followers and following, and no number is made up.")
+        card = None
+    chunks = _hold(caption_chunks(words, 3), words, duration)
+    ring = _ring_run(chunks, words, duration, person, size, room, cal) if fmt.get("ring") else None
+    if fmt.get("ring") and not ring:
+        warnings.append("No phrase was plain and short enough for the ring of words, so this video has none.")
+    elements: list[dict] = [cal] if cal else []
+
+    def show(id_: str, layer: str, lines: list[dict], t_in: float, t_out: float, sync: int, y: int | None = None) -> None:
+        x0, _, x1, y1 = room(t_in, t_out)
+        if y is None:
+            panels = [e["y"] + (e["y"] - room(e["t_in"], e["t_out"])[1]) for e in elements if e["type"] in ("calendar", "profile") and e["t_in"] < t_out and t_in < e["t_out"]]
+            top = max([person["face_rows"][1], *panels]) + round(0.02 * s)
+            _fit(lines, x1 - x0, max(y1 - top, len(lines) * 1.4 * least), least)
+            up, down = _reach(lines)
+            y = round(min(top + up, y1 - down))
+        elements.append({"id": id_, "type": "combo", "layer": layer, "x": round((x0 + x1) / 2), "y": y, "maxWidth": round(x1 - x0), "lines": lines, "t_in": t_in, "t_out": t_out, "preset": "slideUp", "dur_in": 0.01, "sync": sync})
+
     n_big = 0
     for k, ids in enumerate(chunks):
-        first, last = words[ids[0]], words[ids[-1]]
-        t_in = round(max(0.0, first["t0"] - 0.05), 3)
+        if ring and k == ring[0]:
+            elements.append(ring[1])
+            continue
+        last = words[ids[-1]]
+        t_in = round(max(0.0, words[ids[0]]["t0"] - 0.05), 3)
         nxt = words[chunks[k + 1][0]]["t0"] - 0.05 if k + 1 < len(chunks) else duration
+        t_out = round(min(last["t1"] + 0.35, nxt), 3)
+        box = room(t_in, t_out)
+        wide = box[2] - box[0]
         e = emphasis(words, ids)
+        if e is None:
+            show(f"ph{k}", "front", _small(words, ids, round(1.4 * small), wide, **side), t_in, t_out, ids[0])
+            continue
+        text, at = _bare(words[e]["w"]), words[e]["t0"]
         is_name = _is_name(words, e)
-        before = [i for i in ids if e is not None and i < e] if e is not None else ids
-        after = [i for i in ids if e is not None and i > e]
-        lines: list[dict] = []
-        if before:
-            lines.append(_small(words, before, small if e is not None else round(small * 1.4)))
-        if e is not None:
-            text = _bare(words[e]["w"])
-            if is_name:
-                lines.append({"text": text, "font": "serif", "size": round(big * 0.95), "t": words[e]["t0"]})
-            else:
-                text = upper(text, tr) if len(text) <= 5 else upper(text[:1], tr) + text[1:]
-                strong = _key(words[e]["w"]) in BIG_WORDS
-                look = RED if strong else FILLS[n_big % len(FILLS)]
-                if glow:
-                    at = words[e]["t0"] + 0.35
-                    exit_at = min(last["t1"] + 0.35, nxt) - 0.28
-                    look = {**SKY, "outline_at": round(at, 3)} if strong and at + 0.3 <= exit_at else SKY
-                lines.append({"text": text, "font": "black", "size": big, "t": words[e]["t0"], **look})
-                n_big += 1
-        if after:
-            lines.append(_small(words, after, small))
-        if glow:
-            for ln in lines:
-                if ln["font"] == "serif" and not (is_name and ln.get("t") == words[e]["t0"]):
-                    ln.update(font="sans", color="#ffffff")
-                elif is_name and ln.get("t") == words[e]["t0"] and card and card.get("verified") is True:
-                    ln["badge"] = True
-        on_cal = cal_win is not None and t_in < cal_win[1] and nxt > cal_win[0]
-        elements.extend(side.get(k, []))
+        if is_name:
+            accent = {"text": text, "font": "serif", "size": round(0.95 * big), "t": at, **({"badge": True} if glow and card and card.get("verified") is True else {})}
+        else:
+            text = upper(text, tr) if len(text) <= 5 else upper(text[:1], tr) + text[1:]
+            strong = _key(words[e]["w"]) in BIG_WORDS
+            look = RED if strong else FILLS[n_big % len(FILLS)]
+            if glow:
+                look = {**SKY, "outline_at": round(at + 0.35, 3)} if strong and at + 0.65 <= t_out - EXIT_S else SKY
+            accent = {"text": text, "font": "black", "size": big, "t": at, **look}
+            n_big += 1
+        _fit([accent], wide, math.inf, least)
+        beside = min(small, max(round(1.2 * least), round(0.6 * accent["size"])))
+        before, after = [i for i in ids if i < e], [i for i in ids if i > e]
         if card and is_name and not any(el["type"] == "profile" for el in elements):
-            c_out = min(words[e]["t0"] + 2.2, nxt, duration)
-            if cal_win is not None and cal_win[0] > t_in:
-                c_out = min(c_out, cal_win[0])
-            if c_out - t_in >= 0.7:
-                elements.append({"id": "card0", "type": "profile", "layer": "back", **{f: card[f] for f in card if f in ("handle", "name", "posts", "followers", "following", "avatar")}, "x": round(w / 2 - max_w / 2 + CARD_HALF[0]), "y": round(lim_y0 + CARD_HALF[1]), "t_in": t_in, "t_out": round(c_out, 3), "preset": "popIn", "rot0": -12, "rot": -6, "sync": ids[0]})
+            c_out = round(min(at + 2.2, nxt, duration), 3)
+            x0, y0, x1, _ = room(t_in, c_out)
+            if c_out - t_in >= 0.7 and not (cal and cal["t_in"] < c_out and t_in < cal["t_out"]) and x1 - x0 >= 2 * CARD_HALF[0] and core.min_text_px(*size) <= 32:
+                elements.append({"id": "card0", "type": "profile", "layer": "back", **{f: card[f] for f in card if f in ("handle", "name", "posts", "followers", "following", "avatar")}, "x": round(x0 + CARD_HALF[0]), "y": round(y0 + CARD_HALF[1]), "t_in": t_in, "t_out": c_out, "preset": "popIn", "rot0": -12, "rot": -6, "sync": ids[0]})
                 if glow and c_out - t_in >= 1.0:
                     elements[-1]["click_at"] = round(c_out - 0.4, 3)
-        front = is_name or on_cal
-        est_h = sum(ln["size"] for ln in lines) * 0.95
-        y_low = round(person["face_rows"][1] + est_h / 2 + 12)
-        top_pad = 12 + 0.05 * est_h + (max(ln["size"] for ln in lines) / 6 if glow else 0)
-        y_back = max(y_head, round(lim_y0 + est_h / 2 + top_pad))
-        if k == ring_at:
-            longest = max(len(_bare(words[i]["w"])) for i in ids)
-            r_size = max(44, min(64, round(max_w / (1.9 * 0.62 * max(longest, 1)))))
-            cx = round(person["cx"])
-            room = min(cx - (w / 2 - max_w / 2), (w / 2 + max_w / 2) - cx)
-            radius = round(max(160, min(room - r_size * 1.3, 0.36 * w)))
-            back_y = person.get("probe", person["face_rows"][0] + 0.3 * (person["face_rows"][1] - person["face_rows"][0]))
-            front_y = person["face_rows"][1] + 0.7 * r_size
-            ry = max(40.0, (front_y - back_y) / 2)
-            tilt = round(math.degrees(math.asin(min(0.9, ry / radius))), 2)
-            elements.append({"id": f"ring{k}", "type": "ring", "layer": "both", "x": cx, "y": round(back_y + ry), "radius": radius, "tilt": tilt, "spin": 6, "size": r_size, "front_below": person["face_rows"][1], "gap": _ring_gap([_bare(words[i]["w"]) for i in ids], r_size, radius), "words": [{"text": _bare(words[i]["w"]), "t": words[i]["t0"], **({"color": SKY["color"], "glow": SKY["glow"]} if i == e else {})} for i in ids], "t_in": t_in, "t_out": round(min(last["t1"] + 0.8, nxt), 3), "preset": "slideUp", "sync": ids[0]})
+        beside_cal = cal is not None and t_in < cal["t_out"] and cal["t_in"] < t_out
+        y = None if is_name or beside_cal else _behind(accent, person, box, big)
+        if y is None:
+            lines = [*(_small(words, before, beside, wide, **side) if before else []), accent, *(_small(words, after, beside, wide, **side) if after else [])]
+            show(f"ph{k}", "front", lines, t_in, t_out, ids[0])
             continue
-        elements.append({"id": f"ph{k}", "type": "combo", "layer": "front" if front else "back", "x": x_mid, "y": y_low if front else y_back, "maxWidth": round(width * (0.86 if glow else 1)), "lines": lines, "t_in": t_in, "t_out": round(min(last["t1"] + 0.35, nxt), 3), "preset": "slideUp", "dur_in": 0.01, "sync": ids[0]})
+        show(f"ph{k}", "back", [accent], round(max(0.0, at - 0.05), 3), t_out, e, y)
+        turn = round(words[after[0]]["t0"] - 0.05, 3) if after else t_out
+        if before:
+            show(f"ph{k}a", "front", _small(words, before, beside, wide, **side), t_in, turn, before[0])
+        if after:
+            show(f"ph{k}b", "front", _small(words, after, beside, wide, **side), turn, t_out, after[0])
     if glow:
-        _speaking_pill(elements, w, max_w, lim_y0, "Konuşuyor" if tr else "Speaking")
+        _speaking_pill(elements, person, size, room, "Konuşuyor" if tr else "Speaking")
     return elements
 
 
@@ -1056,52 +1202,60 @@ def _luxe(
     words: list[dict],
     duration: float,
     person: dict,
-    w: int,
-    h: int,
-    max_w: float,
-    lim_y0: float,
-    lim_y1: float,
+    size: tuple[int, int],
+    room: Room,
     faces: list | None = None,
     fps: float = 30.0,
-    level: Callable[[float, float, float], float] | None = None,
     cuts: list[float] | None = None,
 ) -> list[dict]:
-    tr = is_turkish(words)
-    span = person["bottom"] - person["head_top"]
-    y_head = round(person["head_top"] + 0.06 * span)
-    big, small = round(0.2 * w), round(0.075 * w)
-    chest = max(math.ceil(core.min_text_px(w, h) * 1.5), round(0.046 * w))
+    (w, h), s, tr = size, min(size), is_turkish(words)
+    box = room(0.0, duration)
+    x0, lim_y0, x1, lim_y1 = box
+    x_mid, width = round((x0 + x1) / 2), x1 - x0
+    big, small, most = round(0.2 * s), round(0.075 * s), round(0.28 * s)
+    chest = max(math.ceil(core.min_text_px(w, h) * 1.5), round(0.046 * s))
+    least, floor = math.ceil(core.min_text_px(w, h)), math.ceil(core.min_text_px(w, h) * 1.2)
     face_end = person["face_rows"][1]
     y_cap = round(min(face_end + 0.05 * h + chest / 2, lim_y1 - chest))
-    x_mid = round(w / 2)
-    width = round(max(0.4 * w, min(0.9 * w, max_w)))
-    x_pill = round(min(max(person["cx"], w / 2 - max_w / 2 + 330), w / 2 + max_w / 2 - 330))
     elements: list[dict] = []
 
-    groups = [{"items": [{"text": it["text"], "t": it["t"]} for it in L["items"]], "i0": L["i0"], "i1": L["i1"]} for L in spoken_lists(words)]
+    def pill_width(it: dict) -> float:
+        return _ink(it["text"], "plain")[0] * 34 + (97 if it.get("icon") else 55)
+
+    def on_pills(its: list[dict]) -> bool:
+        """Pills are drawn in one size: they need a frame they are readable in, and room for the longest text."""
+        return least <= 34 and max(map(pill_width, its)) <= width
+
+    rows = max(1, int((lim_y1 - face_end - 36) // PILL_PITCH))
+    groups = []
+    for L in spoken_lists(words):
+        its = L["items"][:rows]
+        if on_pills(its):
+            groups.append({"items": [{"text": it["text"], "t": it["t"]} for it in its], "i0": L["i0"], "i1": L["i1"] if its == L["items"] else its[-1]["i1"]})
     lists = list(groups)
     for d in said_dates(words):
-        if any(g["i0"] <= d["i1"] and d["i0"] <= g["i1"] for g in lists):
+        if any(g["i0"] <= d["i1"] and d["i0"] <= g["i1"] for g in lists) or not on_pills([d]):
             continue
         last = groups[-1] if groups else None
-        if last and last.get("dates") and d["t"] - words[last["i1"]]["t1"] <= 4.0:
+        if last and last.get("dates") and len(last["items"]) < rows and d["t"] - words[last["i1"]]["t1"] <= 4.0:
             last["items"].append({"text": d["text"], "t": d["t"], "icon": d["icon"]})
             last["i1"] = d["i1"]
         else:
             groups.append({"items": [{"text": d["text"], "t": d["t"], "icon": d["icon"]}], "i0": d["i0"], "i1": d["i1"], "dates": True})
     groups.sort(key=lambda g: g["i0"])
     cta = call_to_action(words)
+    if cta and not on_pills([cta]):
+        cta = None
     if cta:
         groups = [g for g in groups if g["i1"] < cta["i0"]]
     blocked: set[int] = {i for g in groups for i in range(g["i0"], g["i1"] + 1)}
-    room = max(1, int((lim_y1 - face_end - 36) // PILL_PITCH))
     for n, g in enumerate(groups):
-        its = g["items"][:room]
+        its = g["items"]
         t_in = round(max(0.0, its[0]["t"] - 0.1), 3)
         nxt = groups[n + 1]["items"][0]["t"] - 0.15 if n + 1 < len(groups) else (cta["t"] - 0.15 if cta else duration)
         t_out = round(min(words[g["i1"]]["t1"] + 1.2, nxt, duration), 3)
-        top = face_end + 36
-        elements.append({"id": f"pills{n}", "type": "pills", "layer": "front", "x": x_pill, "y": round(top + len(its) * PILL_PITCH / 2), "items": its, "t_in": t_in, "t_out": t_out, "preset": "popIn", "dur_in": 0.01, "sync": g["i0"]})
+        half = max(map(pill_width, its)) / 2
+        elements.append({"id": f"pills{n}", "type": "pills", "layer": "front", "x": round(min(max(person["cx"], x0 + half), x1 - half)), "y": round(face_end + 36 + len(its) * PILL_PITCH / 2), "items": its, "t_in": t_in, "t_out": t_out, "preset": "popIn", "dur_in": 0.01, "sync": g["i0"]})
         g["said_by"] = min(t_out, words[g["i1"]]["t1"] + 0.3)
     if cta:
         blocked |= set(range(cta["i0"], cta["i1"] + 1))
@@ -1137,20 +1291,23 @@ def _luxe(
             late |= {max(j, k) for j in heroes if abs(t - words[free[j][0]]["t0"]) < HERO_GAP_S}
             heroes[k] = e
     seq: list[dict] = []
-    floor = math.ceil(core.min_text_px(w, h) * 1.2)
     n_fill = 0
+
+    def caption(tag: str, part: list[int], **more) -> dict:
+        shown = [{"w": _chest_word(words[i]), "t0": words[i]["t0"]} for i in part]
+        return {"id": f"cap{tag}", "type": "lead", "layer": "front", "font": "light", "x": x_mid, "y": y_cap, "size": min(chest, math.floor(width / _lead_em([x["w"] for x in shown]))), "t_in": round(max(0.0, words[part[0]]["t0"] - 0.05), 3), "t_out": round(words[part[-1]]["t1"] + 0.3, 3), "preset": "slideUp", "dur_in": 0.12, "sync": part[0], "words": shown, **more}
+
+    def pairs(part: list[int]) -> list[list[int]]:
+        caps = [part[a : a + 2] for a in range(0, len(part), 2)]
+        if len(caps) > 1 and len(caps[-1]) == 1 and caption("", caps[-2] + caps[-1])["size"] >= floor:
+            caps[-2:] = [caps[-2] + caps[-1]]
+        return caps
+
     for k, ids in enumerate(free):
         if not ids:
             continue
         if k not in heroes:
-            caps = [ids[a : a + 2] for a in range(0, len(ids), 2)]
-            three = [_bare(words[i]["w"]) for i in caps[-2] + caps[-1]] if len(caps) > 1 and len(caps[-1]) == 1 else None
-            if three and width / _lead_em(three) >= floor:
-                caps[-2:] = [caps[-2] + caps[-1]]
-            for pair in caps:
-                a = pair[0] - ids[0]
-                sz = chest if len(pair) < 3 else min(chest, math.floor(width / _lead_em(three)))
-                seq.append({"id": f"cap{k}_{a}", "type": "lead", "layer": "front", "font": "light", "x": x_mid, "y": y_cap, "size": sz, "t_in": round(max(0.0, words[pair[0]]["t0"] - 0.05), 3), "t_out": round(words[pair[-1]]["t1"] + 0.3, 3), "preset": "slideUp", "dur_in": 0.12, "sync": pair[0], "words": [{"w": _chest_word(words[i]), "t0": words[i]["t0"]} for i in pair]})
+            seq += [caption(f"{k}_{part[0] - ids[0]}", part) for part in pairs(ids)]
             continue
         e = heroes[k]
         text = _bare(words[e]["w"])
@@ -1172,21 +1329,29 @@ def _luxe(
             accent = {"text": text, "font": "serif", "size": big, **LUXE_FILLS[n_fill % len(LUXE_FILLS)]}
             n_fill += 1
         accent["t"] = words[e]["t0"]
+        _fit([accent], width, math.inf, least)
         before, after = [i for i in ids if i < e], [i for i in ids if i > e]
-        lines = ([{**_small(words, before, small), "font": "light"}] if before else []) + [accent]
-        est_h = sum(ln["size"] for ln in lines) * 0.95
-        top_pad = 12 + 0.05 * est_h + (max(ln["size"] for ln in lines) / 6 if any(ln.get("glow") for ln in lines) else 0)
-        y = max(y_head, round(lim_y0 + est_h / 2 + top_pad))
-        if before:
-            h_s, h_a = small * 1.1, accent["size"] * 0.95
-            y_up = person["head_top"] - 8 + (h_a - h_s) / 2
-            if y_up - (h_s + h_a) / 2 >= lim_y0 + 10:
-                y = round(y_up)
-        y = min(y, round(lim_y1 - 1.5 * chest - 12 - est_h / 2))
-        first = e if k in late else ids[0]
-        seq.append({"id": f"ph{k}", "type": "combo", "layer": "back", "x": x_mid, "y": y, "maxWidth": round(width * 0.9), "lines": lines, "t_in": round(max(0.0, words[first]["t0"] - 0.05), 3), "t_out": round(words[ids[-1]]["t1"] + 0.35, 3), "preset": "slideUp", "dur_in": 0.01, "sync": first})
-        if after:
-            seq.append({"id": f"cap{k}_t", "type": "lead", "layer": "front", "font": "light", "x": x_mid, "y": y_cap, "size": chest, "t_in": round(max(0.0, words[after[0]]["t0"] - 0.05), 3), "t_out": round(words[after[-1]]["t1"] + 0.3, 3), "preset": "slideUp", "dur_in": 0.12, "sync": after[0], "words": [{"w": _chest_word(words[i]), "t0": words[i]["t0"]} for i in after]})
+        lines, y = [accent], _behind(accent, person, box, most)
+        layer = "front" if y is None else "back"
+        if y is None:
+            up, down = _reach(lines)
+            y = round(min(face_end + 0.02 * h + up, lim_y1 - down - 2 * chest))
+        elif before:
+            over = _small(words, before, min(small, max(floor, round(0.6 * accent["size"]))), width, "light")
+            _fit(over, width, math.inf, least)
+            up, _ = _reach([*over, accent])
+            y_up = person["head_top"] - 8 + up - sum(_reach(over))
+            if y_up - up - SLIDE >= lim_y0:
+                before, lines, y = [], [*over, accent], round(y_up)
+        first = ids[0] if len(lines) > 1 and k not in late else e
+        start = round(max(0.0, words[first]["t0"] - 0.05), 3)
+        parts = [before] if before and caption("", before)["size"] >= floor else pairs(before)
+        seq += [caption(f"{k}_{part[0] - ids[0]}", part, hero=start) for part in parts]
+        if parts and not after:
+            seq[-1]["t_out"] = round(words[ids[-1]]["t1"] + 0.3, 3)
+        seq.append({"id": f"ph{k}", "type": "combo", "layer": layer, "x": x_mid, "y": y, "maxWidth": round(width), "lines": lines, "t_in": start, "t_out": round(words[ids[-1]]["t1"] + 0.35, 3), "preset": "slideUp", "dur_in": 0.01, "sync": first})
+        parts = [after] if after and caption("", after)["size"] >= floor else pairs(after)
+        seq += [caption(f"{k}_t" + (str(n) if n else ""), part) for n, part in enumerate(parts)]
 
     hero_starts = sorted([e["t_in"] for e in seq if e["type"] == "combo"] + [a for a, _ in windows])
     for e in seq:
@@ -1218,6 +1383,7 @@ def _luxe(
             a["words"] = a["words"] + e["words"]
             a["size"] = min(chest, math.floor(width / _lead_em([x["w"] for x in a["words"]])))
             a["t_out"] = e["t_out"]
+            a.update({k: e[k] for k in ("hero",) if k in e})
             continue
         joined.append(e)
     seq = joined
@@ -1236,7 +1402,9 @@ def _luxe(
     solo = sorted([e["t_in"] for e in seq if not e["id"].startswith("tail")] + [a for a, _ in windows])
     kept = []
     for e in seq:
-        nxt = next((s for s in (solo if e["type"] == "combo" else starts) if s > e["t_in"] + 1e-6), None)
+        # The words before a hero stay while it stands behind the speaker.
+        nxt = next((s for s in (solo if e["type"] == "combo" else starts) if s > e["t_in"] + 1e-6 and s != e.get("hero")), None)
+        e.pop("hero", None)
         e["t_out"] = round(min(e["t_out"], nxt - 0.03 if nxt is not None else duration, duration), 3)
         if e["t_out"] - e["t_in"] >= 0.15:
             kept.append(e)
@@ -1254,11 +1422,6 @@ def _luxe(
             for k, x in enumerate(e["words"]):
                 lim = last if k == len(e["words"]) - 1 else latest
                 x["t0"] = round(max(e["t_in"] + 0.05, min(x["t0"], lim)), 3)
-            if level:
-                face_a, face_b = person["face_rows"]
-                own = face_b + FACE_PAD * (face_b - face_a) + 0.6 * chest
-                top = math.ceil(max([lim_y0 + chest / 2, own, *(f + chest / 2 for f in _feet(kept, e))]))
-                e["y"] = round(min(max(level(y_line, e["t_in"], e["t_out"]), top), y_line))
     kept = [e for e in kept if e["type"] != "lead" or e["t_out"] - LEAD_OUT_S - LEAD_RISE_S - max(x["t0"] for x in e["words"]) >= LEAD_FLOOR_S - 1e-6]
     if faces:
         _off_faces(kept, faces, fps, lim_y0, lim_y1 - chest, chest, face_rows=person["face_rows"])
@@ -1267,8 +1430,8 @@ def _luxe(
         num = next((ln for ln in e.get("lines", []) if ln.get("count")), None)
         if num:
             cy = (person["face_rows"][0] + person["face_rows"][1]) / 2
-            r = min(0.3 * w, person["cx"] - (w / 2 - max_w / 2) - 20, (w / 2 + max_w / 2) - person["cx"] - 20, cy - lim_y0 - 20)
-            if r < 120:
+            r = min(0.3 * s, person["cx"] - x0 - 20, x1 - person["cx"] - 20, cy - lim_y0 - 20)
+            if 2 * r < _head(person)[1] - _head(person)[0]:
                 continue
             halos.append({"id": f"halo{e['id']}", "type": "halo", "layer": "back", "x": round(person["cx"]), "y": round(cy), "radius": round(r), "t_in": e["t_in"], "t_out": e["t_out"], "preset": "draw", "dur_in": 0.2, "sync": e["sync"], **HALO})
     return elements + halos + kept
@@ -1286,16 +1449,27 @@ def _basic_captions(
     words_max: int,
     cap_font_px: int | None = None,
 ) -> list[dict]:
+    least = math.ceil(core.min_text_px(w, h))
     cap_size = cap_font_px or max(math.ceil(core.min_text_px(w, h) * 1.45), round(0.044 * min(w, h)))
     face_end = person["face_rows"][1]
     y_cap = round(min(face_end + 0.06 * h + cap_size / 2, lim_y1 - cap_size))
-    chunks = caption_chunks(words, words_max)
+
+    def width_em(ids: list[int]) -> float:
+        return _lead_em([_chest_word(words[i]) for i in ids])
+
+    def narrow(ids: list[int]) -> list[list[int]]:
+        if len(ids) < 2 or least * width_em(ids) <= max_w:
+            return [ids]
+        half = (len(ids) + 1) // 2
+        return [*narrow(ids[:half]), *narrow(ids[half:])]
+
+    chunks = [part for ids in _hold(caption_chunks(words, words_max), words, duration, min_s=0.25) for part in narrow(ids)]
     els: list[dict] = []
     for k, ids in enumerate(chunks):
         t_in = round(max(0.0, words[ids[0]]["t0"] - 0.05), 3)
         nxt = words[chunks[k + 1][0]]["t0"] - 0.04 if k + 1 < len(chunks) else duration
         t_out = round(min(max(words[ids[-1]]["t1"] + 0.28, t_in + 0.35), nxt, duration), 3)
-        if t_out - t_in < 0.2:
+        if t_out <= t_in:
             continue
         els.append({
             "id": f"cap{k}",
@@ -1304,7 +1478,7 @@ def _basic_captions(
             "font": "light",
             "x": round(w / 2),
             "y": y_cap,
-            "size": min(cap_size, max(math.ceil(core.min_text_px(w, h)), math.floor(max_w / max(1.0, _lead_em([_bare(words[i]["w"]) for i in ids]))))),
+            "size": min(cap_size, math.floor(max_w / width_em(ids))),
             "t_in": t_in,
             "t_out": t_out,
             "preset": "slideUp",
@@ -1799,8 +1973,11 @@ def make_plan(
     dir_cfg = {**(direction or profile.get("direction") or {}), **explicit}
     fmt_name = dir_cfg.get("format") or profile.get("format", "story")
     if fmt_name not in FORMATS:
-        fmt_name = "story"
+        raise UserError(f"unknown preset {fmt_name!r}. Presets: {', '.join(sorted(FORMATS))}")
+    if fmt_name == "podcast_16x9" and h > w:
+        raise UserError(f"podcast_16x9 needs a wide frame, and {w}x{h} is upright. Use --size 1920x1080, or choose another preset")
     fmt = FORMATS[fmt_name]
+    warnings: list[str] = []
     words_max = min(profile.get("captions", {}).get("words_max", 4), fmt["words_max"])
     margin = (round(0.05 * w), round(0.05 * h), w - round(0.05 * w), h - round(0.05 * h))
     safe, _ = core.effective_safe(list(margin), w, h)
@@ -1855,28 +2032,24 @@ def make_plan(
         camera.update(zoom=zs, panx=px, pany=py)
 
     params = [core.camera_params(camera, f / fps) for f in range(n_frames)]
-    zmax = max(q[0] for q in params)
-    panx = max(abs(q[1]) for q in params)
-    pany = max(abs(q[2]) for q in params)
-    near_x, near_y = panx, pany
-    if side and face_x:
-        was = [core.camera_params({**camera, "panx": face_x, "pany": face_y}, f / fps) for f in range(n_frames)]
-        near_x, near_y = max(abs(q[1]) for q in was), max(abs(q[2]) for q in was)
+    edge_x, edge_y = 14 * min(w, h) / 1080, 12 * min(w, h) / 1080
 
-    lim_x0 = round(cx + near_x - (cx - safe[0]) / zmax + 14)
-    lim_x1 = round(cx - near_x + (safe[2] - cx) / zmax - 14)
-    lim_y0 = round(cy + near_y - (cy - safe[1]) / zmax + 12)
-    lim_y1 = round(cy - near_y + (safe[3] - cy) / zmax - 12)
-    max_w = max(240.0, float(lim_x1 - lim_x0))
+    def room(t_in: float, t_out: float) -> tuple[float, float, float, float]:
+        first = min(n_frames - 1, max(0, math.floor(t_in * fps)))
+        seen = params[first : max(first + 1, math.ceil(t_out * fps))]
+        return (
+            max(cx + x + (safe[0] - cx) / z for z, x, _, _ in seen) + edge_x,
+            max(cy + y + (safe[1] - cy) / z for z, _, y, _ in seen) + edge_y,
+            min(cx + x + (safe[2] - cx) / z for z, x, _, _ in seen) - edge_x,
+            min(cy + y + (safe[3] - cy) / z for z, _, y, _ in seen) - edge_y,
+        )
+
+    lim_x0, lim_y0, lim_x1, lim_y1 = map(round, room(0.0, duration))
+    max_w = 2.0 * min(cx - lim_x0, lim_x1 - cx)
 
     look = fmt.get("look")
     if look == "luxe":
-        def lvl(row: float, t0: float, t1: float) -> float:
-            sub = [core.camera_params(camera, f / fps) for f in range(max(0, math.floor(t0 * fps)), min(n_frames, math.ceil(t1 * fps)))]
-            if not sub:
-                return row
-            return row
-        elements = _luxe(words, duration, person, w, h, max_w, lim_y0, lim_y1, faces=faces, fps=fps, level=lvl if side else None, cuts=cuts)
+        elements = _luxe(words, duration, person, (w, h), room, faces=faces, fps=fps, cuts=cuts)
     elif look == "ad_pro":
         elements = _ad_pro(words, duration, person, w, h, max_w, lim_y0, lim_y1, dir_cfg)
     elif look == "realtor_3d":
@@ -1886,18 +2059,16 @@ def make_plan(
     elif look == "podcast_16x9":
         elements = _podcast_16x9(words, duration, person, w, h, max_w, lim_y0, lim_y1, dir_cfg, profile.get("person_card"))
     elif kinetic:
-        elements = _kinetic(words, duration, person, w, h, max_w, lim_y0, profile)
+        elements = _kinetic(words, duration, person, (w, h), room, fmt, profile, warnings)
     else:
-        elements = []
+        elements, tr = [], is_turkish(words)
         for idx, (wi, t, t_out) in enumerate(kw_times):
-            kw_text = _face(words[wi]["w"]).upper()
-            kw_w = round(max_w * 0.88)
-            kw_size = min(
-                round(0.16 * min(w, h)),
-                max(math.ceil(core.min_text_px(w, h) * 1.5), math.floor(kw_w / max(1.0, len(kw_text) * 0.84))),
-            )
-            kw_y = round(min(lim_y1 - kw_size * 0.65, max(lim_y0 + kw_size * 0.65, person["head_top"] + 40)))
-            elements.append({"id": f"kw{idx}", "type": "word", "layer": "back", "text": kw_text, "x": round(cx), "y": kw_y, "size": kw_size, "maxWidth": kw_w, "gradient": PALETTE[idx % len(PALETTE)], "t_in": t, "t_out": t_out, "preset": "popIn", "sync": wi})
+            box = room(t, t_out)
+            ln = {"text": upper(_face(words[wi]["w"]), tr), "font": "word", "size": round(0.16 * min(w, h))}
+            _fit([ln], (box[2] - box[0]) / POP, math.inf, math.ceil(core.min_text_px(w, h) * 1.5))
+            y = _behind(ln, person, box, round(0.28 * min(w, h)), number=True)
+            if y is not None:
+                elements.append({"id": f"kw{idx}", "type": "word", "layer": "back", "text": ln["text"], "x": round((box[0] + box[2]) / 2), "y": y, "size": ln["size"], "maxWidth": round(box[2] - box[0]), "gradient": PALETTE[idx % len(PALETTE)], "t_in": t, "t_out": t_out, "preset": "popIn", "sync": wi})
         elements.extend(_basic_captions(words, duration, person, w, h, max_w, lim_y0, lim_y1, words_max))
 
     if faces and look != "luxe":
@@ -1938,6 +2109,8 @@ def make_plan(
     }
     if fmt.get("grade"):
         plan["grade"] = dict(fmt["grade"])
+    if warnings:
+        plan["warnings"] = warnings
     return plan
 
 
@@ -1949,25 +2122,27 @@ def repair(plan: dict, rec: dict) -> dict | None:
     caps = [e for e in p["elements"] if e["type"] == "lead"]
     kws = [e for e in p["elements"] if e["type"] == "word"]
     changed = False
+
+    def less(e: dict, key: str, factor: float, least: float = req) -> None:
+        if key in e:
+            e[key] = min(e[key], max(math.ceil(least), round(e[key] * factor)))
+
     if g.get("inside_safe") == "FAIL":
         for c in caps:
-            c["size"] = max(math.ceil(req), round(c["size"] * 0.88))
+            less(c, "size", 0.88)
             c["y"] = round(c["y"] - 0.02 * h)
         for k in kws:
-            k["size"] = max(math.ceil(req), round(k["size"] * 0.86))
-            k["maxWidth"] = round(k["maxWidth"] * 0.9)
+            less(k, "size", 0.86)
+            less(k, "maxWidth", 0.9)
         for c in (e for e in p["elements"] if e["type"] == "combo"):
             for ln in c["lines"]:
-                ln["size"] = max(math.ceil(req), round(ln["size"] * 0.88))
-            c["maxWidth"] = round(c["maxWidth"] * 0.92)
+                less(ln, "size", 0.88)
+            less(c, "maxWidth", 0.92)
         for w_el in (e for e in p["elements"] if e["type"] in ("ad_widget", "collage_scene", "podcast_frame")):
-            if "w" in w_el:
-                w_el["w"] = max(260, round(w_el["w"] * 0.9))
-            if "h" in w_el:
-                w_el["h"] = max(120, round(w_el["h"] * 0.9))
+            less(w_el, "w", 0.9, 260)
+            less(w_el, "h", 0.9, 120)
         for r_el in (e for e in p["elements"] if e["type"] in ("ring", "text3d", "ribbon3d", "orbit_cards")):
-            if "radius" in r_el:
-                r_el["radius"] = max(120, round(r_el["radius"] * 0.88))
+            less(r_el, "radius", 0.88, 120)
         changed = True
     qa = rec.get("qa", {})
     if g.get("face_clear") == "FAIL" and (

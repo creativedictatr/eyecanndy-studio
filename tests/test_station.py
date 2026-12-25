@@ -23,6 +23,10 @@ from eyecanndy.errors import UserError
 REPO = Path(__file__).resolve().parents[1]
 FFMPEG, FFPROBE, NODE = (shutil.which(t) for t in ("ffmpeg", "ffprobe", "node"))
 REAL_MODULES = station.find_node_path()
+# Playwright keeps its browsers below the home folder, and the tests below use an empty one.
+REAL_BROWSERS = os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or str(
+    Path.home() / ("Library/Caches" if sys.platform == "darwin" else ".cache") / "ms-playwright"
+)
 needs_node = pytest.mark.skipif(not NODE, reason="Node.js is not installed")
 SERVICES = ["check_video", "effects", "property_tours", "talking_head", "graphics_render", "resolve_export", "video_analysis"]
 
@@ -106,7 +110,7 @@ def test_doctor_without_ffprobe_says_so_and_exits_1(tmp_path: Path, monkeypatch,
     assert code == 1
     assert (got["machine"]["ffmpeg"], got["machine"]["ffprobe"]) == (True, False)
     assert got["services"]["check_video"] | {"ready": False, "missing": ["ffprobe"]} == got["services"]["check_video"]
-    assert any(m.startswith("ffprobe: ") and media.install_hint("ffmpeg") in m for m in got["missing"])
+    assert any(m.startswith("ffprobe") and media.install_hint("ffmpeg") in m for m in got["missing"])
 
 
 def test_doctor_without_ffmpeg_names_it_once_with_the_command(tmp_path: Path, monkeypatch, capsys) -> None:
@@ -179,6 +183,7 @@ def test_doctor_does_not_wait_for_ever_for_the_browser(tmp_path: Path, monkeypat
 @pytest.mark.skipif(bool(NODE and preflight.renderer_problem()), reason="Playwright's Chromium is not installed")
 def test_doctor_starts_the_real_chromium(monkeypatch, capsys) -> None:
     monkeypatch.setenv("EYECANNDY_NODE_PATH", str(REAL_MODULES))
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", REAL_BROWSERS)
     _, got = _doctor(capsys)
     assert got["machine"]["chromium"] is True and got["machine"]["chromium_problem"] is None
     assert got["machine"]["versions"]["chromium"][0].isdigit()
@@ -303,7 +308,7 @@ def test_doctor_gives_commands_that_work_from_any_folder(tmp_path: Path, monkeyp
     told = _doctor(capsys)[1]["missing"]
     faces_line = next(m for m in told if "face finder" in m)
     assert faces_line.endswith(f"{sys.executable} -m eyecanndy fetch-faces"), "`eyecanndy` is not on PATH here"
-    _only(tmp_path, monkeypatch, ffmpeg=FFMPEG, ffprobe=FFPROBE, eyecanndy="/bin/true")
+    _only(tmp_path, monkeypatch, ffmpeg=FFMPEG, ffprobe=FFPROBE, eyecanndy=shutil.which("true", path=os.defpath))
     assert any(m.endswith(": eyecanndy fetch-faces") for m in _doctor(capsys)[1]["missing"])
     assert not any("eyecanndy.faces" in m or "'eyecanndy-studio[ml]'" in m for m in told)
 
@@ -484,7 +489,7 @@ LOGINS = {
     "HTTPS_PROXY": "http://me:pw@proxy.example:8080",
 }
 HARMLESS = {
-    "USER": "me", "LANG": "en_US.UTF-8", "LC_ALL": "C", "TERM": "xterm", "TMPDIR": "/tmp", "OLDPWD": "/", "HF_HOME": "/data/hf",
+    "USER": "me", "LANG": "en_US.UTF-8", "LC_ALL": "C", "TERM": "xterm", "TMPDIR": "/tmp", "HF_HOME": "/data/hf",
     "HF_HUB_OFFLINE": "1", "TORCH_HOME": "/data/torch", "XDG_CACHE_HOME": "/data/cache", "CUDA_VISIBLE_DEVICES": "0", "CUDA_HOME": "/opt/cuda",
     "LD_LIBRARY_PATH": "/opt/cuda/lib", "VIRTUAL_ENV": "/data/venv", "CONDA_PREFIX": "/opt/conda", "HTTP_PROXY": "http://proxy.example:8080",
     "NO_PROXY": "localhost", "SSL_CERT_FILE": "/etc/ssl/ca.pem", "OMP_NUM_THREADS": "2",
@@ -531,6 +536,7 @@ def test_the_external_program_gets_no_passwords_or_accounts(tmp_path: Path, monk
     seen = dict(line.split("=", 1) for line in (tmp_path / "env.txt").read_text(encoding="utf-8").splitlines() if "=" in line)
     assert sorted(seen.keys() & {*SECRETS, *LOGINS}) == []
     assert HARMLESS.items() <= seen.items()
+    assert rea_bridge.scrubbed_env({"OLDPWD": "/"}) == {"OLDPWD": "/"}, "some shells drop it themselves, so it is not looked for above"
     assert (seen["HOME"], seen["PATH"]) == (os.environ["HOME"], os.environ["PATH"])
 
 

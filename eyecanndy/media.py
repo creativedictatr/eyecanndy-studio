@@ -29,8 +29,9 @@ MAX_RATE = 120
 
 # H.264 that phones, browsers and social apps can play.
 H264_COMPAT = ["-pix_fmt", "yuv420p", "-movflags", "+faststart"]
-# Say in the file which colours were meant. Without these tags players guess.
-BT709_TAGS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+# Says in the file which colours were meant; without it players guess. It is the last filter of a chain, because
+# FFmpeg 8 and newer ignore the output options -color_primaries and -color_trc.
+BT709 = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
 
 _INSTALL = {
     "Linux": {"ffmpeg": "apt install ffmpeg (as administrator)", "node": "https://nodejs.org"},

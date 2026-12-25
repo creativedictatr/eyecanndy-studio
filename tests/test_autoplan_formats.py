@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from PIL import ImageFont
+
 from eyecanndy import atlas_bridge, autocut, autoplan, core
 
+POPPINS_BLACK = Path(autoplan.__file__).resolve().parent / "fonts" / "Poppins-Black.ttf"
 SAMPLE_WORDS = [
     {"w": "Welcome", "t0": 0.1, "t1": 0.35},
     {"w": "to", "t0": 0.36, "t1": 0.45},
@@ -128,12 +133,12 @@ def test_autocut_drops_slate_and_retakes() -> None:
         {"w": "2", "t0": 0.25, "t1": 0.45},
         {"w": "1", "t0": 0.5, "t1": 0.7},
         {"w": "Action.", "t0": 0.75, "t1": 1.0},
-        {"w": "Hello", "t0": 1.2, "t1": 1.4},
-        {"w": "hello", "t0": 1.45, "t1": 1.65},
-        {"w": "world", "t0": 1.7, "t1": 2.0},
-        {"w": "today.", "t0": 2.05, "t1": 2.4},
+        {"w": "Hello", "t0": 1.7, "t1": 1.9},
+        {"w": "hello", "t0": 1.95, "t1": 2.15},
+        {"w": "world", "t0": 2.2, "t1": 2.5},
+        {"w": "today.", "t0": 2.55, "t1": 2.9},
     ]
-    plan = autocut.cut_plan(words, 2.8, fps=30.0)
+    plan = autocut.cut_plan(words, 3.3, fps=30.0)
     assert any(d["why"] == "slate" for d in plan["dropped"])
     kept_words = [w["w"] for w in plan["words"]]
     assert "Action." not in kept_words
@@ -160,7 +165,7 @@ def test_story_long_keyword_fits_safe_width_and_repair_shrinks_word_size() -> No
     assert kws
     for kw in kws:
         assert kw["size"] < round(0.16 * min(size))
-        assert len(kw["text"]) * kw["size"] * 0.84 <= kw["maxWidth"] + 16
+        assert ImageFont.truetype(str(POPPINS_BLACK), kw["size"]).getlength(kw["text"]) <= kw["maxWidth"]
         half_h = kw["size"] * 0.62 + 12.0
         assert not (pip_box[1] < kw["y"] + half_h and kw["y"] - half_h < pip_box[3]), f"{kw['id']} overlaps PIP face"
 

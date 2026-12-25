@@ -7,10 +7,13 @@ import hashlib
 import html
 import itertools
 import json
+import math
 import os
 import re
+import shlex
 import shutil
-import subprocess
+import tempfile
+from collections.abc import Iterable
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -22,43 +25,148 @@ from eyecanndy import (
     core,
     faces,
     interchange,
+    media,
     music,
     opportunities,
+    preflight,
     review,
     station,
     still,
 )
-from eyecanndy.build import build
+from eyecanndy.build import _check_approval, build
+from eyecanndy.errors import UserError
 
 HERE = Path(__file__).resolve().parent
+MIN_SIDE = 128
+MIN_EDIT_S = 0.4
+SOURCE_KEY = "source_key.json"
+PREP_VERSION = 1  # raise this when prep, or the encodes before it, put something else into work/
+OWN_FILES = re.compile(r"(raw_window|cut|out_r\d+|out_final)\.mp4")
+VERIFIED = ("OFFLINE_VERIFIED", "OFFLINE_VERIFIED_WITH_SKIPS")
+SOUND_IN_PLACE = "aresample=async=1:first_pts=0"  # sound that starts later than the picture gets silence in front
 
 
 def _sha(p: Path) -> str:
-    return hashlib.sha256(p.read_bytes()).hexdigest()
+    with p.open("rb") as fh:
+        return hashlib.file_digest(fh, "sha256").hexdigest()
 
 
-def pcm16k(src: Path) -> bytes:
-    return subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", str(src), "-f", "f32le", "-ac", "1", "-ar", "16000", "-"],
-        capture_output=True,
-        check=True,
-    ).stdout
+def parse_size(raw: str) -> tuple[int, int]:
+    """The one reader of `--size`. H.264 for phones needs even sides."""
+    m = re.fullmatch(r"\s*(\d+)\s*[xX]\s*(\d+)\s*", str(raw))
+    if not m:
+        raise UserError(f"size must be WIDTHxHEIGHT, for example 1080x1920, got {raw!r}")
+    w, h = int(m[1]), int(m[2])
+    if min(w, h) < MIN_SIDE or w % 2 or h % 2:
+        raise UserError(f"both sides of the size must be even numbers and at least {MIN_SIDE}, got {raw!r}")
+    return w, h
 
 
-def transcribe(src: Path, model_name: str | None = None, pcm: bytes | None = None) -> list[dict]:
+def default_size(fmt: str) -> tuple[int, int]:
+    w, h = autoplan.FORMATS[fmt].get("default_size") or (1080, 1920)
+    return w, h
+
+
+def read_brief(path: Path) -> str:
+    """The text of a brief (`yon.md`, `listing.md`), with a line end so that nothing takes it for a file name."""
+    try:
+        return path.read_text(encoding="utf-8-sig") + "\n"
+    except FileNotFoundError:
+        raise UserError(f"direction file not found: {path}") from None
+    except UnicodeDecodeError:
+        raise UserError(f"the direction file is not saved as UTF-8 text: {path}. Save it again as UTF-8 in your editor.") from None
+    except OSError as exc:
+        raise UserError(f"the direction file cannot be read: {path} ({exc.strerror})") from exc
+
+
+def unread_lines(direction: dict) -> list[str]:
+    lines = direction.get("unread") or []
+    if not lines:
+        return []
+    shown = "; ".join(lines[:5]) + (f"; and {len(lines) - 5} more" if len(lines) > 5 else "")
+    return [f"These lines of the brief were not understood and have no effect: {shown}. Check the word before the colon and the value after it."]
+
+
+def _read_object(path: Path, what: str) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        raise UserError(f"{what} not found: {path}") from None
+    except (OSError, ValueError) as exc:
+        raise UserError(f"{what} is not a readable JSON file: {path} ({exc})") from exc
+    if not isinstance(data, dict):
+        raise UserError(f"{what} must hold one JSON object: {path}")
+    return data
+
+
+def picture_filter(info: media.VideoInfo) -> str:
+    """Filters that turn any clip into what a player shows of it: BT.709, square pixels, even sides."""
+    w, h = info.width // 2 * 2, info.height // 2 * 2
+    hdr = media.sdr_filter(info)
+    if hdr:
+        return f"{hdr},scale={w}:{h},setsar=1"
+    return f"scale={w}:{h}:in_color_matrix={info.matrix}:out_color_matrix=bt709:out_range=tv,setsar=1,format=yuv420p"
+
+
+def hdr_warning(info: media.VideoInfo) -> list[str]:
+    if not info.hdr:
+        return []
+    return [f"{info.path.name} is an HDR recording ({info.hdr}). Its colours were converted to normal video. Compare them with the original before you publish."]
+
+
+def _seek(start: float, end: float | None) -> list[str]:
+    return ["-ss", f"{start:.3f}"] + (["-to", f"{end:.3f}"] if end is not None else [])
+
+
+def pcm16k(src: Path, start: float = 0.0, end: float | None = None) -> bytes:
+    """The sound of a clip for speech recognition."""
+    with tempfile.TemporaryDirectory(prefix="eyecanndy_speech_") as tmp:
+        raw = Path(tmp) / "speech.raw"
+        media.run_ok(
+            ["ffmpeg", "-v", "error", *_seek(start, end), "-i", media.arg(src), "-map", "0:a:0", "-af", SOUND_IN_PLACE, "-f", "f32le", "-ac", "1", "-ar", "16000", raw],
+            f"Reading the sound of {src.name}",
+        )
+        return raw.read_bytes()
+
+
+class Transcript(list):
+    """Words, with the speech model that heard them and the language it heard."""
+
+    def __init__(self, words: Iterable[dict] = (), model: str | None = None, language: str | None = None) -> None:
+        super().__init__(words)
+        self.model, self.language = model, language
+
+
+def _speech_model(asked: str | None, usual: str, language: str | None) -> str:
+    """Models whose name ends in .en know only English."""
+    model = asked or usual
+    if not model.endswith(".en") or language in (None, "en"):
+        return model
+    general = model.removesuffix(".en").removeprefix("distil-")
+    if asked:
+        raise UserError(f"the speech model {model} knows only English. For --language {language} use --whisper {general}")
+    return general
+
+
+def transcribe(src: Path, model_name: str | None = None, pcm: bytes | None = None, language: str | None = None) -> Transcript:
+    preflight.require_ml()
     import numpy as np
     from faster_whisper import WhisperModel
 
-    pcm = pcm if pcm is not None else pcm16k(src)
     cfg = station.load()["whisper"]
+    model = _speech_model(model_name, cfg["model"], language)
+    pcm = pcm if pcm is not None else pcm16k(src)
     if cfg["device"] == "cuda":
         station.cuda_preload()
-    segs, _ = WhisperModel(model_name or cfg["model"], device=cfg["device"], compute_type=cfg["compute_type"]).transcribe(
-        np.frombuffer(pcm, dtype=np.float32), word_timestamps=True
-    )
-    return tidy_words(
-        [{"w": w.word.strip(), "t0": round(w.start, 3), "t1": round(w.end, 3)} for s in segs for w in (s.words or [])]
-    )
+    try:
+        segs, info = WhisperModel(model, device=cfg["device"], compute_type=cfg["compute_type"]).transcribe(
+            np.frombuffer(pcm, dtype=np.float32), word_timestamps=True, language=language
+        )
+        words = [{"w": w.word.strip(), "t0": round(w.start, 3), "t1": round(w.end, 3)} for s in segs for w in (s.words or [])]
+    except (OSError, RuntimeError, ValueError) as exc:
+        hint = ". The first use of a speech model downloads it, which needs the network" if isinstance(exc, OSError) else ""
+        raise UserError(f"speech recognition with the model {model} failed: {media.first_error(str(exc))}{hint}") from exc
+    return Transcript(tidy_words(words), model=model, language=info.language)
 
 
 _GLUED = re.compile(r"^(,\d{3}|[-.][A-Za-z0-9]|%[.,!?;:]*$|['’][^\W\d_]+[.,!?;:]*$)")
@@ -276,7 +384,7 @@ def _tr_thousands(words: list[dict]) -> list[dict]:
 
 
 def recorded_year(src: Path) -> int | None:
-    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=creation_time", "-of", "csv=p=0", str(src)], capture_output=True, text=True, check=False)
+    r = media.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=creation_time", "-of", "csv=p=0", media.arg(src)])
     m = re.match(r"((?:19|20)\d{2})-", r.stdout.strip()) if r.returncode == 0 else None
     return int(m.group(1)) if m else None
 
@@ -285,20 +393,21 @@ def plan_words(cut: dict) -> list[dict]:
     return [{"w": w["w"], "t0": w["t0"], "t1": w["t1"]} for w in cut["words"]]
 
 
-def build_contact_sheet(images: list[Path], out_path: Path, thumb_w: int = 360) -> Path:
-    """Arrange key stills side-by-side in a horizontal contact sheet PNG."""
+def build_contact_sheet(images: list[Path], out_path: Path, thumb_w: int = 360, per_row: int = 4) -> Path:
+    """Arrange key stills in rows on one contact sheet PNG."""
     ims = [Image.open(p).convert("RGB") for p in images]
     if not ims:
         raise ValueError("no images for contact sheet")
     ratio = ims[0].height / ims[0].width
     thumb_h = max(120, round(thumb_w * ratio))
     pad = 16
-    sheet = Image.new("RGB", (len(ims) * thumb_w + (len(ims) + 1) * pad, thumb_h + 2 * pad), (14, 17, 24))
+    cols, rows = min(per_row, len(ims)), math.ceil(len(ims) / per_row)
+    sheet = Image.new("RGB", (cols * (thumb_w + pad) + pad, rows * (thumb_h + pad) + pad), (14, 17, 24))
     draw = ImageDraw.Draw(sheet)
     for k, im in enumerate(ims):
-        x0 = pad + k * (thumb_w + pad)
-        sheet.paste(im.resize((thumb_w, thumb_h), Image.LANCZOS), (x0, pad))
-        draw.rectangle([x0, pad, x0 + thumb_w - 1, pad + thumb_h - 1], outline=(56, 189, 248), width=2)
+        x0, y0 = pad + k % per_row * (thumb_w + pad), pad + k // per_row * (thumb_h + pad)
+        sheet.paste(im.resize((thumb_w, thumb_h), Image.LANCZOS), (x0, y0))
+        draw.rectangle([x0, y0, x0 + thumb_w - 1, y0 + thumb_h - 1], outline=(56, 189, 248), width=2)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(out_path)
     return out_path
@@ -320,7 +429,7 @@ def _snapshot_direction(direction_path: Path | None, out: Path) -> tuple[str | N
     return yon_snapshot.name, _sha(yon_snapshot)
 
 
-def write_stills_approval(out: Path, sheet_path: Path, still_paths: list[Path], plan_path: Path, fmt: str) -> Path:
+def write_stills_approval(out: Path, sheet_path: Path, still_paths: list[Path], plan_path: Path, fmt: str, *, allow_silent: bool = False) -> Path:
     """Generate offline HTML approval page for key stills prior to full MP4 render."""
     cards = "\n".join(
         f'<div class="card"><img src="{html.escape(p.relative_to(out).as_posix(), quote=True)}"><div class="lbl">{html.escape(p.name, quote=True)}</div></div>'
@@ -330,7 +439,8 @@ def write_stills_approval(out: Path, sheet_path: Path, still_paths: list[Path], 
     fmt_esc = html.escape(fmt, quote=True)
     plan_name = html.escape(plan_path.name, quote=True)
     sheet_rel = html.escape(sheet_path.relative_to(out).as_posix(), quote=True)
-    cmd_text = html.escape(f"eyecanndy build {out / 'work'} {plan_path} {out / 'out_final.mp4'}", quote=True)
+    command = ["eyecanndy", "build", str(out / "work"), str(plan_path), str(out / "out_final.mp4")] + (["--allow-silent"] if allow_silent else [])
+    cmd_text = html.escape(shlex.join(command), quote=True)
     html_text = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; style-src 'self' 'unsafe-inline'; img-src 'self' data: file:;">
@@ -366,15 +476,118 @@ def _default_person(w: int, h: int) -> dict:
     }
 
 
+def still_times(plan: dict) -> list[float]:
+    """Moments to look at before the full render.
+
+    12, 40 and 72 % of the edit give the overview. A kind of graphic that is not complete in one of
+    these pictures gets its own: the last frame before it leaves, when all of its text has arrived.
+    """
+    fps, duration = plan["fps"], float(plan["duration"])
+    last_frame = max(0, round(duration * fps) - 1)
+
+    def frame(t: float) -> int:
+        return min(last_frame, max(0, math.floor(t * fps + 1e-6)))
+
+    def complete(e: dict) -> tuple[int, int]:
+        """First and last frame that show the whole graphic. The numbers are the timing of comp.html."""
+        life = e["t_out"] - e["t_in"]
+        rows = [r for key in ("words", "lines", "items", "messages") for r in e.get(key) or [] if isinstance(r, dict)]
+        arrived = [t + 0.2 for r in rows if isinstance(t := r.get("t0", r.get("t")), (int, float))]
+        settled = e["t_in"] + (0.72 * life if e["type"] in ("ad_widget", "text3d") else 0.6)
+        last = frame(max(e["t_out"] - e.get("dur_out", 0.28), e["t_in"] + life / 2))
+        return min(last, frame(max([settled, *arrived])) + 1), last
+
+    shown = {min(frame(max(0.05, duration * q)), frame(duration - 0.05)) for q in (0.12, 0.40, 0.72)}
+    kinds: dict[str, list[tuple[int, int]]] = {}
+    for e in plan["elements"]:
+        kinds.setdefault(re.sub(r"\d+", "", str(e.get("id"))), []).append(complete(e))
+    for spans in kinds.values():
+        if not any(a <= f <= b for a, b in spans for f in shown):
+            shown.add(max(spans, key=lambda span: span[1] - span[0])[1])
+    return [f / fps for f in sorted(shown)]
+
+
+def approved(out: Path) -> bool:
+    """True when the pictures in this folder were approved. A full run stops here while they still wait."""
+    p = out / "stills_approval.json"
+    if not p.is_file():
+        return False
+    if _read_object(p, "stills approval").get("status") != "approved":
+        raise UserError(
+            f'The pictures of this edit wait for your approval. Open {out / "approval.html"}, look at them, then write "status": "approved" '
+            f"in {p} and run this command again. To render without this step, use another output folder."
+        )
+    return True
+
+
+def _approval_outdated(out: Path, why: str) -> UserError:
+    return UserError(
+        f"What was approved in {out} is not what this command would make: {why}. Run it with --stills-only and approve the new pictures, "
+        "or use another output folder. The command in approval.html still renders what was approved."
+    )
+
+
+def make_folder(out: Path) -> None:
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+    except (FileExistsError, NotADirectoryError):
+        raise UserError(f"cannot use the output folder {out}: a file has this name. Choose another one.") from None
+    except OSError as exc:
+        raise UserError(f"cannot make the output folder {out}: {exc.strerror}") from exc
+    if not os.access(out, os.W_OK):
+        raise UserError(f"no permission to write into the output folder {out}")
+
+
+def claim_folder(out: Path, *inputs: str | Path | None) -> None:
+    """Make the output folder, and refuse to work on one of its own results."""
+    for src in inputs:
+        p = Path(src).resolve() if src else None
+        if p and (p.is_relative_to(out / "work") or (p.parent == out and OWN_FILES.fullmatch(p.name))):
+            raise UserError(f"{p} is a result of an earlier run and would be overwritten. Choose another output folder.")
+    make_folder(out)
+
+
+def _check_window(info: media.VideoInfo, start: float, end: float | None) -> None:
+    length = info.duration_s or math.inf
+    if not math.isfinite(start) or start < 0:
+        raise UserError(f"--start must be 0 or more seconds, got {start}")
+    if end is not None and (not math.isfinite(end) or end <= start):
+        raise UserError(f"--end must be later than --start ({start:g} s), got {end}")
+    if start >= length:
+        raise UserError(f"--start {start:g} is beyond the end of {info.path.name}, which lasts {length:.1f} s")
+    if min(length, math.inf if end is None else end) - start < MIN_EDIT_S:
+        raise UserError(f"less than {MIN_EDIT_S} s of {info.path.name} is left to edit")
+
+
+def _known_key(work: Path) -> dict:
+    try:
+        return json.loads((work / SOURCE_KEY).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _prepared(work: Path, key: dict) -> bool:
+    """True when the frames in work/ were made from exactly this source with these settings, and are all there."""
+    frames, mattes = (len(list((work / sub).glob("*.png"))) for sub in ("frames", "matte"))
+    return _known_key(work) == key and frames == mattes > 0 and (work / "words.json").is_file()
+
+
+def _removed_speech(cut: dict) -> list[str]:
+    gone = [f"\"{d['text']}\" at {d['t0']:.1f} s ({d['why']})" for d in cut["dropped"]]
+    if not gone:
+        return []
+    return [f"Speech was cut out: {'; '.join(gone[:5])}{f'; and {len(gone) - 5} more' if len(gone) > 5 else ''}. Listen whether it may go; cut_plan.json lists everything."]
+
+
 def run(
     raw: Path,
     out: Path,
     start: float,
     end: float | None,
-    size: str,
+    size: str | None,
     profile_path: Path,
     rounds: int,
-    fmt: str = "story",
+    fmt: str | None = None,
     card: dict | None = None,
     music_src: str | None = None,
     transition: str | None = None,
@@ -383,40 +596,83 @@ def run(
     broll: bool = False,
     cuts_override: list[float] | None = None,
     allow_silent: bool = False,
+    whisper: str | None = None,
+    language: str | None = None,
 ) -> dict:
+    """Edit one recording. `fmt`, `transition` and `music_src` are explicit choices and win over the brief."""
     from eyecanndy.prep import prep
 
+    # Everything that can be wrong with the request is said before the first long step.
+    media.require("ffmpeg", "ffprobe")
+    info = media.probe(raw)
+    picture = picture_filter(info)
+    _check_window(info, start, end)
+    if rounds < 1:
+        raise UserError(f"--rounds must be at least 1, got {rounds}")
+    profile = _read_object(profile_path, "profile")
+    direction = atlas_bridge.parse_direction(read_brief(direction_path)) if direction_path else {}
+    fmt = fmt or direction.get("format") or profile.get("format") or "story"
+    if fmt not in autoplan.FORMATS:
+        raise UserError(f"unknown preset {fmt!r}. Presets: {', '.join(sorted(autoplan.FORMATS))}")
+    if transition and transition not in (known := {*core.TRANSITIONS, "mix", "none", "fade", "cut"}):
+        raise UserError(f"unknown transition {transition!r}. Transitions: {', '.join(sorted(known))}")
+    w, h = parse_size(size) if size else default_size(fmt)
+    size = f"{w}x{h}"
+    if music_src is None and direction_path:
+        track = music.measure(music.resolve(direction.get("music"), direction_path.resolve().parent, Path.cwd()))
+    else:
+        track = music.measure(music.resolve(music_src))
+    if not broll and not info.has_audio:
+        raise UserError(f"{raw.name} has no sound, and this edit follows the speech. For footage without speech, pass --broll.")
+    preflight.require_renderer()
     out = out.resolve()
-    out.mkdir(parents=True, exist_ok=True)
-    profile = {**json.loads(profile_path.read_text(encoding="utf-8")), "format": fmt}
-    if direction_path and direction_path.is_file():
-        direction = atlas_bridge.parse_direction(direction_path)
-        profile["direction"] = direction
-        if fmt == "story" and direction.get("format"):
-            fmt = direction["format"]
-            profile["format"] = fmt
-        if transition is None and direction.get("transition"):
-            transition = direction["transition"]
-        dir_music = str(direction.get("music") or "").strip()
-        if music_src is None and dir_music and dir_music.lower() != "none":
-            music_src = dir_music
-    if music_src is not None and str(music_src).strip().lower() in ("", "none"):
-        music_src = None
+    by_approval = not stills_only and approved(out)
+    claim_folder(out, raw, track and track["src"])
+
+    work = out / "work"
+    source = {"file": raw.name, "sha256": _sha(raw), "window": [start, end]}
+    key = {"version": PREP_VERSION, "source_sha256": source["sha256"], "window": [start, end], "size": [w, h], "mode": "broll" if broll else "speech"}
+    if not broll:
+        key["matte"] = {k: station.load()["matte"].get(k) for k in ("model", "size")}
+    if by_approval and {k: _known_key(work).get(k) for k in key} != key:
+        raise _approval_outdated(out, "the clip, its start and end, or the size is another one")
+
+    warnings = hdr_warning(info) + unread_lines(direction) + music.quiet_warning(track)
     if card:
         profile["person_card"] = card
-    if transition:
-        profile["transition"] = transition
     if not profile.get("year") and (year := recorded_year(raw)):
         profile["year"] = year
 
+    speech: dict | None = None
+    if not broll:
+        pcm = pcm16k(raw, start, end)
+        raw_words = transcribe(raw, whisper, pcm, **({"language": language} if language else {}))
+        speech = {"model": getattr(raw_words, "model", None) or whisper, "language": getattr(raw_words, "language", None) or language, "words": len(raw_words)}
+        if not whisper and str(speech["model"]).endswith(".en"):
+            warnings.append(f"The speech was read with {speech['model']}, a model that knows only English. For another language pass it, for example --language tr.")
+        (out / "raw_words.json").write_text(json.dumps(raw_words, ensure_ascii=False), encoding="utf-8")
+        words, asr_warnings = screen_asr(raw_words, pcm)
+        warnings += asr_warnings
+        if not words:
+            raise UserError(f"no speech was heard in {raw.name}. For footage without speech, pass --broll.")
+
     window = out / "raw_window.mp4"
-    cmd = ["ffmpeg", "-v", "error", "-y", "-ss", str(start)] + (["-to", str(end)] if end else [])
-    cmd += ["-i", str(raw), "-c:v", "libx264", "-crf", "14", "-preset", "medium", "-pix_fmt", "yuv420p"]
-    subprocess.run([*cmd, "-c:a", "aac", "-b:a", "192k", str(window)], check=True)
-    duration, fps = autocut._probe(window)
+    sound: list[str] = []
+    if info.has_audio:
+        # The usual AAC mode of FFmpeg 9.1 never finishes on some recordings; "fast" is made for bit rates like this one.
+        sound = ["-map", "0:a:0", "-af", SOUND_IN_PLACE, "-c:a", "aac", "-aac_coder", "fast", "-b:a", "192k"] + (["-ac", "2"] if info.audio[0].channels > 2 else [])
+    media.run_ok(
+        [
+            "ffmpeg", "-v", "error", "-y", *_seek(start, end), "-i", media.arg(raw), "-map", "0:V:0", *sound,
+            "-map_metadata", "-1",  # a phone writes the place of recording into the file
+            # start_time=0 holds the first picture when it starts later than the sound; from version 8 FFmpeg does not do so by itself.
+            "-vf", f"{picture},fps={info.rate_arg}:start_time=0,{media.BT709}", "-c:v", "libx264", "-crf", "14", "-preset", "medium", *media.H264_COMPAT, window,
+        ],
+        f"Reading {raw.name}",
+    )
+    shot = media.probe(window)
+    duration, fps = shot.duration_s or 0.0, shot.fps
     if broll:
-        raw_words: list[dict] = []
-        asr_warnings: list[str] = []
         (out / "raw_words.json").write_text("[]", encoding="utf-8")
         cut = {
             "keep": [[0.0, round(duration, 4)]],
@@ -426,29 +682,37 @@ def run(
             "profile": profile.get("cut") or {},
         }
     else:
-        pcm = pcm16k(window)
-        raw_words = transcribe(window, pcm=pcm)
-        (out / "raw_words.json").write_text(json.dumps(raw_words, ensure_ascii=False), encoding="utf-8")
-        words, asr_warnings = screen_asr(raw_words, pcm)
         cut = autocut.cut_plan(words, duration, profile.get("cut"), fps)
-    old = out / "cut_plan.json"
-    same_cut = old.exists() and json.loads(old.read_text(encoding="utf-8"))["keep"] == cut["keep"]
-    old.write_text(json.dumps(cut, indent=1, ensure_ascii=False), encoding="utf-8")
+        warnings += _removed_speech(cut)
+    key.update(rate=shot.rate_arg, keep=cut["keep"])
+    reuse = _prepared(work, key)
+    if by_approval and not reuse:
+        raise _approval_outdated(out, "the speech was cut differently this time")
+    (out / "cut_plan.json").write_text(json.dumps(cut, indent=1, ensure_ascii=False), encoding="utf-8")
     if not cut["keep"]:
-        raise RuntimeError("nothing left after cut rules")
-    w, h = (int(v) for v in size.split("x"))
-    interchange.write_all(cut, fps, window, w, h, duration, out)
-    work = out / "work"
-    expected = round(cut["duration"] * fps)
-    mattes_now = len(list((work / "matte").glob("*.png"))) if (work / "matte").is_dir() else 0
-    reuse = same_cut and (work / "words.json").exists() and abs(mattes_now - expected) <= 1
+        raise UserError(f"nothing of {raw.name} is left after the cut. {' '.join(_removed_speech(cut))}")
+    for old in ("cut.edl", "cut.fcpxml", "cut.otio"):
+        (out / old).unlink(missing_ok=True)
+    handoff = [p.name for p in interchange.write_all(cut, fps, window, w, h, duration, out)]
+    if not handoff:
+        warnings.append(f"No EDL, FCPXML or OTIO file was written for this frame rate ({fps:.3f}). Editing programs can still open cut.mp4.")
     if not reuse:
+        for old in (SOURCE_KEY, "faces.json"):
+            (work / old).unlink(missing_ok=True)
         autocut.render_cut(window, cut["keep"], out / "cut.mp4", fps)
-        prep_kwargs: dict[str, object] = {"fps": fps, "broll": True} if broll else {"fps": fps}
-        prep(str(out / "cut.mp4"), work, 0.0, cut["duration"], size, None, None, **prep_kwargs)
-    cut_words = [] if broll else plan_words(cut)
-    (work / "words.json").write_text(json.dumps(cut_words, ensure_ascii=False), encoding="utf-8")
+        prep_args = [str(out / "cut.mp4"), work, 0.0, cut["duration"], size, None, None]
+        if broll:
+            prep(*prep_args, fps=fps, broll=True)
+        else:
+            prep(*prep_args, speech["model"], None, speech["language"], fps=fps)
+    cut_words = plan_words(cut)
     mattes = sorted((work / "matte").glob("*.png"))
+    if not mattes:
+        raise UserError(f"no picture could be read from {raw.name}")
+    try:
+        warnings += json.loads((work / "prep_receipt.json").read_text(encoding="utf-8")).get("warnings") or []
+    except (OSError, ValueError):
+        pass
     person = _default_person(w, h) if broll else autoplan.person_box(mattes[:: max(1, len(mattes) // 30)])
     seg = [b - a for a, b in cut["keep"]]
     if cuts_override:
@@ -460,19 +724,41 @@ def run(
         if broll
         else face_boxes(work, len(mattes))
     )
-    plan = autoplan.make_plan(cut_words, len(mattes), fps, (w, h), person, profile, cuts, boxes)
-    if music_src:
-        plan["music"] = music.plan_music(music_src, cuts, plan["duration"], Path.cwd())
+    plan = autoplan.make_plan(cut_words, len(mattes), fps, (w, h), person, profile, cuts, boxes, direction=direction, explicit={"format": fmt, "transition": transition})
+    if track:
+        plan["music"] = music.plan_music(track["src"], cuts, plan["duration"])
+        without = plan["duration"] - track.get("seconds", math.inf)
+        if without > 0.25:
+            warnings.append(f"The music track {Path(track['src']).name} is shorter than the video. The last {without:.1f} s have no music. Choose a longer track.")
+    warnings += plan.get("warnings") or []
+    if not plan["elements"]:
+        warnings.append(
+            f"No graphics were planned, so the video shows none. The preset {fmt} takes its text from what is said"
+            + (". Without speech, write the text into a brief (eyecanndy autoedit --yon FILE) and use a preset that reads it, such as realtor_3d or ad_pro." if broll else ", and found nothing to show here.")
+        )
+
+    plan_path = out / "plan_r0.json"
+    plan_text = json.dumps(plan, indent=1, ensure_ascii=False)
+    if by_approval and (why := _check_approval(out / "stills_approval.json", hashlib.sha256(plan_text.encode("utf-8")).hexdigest())):
+        raise _approval_outdated(out, why)
+    (work / "words.json").write_text(json.dumps(cut_words, ensure_ascii=False), encoding="utf-8")
+    (work / SOURCE_KEY).write_text(json.dumps(key, indent=1), encoding="utf-8")
+    plan_path.write_text(plan_text, encoding="utf-8")
+    made = {
+        "source": source,
+        "profile": {"path": str(profile_path), "version": profile.get("version"), "format": fmt},
+        "handoff": handoff,
+        "prep_reused": reuse,
+        **({"speech": speech} if speech else {}),
+        **({"music": track} if track else {}),
+    }
 
     if stills_only:
-        plan_path = out / "plan_r0.json"
-        plan_path.write_text(json.dumps(plan, indent=1, ensure_ascii=False), encoding="utf-8")
-        dur = float(plan["duration"])
-        raw_t = [min(max(0.05, round(dur * q, 2)), max(0.05, dur - 0.05)) for q in (0.12, 0.40, 0.72)]
-        times = list(dict.fromkeys(raw_t))
-        rendered = still.still_batch(work, plan_path, times, out / "stills")
+        for old in (out / "stills").glob("still_*.png"):
+            old.unlink()
+        rendered = still.still_batch(work, plan_path, still_times(plan), out / "stills")
         sheet = build_contact_sheet(rendered, out / "stills_sheet.png")
-        approval = write_stills_approval(out, sheet, rendered, plan_path, fmt)
+        approval = write_stills_approval(out, sheet, rendered, plan_path, fmt, allow_silent=allow_silent)
         approval_json = out / "stills_approval.json"
         yon_name, yon_sha = _snapshot_direction(direction_path, out)
         approval_payload = {
@@ -487,56 +773,58 @@ def run(
             "stills_sheet": sheet.name,
             "stills_sheet_sha256": _sha(sheet),
             "source_file": raw.name,
-            "source_sha256": _sha(raw),
+            "source_sha256": source["sha256"],
         }
         approval_json.write_text(json.dumps(approval_payload, indent=2, ensure_ascii=False), encoding="utf-8")
         rec_stills = {
-            "source": {"file": raw.name, "sha256": _sha(raw), "window": [start, end]},
-            "profile": {"path": str(profile_path), "version": profile.get("version"), "format": fmt},
+            **made,
             "status": "STILLS_READY",
             "plan": str(plan_path),
             "stills": [str(p) for p in rendered],
             "stills_sheet": str(sheet),
             "approval_html": str(approval),
             "stills_approval": str(approval_json),
-            "warnings": asr_warnings,
+            "warnings": list(dict.fromkeys(warnings)),
         }
         _write_receipt(out, rec_stills)
         return rec_stills
 
     history = []
     rec: dict = {}
-    for r in range(rounds):
-        plan_path = out / f"plan_r{r}.json"
+    # An approved plan is built as it is. A repaired one would need a new approval.
+    for r in range(1 if by_approval else rounds):
+        plan_path, video = out / f"plan_r{r}.json", out / f"out_r{r}.mp4"
         plan_path.write_text(json.dumps(plan, indent=1, ensure_ascii=False), encoding="utf-8")
-        rec = (
-            build(work, plan_path, out / f"out_r{r}.mp4", allow_silent=True)
-            if allow_silent
-            else build(work, plan_path, out / f"out_r{r}.mp4")
-        )
+        video.unlink(missing_ok=True)
+        rec = build(work, plan_path, video, allow_silent=allow_silent)
         (out / f"receipt_r{r}.json").write_text(json.dumps(rec, indent=1, ensure_ascii=False), encoding="utf-8")
         failing = [k for k, v in rec["gates"].items() if v not in ("PASS", "SKIPPED")]
         history.append({"round": r, "status": rec["status"], "failing": failing})
-        if rec["status"] in ("OFFLINE_VERIFIED", "OFFLINE_VERIFIED_WITH_SKIPS"):
+        if rec["status"] in VERIFIED:
             break
         nxt = autoplan.repair(plan, rec)
         if nxt is None:
             break
         plan = nxt
+    last = history[-1]["round"]
+    for old in [*out.glob("plan_r*.json"), *out.glob("receipt_r*.json"), *out.glob("out_r*.mp4")]:
+        if (m := re.fullmatch(r"\w+_r(\d+)", old.stem)) and int(m[1]) > last:
+            old.unlink()  # a later round of an older run
+    if by_approval and rec["status"] not in VERIFIED:
+        warnings.append("The plan you approved did not pass the checks and was not changed on its own. Change the brief or an option and start again with --stills-only.")
 
     receipt = {
-        "source": {"file": raw.name, "sha256": _sha(raw), "window": [start, end]},
-        "profile": {"path": str(profile_path), "version": profile.get("version"), "format": fmt},
-        "handoff": ["cut.edl", "cut.fcpxml", "cut.otio"],
-        "prep_reused": reuse,
+        **made,
         "cut": {"kept_s": cut["duration"], "segments": len(cut["keep"]), "dropped": cut["dropped"]},
         "person": person,
         "faces": face_note,
         "rounds": history,
         "status": rec.get("status"),
-        "warnings": asr_warnings + rec.get("warnings", []),
-        "output": str(out / f"out_r{history[-1]['round']}.mp4"),
+        **({"plan_errors": rec["plan_errors"]} if rec.get("plan_errors") else {}),
+        "warnings": list(dict.fromkeys(warnings + rec.get("warnings", []))),
+        "output": str(video) if video.is_file() else None,
         "output_sha256": rec.get("output_sha256"),
+        "receipt": str(out / f"receipt_r{last}.json"),
         "limit": "OFFLINE_VERIFIED at most; human review required before delivery.",
     }
     _write_receipt(out, receipt)
@@ -566,8 +854,10 @@ def extras(out: Path, receipt: dict, words: list[dict], video: str) -> dict:
         if ledger:
             opportunities.merge(ops, ledger)
         res["opportunities"] = {"pitched": len(ops), "file": "opportunities.json", "ledger": ledger}
-    except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError) as e:
         res["opportunities"] = {"error": f"{type(e).__name__}: {e}", "ledger": ledger}
+    if not receipt["output"]:
+        return res
     try:
         res["review_page"] = review.page(out, Path(receipt["output"]).name).name
     except (OSError, RuntimeError, ValueError, KeyError, TypeError) as e:
@@ -576,39 +866,46 @@ def extras(out: Path, receipt: dict, words: list[dict], video: str) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Automatic Eyecanndy Studio edit pipeline.")
-    ap.add_argument("raw", type=Path, nargs="?")
-    ap.add_argument("out", type=Path, nargs="?")
-    ap.add_argument("--suggest", metavar="NICHE")
-    ap.add_argument("--niche")
-    ap.add_argument("--format", choices=sorted(autoplan.FORMATS))
-    ap.add_argument("--card", type=Path)
-    ap.add_argument("--music")
-    ap.add_argument("--transition", choices=[*sorted(core.TRANSITIONS), "mix"])
-    ap.add_argument("--yon", type=Path, help="optional direction markdown file (yon.md)")
-    ap.add_argument("--stills-only", action="store_true", help="render key stills + approval sheet before encoding full video")
-    ap.add_argument("--broll", action="store_true", help="skip speech ASR and person matte segmentation (property/product B-roll)")
-    ap.add_argument("--allow-silent", action="store_true", help="skip loudness_in_band when silent B-roll has no audio stream")
-    ap.add_argument("--start", type=float, default=0.0)
-    ap.add_argument("--end", type=float)
-    ap.add_argument("--size", default=None)
-    ap.add_argument("--profile", type=Path, default=HERE / "styles" / "profile.json")
-    ap.add_argument("--rounds", type=int, default=3)
+    niches = sorted(autoplan.NICHES)
+    ap = argparse.ArgumentParser(prog="eyecanndy autoedit", description="Edit one recording: cut, text and graphics, sound, checks.")
+    ap.add_argument("raw", type=Path, nargs="?", help="the recording")
+    ap.add_argument("out", type=Path, nargs="?", help="folder for the results")
+    ap.add_argument("--suggest", choices=niches, help="print the presets for a kind of work and stop")
+    ap.add_argument("--niche", choices=niches, help="use the first preset for a kind of work")
+    ap.add_argument("--format", choices=sorted(autoplan.FORMATS), help="preset; without it the brief decides, then --niche, then kinetic")
+    ap.add_argument("--card", type=Path, help="JSON file about the speaker, for the name card")
+    ap.add_argument("--music", help="'synth', 'none' or an audio file; without it the brief decides")
+    ap.add_argument("--transition", choices=[*sorted(core.TRANSITIONS), "mix", "none"], help="at cuts; without it the brief decides, then the preset")
+    ap.add_argument("--yon", type=Path, help="brief: a text file with lines such as 'Headline: ...' (yon.md)")
+    ap.add_argument("--stills-only", action="store_true", help="make pictures and an approval page first, no video")
+    ap.add_argument("--broll", action="store_true", help="footage without speech: no speech recognition, no person cut-out")
+    ap.add_argument("--allow-silent", action="store_true", help="accept a video without any sound")
+    ap.add_argument("--language", help="language that is spoken, for example tr or en; without it the language is detected")
+    ap.add_argument("--whisper", metavar="MODEL", help="speech model, for example small or large-v3-turbo; default: your saved setting")
+    ap.add_argument("--start", type=float, default=0.0, help="use the recording from this second")
+    ap.add_argument("--end", type=float, help="use the recording up to this second")
+    ap.add_argument("--size", help="WIDTHxHEIGHT; default: the size of the preset, 1080x1920 for most")
+    ap.add_argument("--profile", type=Path, default=HERE / "styles" / "profile.json", help="JSON file with cut and caption settings")
+    ap.add_argument("--rounds", type=int, default=3, help="most attempts to repair a plan that fails the checks (default 3)")
     a = ap.parse_args(argv)
     if a.suggest:
         print(json.dumps({"niche": a.suggest, "formats": autoplan.suggest(a.suggest)}))
         return 0
     if not (a.raw and a.out):
         ap.error("RAW and OUT_DIR are needed")
-    fmt = a.format or autoplan.suggest(a.niche or "creator")[0]
-    size = a.size or ("1920x1080" if fmt == "podcast_16x9" else "1080x1920")
-    card = json.loads(a.card.read_text(encoding="utf-8")) if a.card else None
+    brief = atlas_bridge.parse_direction(read_brief(a.yon)) if a.yon else {}
+    fmt = a.format or brief.get("format") or autoplan.suggest(a.niche or "creator")[0]
+    card = _read_object(a.card, "card") if a.card else None
+    if not a.broll:
+        media.probe(a.raw)  # a wrong path is said before the large download that require_ml may ask for
+        preflight.require_ml()
     rec = run(
-        a.raw, a.out, a.start, a.end, size, a.profile, a.rounds, fmt, card, a.music, a.transition, a.yon, a.stills_only, broll=a.broll, allow_silent=a.allow_silent
+        a.raw, a.out, a.start, a.end, a.size, a.profile, a.rounds, fmt, card, a.music, a.transition, a.yon, a.stills_only,
+        broll=a.broll, allow_silent=a.allow_silent, whisper=a.whisper, language=a.language.strip().lower() if a.language else None,
     )
-    keys = [k for k in ("status", "warnings", "rounds", "output", "stills_sheet", "approval_html") if k in rec]
-    print(json.dumps({k: rec[k] for k in keys}, ensure_ascii=False))
-    return 0 if rec.get("status") in ("OFFLINE_VERIFIED", "OFFLINE_VERIFIED_WITH_SKIPS", "STILLS_READY") else 1
+    keys = ("status", "plan_errors", "warnings", "rounds", "output", "receipt", "stills_sheet", "approval_html")
+    print(json.dumps({k: rec[k] for k in keys if k in rec}, ensure_ascii=False))
+    return 0 if rec.get("status") in (*VERIFIED, "STILLS_READY") else 1
 
 
 if __name__ == "__main__":

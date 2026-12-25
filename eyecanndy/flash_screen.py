@@ -489,7 +489,7 @@ def _video_streams(path: str) -> tuple[list[dict], float | None]:
     return pictures, float(length) if length else None
 
 
-def _scan_rate(real: Fraction | None, average: Fraction | None) -> Fraction:
+def scan_rate(real: Fraction | None, average: Fraction | None) -> Fraction:
     """A steady clip is read at its own rate. Any other is read faster, so that no frame falls between two steps."""
     if real and average and real <= MAX_RATE and abs(real - average) * 1000 <= average:
         return real
@@ -518,7 +518,7 @@ def _layout(stream: dict) -> tuple[int, int, float, float, str]:
 
 
 def _scan_stream(path: str, stream: dict, file_s: float | None, progress: Callable[[float], None] | None, rate: Fraction | None = None) -> dict:
-    rate = rate or _scan_rate(_fraction(stream.get("r_frame_rate")), _fraction(stream.get("avg_frame_rate")))
+    rate = rate or scan_rate(_fraction(stream.get("r_frame_rate")), _fraction(stream.get("avg_frame_rate")))
     fps = float(rate)
     own_s = _fraction(stream.get("duration"))
     length = float(own_s) if own_s else file_s

@@ -13,12 +13,15 @@ import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
+from fractions import Fraction
 from pathlib import Path
+from typing import NamedTuple
 
 from PIL import Image, ImageChops
 
 from eyecanndy import core, media, music, preflight, station
 from eyecanndy.errors import UserError
+from eyecanndy.flash_screen import CUT_SHORT, DAMAGED, complaints, scan_rate
 
 HERE = Path(__file__).resolve().parent
 FLASH_SCREEN = HERE / "flash_screen.py"
@@ -26,7 +29,8 @@ LOUDNORM = "loudnorm=I=-14:TP=-2.5:LRA=11"
 SFX_VOLUME = f"volume={core.SFX_GAIN}"
 MUSIC_UNDER_SPEECH_LU = 8.0
 SFX_UNDER_SPEECH_LU = 8.0
-PLANNED_BLACK_TOL_S = 0.05
+BLACK_MIN_S, FREEZE_MIN_S = 0.05, 0.5
+EVENT_TOL_S = 0.05
 DUCK = "sidechaincompress=threshold=0.05:ratio=3:attack=20:release=400"
 TARGET_I = -14.0
 LIMIT_DBFS = -2.5
@@ -40,52 +44,107 @@ TO48 = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
 
 
 def _sha(p: Path) -> str:
-    return hashlib.sha256(p.read_bytes()).hexdigest()
+    with p.open("rb") as fh:
+        return hashlib.file_digest(fh, "sha256").hexdigest()
 
 
 def _run(cmd: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return media.run(cmd)
+
+
+_BLACK = re.compile(r"^\[[^\]@]*blackdetect[^\]]*\].* black_start:(-?[\d.]+) black_end:(-?[\d.]+)", re.MULTILINE)
+_FREEZE = re.compile(r"^\[[^\]@]*freezedetect[^\]]*\].*\.freeze_(start|end): (-?[\d.]+)", re.MULTILINE)
+
+
+class Reading(NamedTuple):
+    """What FFmpeg found while it read the picture or the sound of a video once, from start to end."""
+
+    end_s: float | None  # None when nothing could be read
+    whole: bool  # False when the file is cut short or damaged
+    trouble: str  # warnings and errors, one on each line
+    events: list[dict]  # black and frozen parts of the picture: kind, start and end in seconds
+
+
+def _read(video: Path, stream: str, *filters: str) -> tuple[Reading, str]:
+    r = _run(
+        ["ffmpeg", "-hide_banner", "-nostats", "-v", "level+info", "-progress", "pipe:1", "-i", media.arg(video), "-map", stream, *filters, "-f", "null", "-"]
+    )
+    times = re.findall(r"^out_time_us=(\d+)", r.stdout, flags=re.MULTILINE)
+    trouble = complaints(r.stderr)
+    whole = r.returncode == 0 and not CUT_SHORT.search(trouble) and not DAMAGED.search(trouble)
+    return Reading(int(times[-1]) / 1e6 if times else None, whole, trouble, []), r.stderr
+
+
+def read_sound(info: media.VideoInfo) -> Reading:
+    """Read the first sound track, the one that phones and social apps play."""
+    return _read(info.path, f"0:{info.audio[0].index}")[0]
+
+
+def read_picture(info: media.VideoInfo) -> Reading:
+    """Read the picture and list its black parts (0.05 s or longer) and frozen parts (0.5 s or longer)."""
+    # With even steps a picture that stays until the next one, or until the end, counts for as long as it is seen.
+    rate = scan_rate(info.rate, Fraction(info.avg_fps) if info.avg_fps else None)
+    found, log = _read(info.path, "0:V:0", "-vf", f"fps={rate},settb=AVTB,blackdetect=d={BLACK_MIN_S}:pix_th=0.05,freezedetect=n=0.001:d={FREEZE_MIN_S}")
+    if found.end_s is None:
+        return found
+    step = float(1 / rate)
+    end_s = found.end_s + step
+    if info.duration_s and abs(end_s - info.duration_s) <= 2 * step:
+        end_s = info.duration_s
+    # FFmpeg ends a black part that lasts until the end at the last frame, and gives such a frozen part no end.
+    black = [(float(a), end_s if end_s - float(b) < 1.5 * step else float(b)) for a, b in _BLACK.findall(log)]
+    turns = _FREEZE.findall(log)
+    frozen = [(float(t), float(turns[k + 1][1]) if k + 1 < len(turns) else end_s) for k, (turn, t) in enumerate(turns) if turn == "start"]
+    parts = [("black", a, b) for a, b in black]
+    parts += [("freeze", a, b) for a, b in frozen if not any(_covers(*part, a, b) for part in black)]
+    events = [{"kind": kind, "start": round(max(0.0, a), 3), "end": round(b, 3)} for kind, a, b in sorted(parts, key=lambda part: part[1])]
+    return found._replace(end_s=end_s, events=events)
+
+
+def _covers(start: float, end: float, a: float, b: float) -> bool:
+    return start - EVENT_TOL_S <= a and b <= end + EVENT_TOL_S
+
+
+def covered(event: dict, start: float, end: float) -> bool:
+    """True when a black or frozen part lies inside a window, give or take 0.05 s."""
+    return _covers(start, end, event["start"], event["end"])
 
 
 def scan_black_freeze(video: Path, planned: list | tuple = ()) -> tuple[int | None, list[dict]]:
-    r = _run(
-        ["ffmpeg", "-nostats", "-i", str(video), "-vf", "blackdetect=d=0.05:pix_th=0.05,freezedetect=n=0.001:d=0.5", "-an", "-f", "null", "-"]
-    )
-    if r.returncode != 0:
+    """Count the black and frozen parts nobody planned and list the planned black ones. None: the file cannot be read to its end."""
+    media.require("ffmpeg", "ffprobe")
+    try:
+        picture = read_picture(media.probe(video))
+    except UserError:
         return None, []
-    excused = []
-    for m in re.finditer(r"black_start:\s*([\d.]+)\s+black_end:\s*([\d.]+)", r.stderr):
-        a, b = float(m.group(1)), float(m.group(2))
-        if any(w["t"] - PLANNED_BLACK_TOL_S <= a and b <= w["t"] + w["dur"] + PLANNED_BLACK_TOL_S for w in planned):
-            excused.append({"start": a, "end": b})
-    starts = [float(x) for x in re.findall(r"freeze_start:\s*([\d.]+)", r.stderr)]
-    ends = [float(x) for x in re.findall(r"freeze_end:\s*([\d.]+)", r.stderr)]
-    same = sum(any(e["start"] - PLANNED_BLACK_TOL_S <= a and b <= e["end"] + PLANNED_BLACK_TOL_S for e in excused) for a, b in zip(starts, ends))
-    return len(re.findall(r"black_start|freeze_start", r.stderr)) - len(excused) - same, excused
+    if picture.end_s is None or not picture.whole:
+        return None, []
+    excused = [e for e in picture.events if e["kind"] == "black" and any(covered(e, w["t"], w["t"] + w["dur"]) for w in planned)]
+    return len(picture.events) - len(excused), [{"start": e["start"], "end": e["end"]} for e in excused]
 
 
 def black_or_freeze(video: Path) -> int | None:
     return scan_black_freeze(video)[0]
 
 
-def flash_screen(video: Path) -> dict | None:
+def flash_screen(video: Path) -> dict:
     """Self-contained ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1 photosensitivity scan."""
     tool = Path(os.environ.get("EYECANNDY_FLASH_SCREEN") or os.environ.get("MOTIONKIT_FLASH_SCREEN") or FLASH_SCREEN)
     if not tool.is_file():
-        return None
-    r = _run([sys.executable, str(tool), "--video", str(video)])
+        return {"verdict": "ERROR", "error": f"the flash check was not found: {tool}. Unset EYECANNDY_FLASH_SCREEN to use the one that comes with this tool"}
+    r = _run([sys.executable, str(tool), "--video", media.arg(video)])
     try:
         res = json.loads(r.stdout.strip().splitlines()[-1])
     except (IndexError, ValueError):
-        return None
+        res = None
     if not isinstance(res, dict) or {"PASS": 0, "FAIL": 1}.get(res.get("verdict"), 2) != r.returncode:
-        return None
+        return {"verdict": "ERROR", "error": f"the flash check {tool} gave no usable answer: {media.first_error(r.stderr) or f'exit code {r.returncode}'}"}
     return {**res, "tool": str(tool), "tool_sha256": _sha(tool)}
 
 
 def _integrated_lufs(src: list[str], pre: str = "") -> float | None:
     af = (pre + "," if pre else "") + "ebur128"
-    err = _run(["ffmpeg", "-nostats", *src, "-af", af, "-f", "null", "-"]).stderr
+    err = _run(["ffmpeg", "-nostats", *src, "-vn", "-af", af, "-f", "null", "-"]).stderr
     vals = [ln.split()[1] for ln in err.splitlines() if ln.strip().startswith("I:")]
     try:
         return float(vals[-1]) if vals else None
@@ -95,7 +154,7 @@ def _integrated_lufs(src: list[str], pre: str = "") -> float | None:
 
 def true_peak_dbtp(src: list[str], pre: str = "") -> float | None:
     af = (pre + "," if pre else "") + "ebur128=peak=true"
-    r = _run(["ffmpeg", "-nostats", *src, "-af", af, "-f", "null", "-"])
+    r = _run(["ffmpeg", "-nostats", *src, "-vn", "-af", af, "-f", "null", "-"])
     if r.returncode != 0:
         return None
     lines = r.stderr.splitlines()
@@ -133,7 +192,7 @@ def music_track(work: Path, plan: dict, base_dir: Path) -> Path | None:
 
 
 def _has_audio(path: Path) -> bool:
-    out = _run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", str(path)]).stdout
+    out = _run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", media.arg(path)]).stdout
     return bool(out.strip())
 
 

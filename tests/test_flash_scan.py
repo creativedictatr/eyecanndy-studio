@@ -190,7 +190,7 @@ def test_uneven_frame_rates_do_not_hide_a_strobe(tmp_path: Path) -> None:
 
 
 def test_a_clock_in_place_of_a_frame_rate_does_not_blow_up_the_scan() -> None:
-    rate = flash_screen._scan_rate
+    rate = flash_screen.scan_rate
     assert rate(F(30000, 1001), F(30000, 1001)) == F(30000, 1001)
     assert rate(F(240), F(240)) == 240  # a real slow-motion clip
     assert rate(F(90000), F(2980, 100)) == 120

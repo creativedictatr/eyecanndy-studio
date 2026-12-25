@@ -354,7 +354,8 @@ def assemble_tour(
         manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     except OSError as exc:
         raise RealtorError(f"cannot write {manifest_path}: {exc.strerror}") from exc
-    return manifest
+    # Which file was really used is shown here; the manifest may be handed on and holds no private paths.
+    return manifest | ({"music_path": track["src"]} if track and track["src"] != "synth" else {})
 
 
 def main(argv: list[str] | None = None) -> int:

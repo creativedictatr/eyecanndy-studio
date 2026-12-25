@@ -287,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--video", default="", help="name of the video; default: the folder of the word list")
     sub.add_parser("pulse", parents=[ledger], help="show the ideas found so far")
     for name, does in (("approve", "say yes to an idea"), ("pass", "say no to an idea, so it is not offered again")):
-        sub.add_parser(name, parents=[ledger], help=does).add_argument("idea")
+        sub.add_parser(name, parents=[ledger], help=does).add_argument("idea", help="name of the idea, as scan and pulse show it")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "scan":

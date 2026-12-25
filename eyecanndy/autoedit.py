@@ -732,7 +732,7 @@ def run(
     if not plan["elements"]:
         warnings.append(
             f"No graphics were planned, so the video shows none. The preset {fmt} takes its text from what is said"
-            + (". Without speech, write the text into a brief (--yon) and use a preset that reads it, such as realtor_3d or ad_pro." if broll else ", and found nothing to show here.")
+            + (". Without speech, write the text into a brief (eyecanndy autoedit --yon FILE) and use a preset that reads it, such as realtor_3d or ad_pro." if broll else ", and found nothing to show here.")
         )
 
     plan_path = out / "plan_r0.json"

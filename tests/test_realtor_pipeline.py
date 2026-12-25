@@ -420,6 +420,8 @@ def test_a_tour_follows_the_listing_and_flags_win(tmp_path: Path, rooms, capsys)
     shown = capsys.readouterr()
     res = json.loads(shown.out)
     assert (res["transition"], res["music"]) == ("fade", "bed.wav")
+    assert res["music_path"] == str(listing.parent / "audio" / "bed.wav")
+    assert str(tmp_path) not in (tmp_path / "a_manifest.json").read_text(encoding="utf-8")
     said = [w for w in res["warnings"] if "--studio-out" in w]
     assert len(said) == 1 and "headline" in said[0] and "price" in said[0] and "listing.md" in said[0]
     assert said[0] in shown.err

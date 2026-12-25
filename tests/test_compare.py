@@ -15,7 +15,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from eyecanndy import __main__ as cli
-from eyecanndy import parity, preflight, qc
+from eyecanndy import media, parity, preflight, qc
 
 BOX = "drawbox=x=40:y=40:w=64:h=70:c=white:t=fill"
 
@@ -152,7 +152,11 @@ def test_a_turned_clip_and_wide_pixels_are_compared_as_people_see_them(tmp_path:
 def test_an_hdr_clip_is_converted_and_said_so(tmp_path: Path, clips: dict[str, Path], capsys) -> None:
     hlg = "setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc"
     hdr = _clip(tmp_path / "hdr.mp4", source="color=c=0x808080", vf=f"format=yuv420p10le,{hlg}", extra=("-pix_fmt", "yuv420p10le"))
-    res = json.loads(_run(capsys, "videos", clips["short"], hdr)[1])
+    code, out, err = _run(capsys, "videos", clips["short"], hdr)
+    if media.missing_filters(media.HDR_FILTERS):
+        assert (code, out) == (2, "") and "hdr.mp4 is an HDR clip" in err
+        return
+    res = json.loads(out)
     assert any("hdr.mp4" in w and "HDR" in w for w in res["warnings"])
 
 

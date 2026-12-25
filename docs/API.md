@@ -159,6 +159,7 @@ eyecanndy effect apply chroma-key person.mp4 out.mp4 --second street.mp4
 - **Length.** `slow-motion` makes a clip 4 times as long, `step-print` and `boomerang` twice, `jump-cut` half, `fast-motion` a quarter, `hyperlapse` and `timelapse` a tenth.
 - **Size.** `rule-of-thirds` and `lead-room` crop to 1080x1920, `tiny-planet` makes a square. `tiny-planet` and `omnidirectional` need 360-degree footage.
 - **Text.** `title-card`, `label-callout-box` and `one-word-captions` need an FFmpeg with the filter `drawtext`. On macOS that is `ffmpeg-full`.
+- **HDR clips** need the filter `zscale`, in every command that edits. Without it the command stops with exit code 2 and says so. On macOS `ffmpeg-full` has it.
 - **Loudness.** Effects never change it. A clip that was too quiet fails `--qc` afterwards as well.
 
 With `--qc`, exit code 1 means that the file was written and the check failed.

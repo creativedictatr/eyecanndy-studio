@@ -292,6 +292,7 @@ def ffmpeg_version() -> str | None:
 
 # HDR to SDR. 203 nits is the level BT.2408 gives white paper. The mobius curve leaves everything
 # below 70 % untouched and bends only the highlights. tests/test_media.py checks it on known colours.
+HDR_FILTERS = ("zscale", "tonemap")
 _TO_SDR = (
     "zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=mobius:param=0.7:desat=0:peak=5,"
     "zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
@@ -302,7 +303,7 @@ def sdr_filter(info: VideoInfo) -> str | None:
     """Filter chain that turns an HDR clip (recent iPhones record HLG) into BT.709, or None for an SDR clip."""
     if not info.hdr:
         return None
-    lacking = missing_filters(("zscale", "tonemap"))
+    lacking = missing_filters(HDR_FILTERS)
     if lacking:
         raise UserError(
             f"{info.path.name} is an HDR clip ({info.hdr}) and this FFmpeg cannot convert it (no {' and '.join(lacking)} filter). "

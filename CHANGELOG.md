@@ -35,7 +35,7 @@ This version puts the check of a finished video first, and repairs what a full r
 - Property tours show one fact at a time in large type, the whole headline, price and phone number, and a contact line at the end. The approval pictures show each of these facts.
 - Upright video keeps its text where TikTok, Reels and YouTube Shorts leave room.
 - Text that does not fit gets smaller, then takes a second line, and is never cut without notice.
-- `eyecanndy doctor` shows what works and one command for each missing part.
+- `eyecanndy doctor` shows what works and one command for each missing part, also when FFmpeg cannot convert HDR clips.
 - Mistakes end with exit code 2 and one sentence that says what to do, before any long step.
 - Effects keep the size, frame rate and speed of your clip, and the sound follows the picture.
 - `atlas search` lists matching names first and suggests close names. `atlas plan` finds the techniques that a sentence names.

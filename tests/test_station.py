@@ -212,7 +212,7 @@ def test_doctor_and_the_installer_use_the_same_playwright() -> None:
 def test_doctor_names_the_effects_a_smaller_ffmpeg_cannot_draw(tmp_path: Path, monkeypatch, capsys) -> None:
     real = subprocess.run([FFMPEG, "-hide_banner", "-filters"], capture_output=True, text=True, check=True).stdout
     listing = tmp_path / "filters.txt"
-    listing.write_text("\n".join(ln for ln in real.splitlines() if " drawtext " not in ln), encoding="utf-8")
+    listing.write_text("\n".join(ln for ln in real.splitlines() if " drawtext " not in ln and " zscale " not in ln), encoding="utf-8")
     small = _script(tmp_path / "small", f'case "$*" in *-filters*) while read -r l; do echo " $l"; done < "{listing}" ;; *) exec "{FFMPEG}" "$@" ;; esac')
     _only(tmp_path, monkeypatch, ffmpeg=small, ffprobe=FFPROBE)
     code, got = _doctor(capsys)
@@ -225,6 +225,7 @@ def test_doctor_names_the_effects_a_smaller_ffmpeg_cannot_draw(tmp_path: Path, m
     assert "title-card" in effects["note"]
     told = "\n".join(got["missing"])
     assert "FFmpeg with the filter drawtext" in told and "title-card" in told
+    assert "zscale, for HDR clips" in told and got["machine"]["hdr_clips"] is False
 
 
 def test_doctor_without_an_h264_encoder_does_not_promise_a_render(tmp_path: Path, monkeypatch, capsys) -> None:

@@ -28,7 +28,7 @@ pipx install git+https://github.com/creativedictatr/eyecanndy-studio.git
 eyecanndy doctor
 ```
 
-`eyecanndy doctor` shows what works on your computer and the command for each missing part. On macOS, `brew install ffmpeg-full` has the text filter that three effects need; the plain `ffmpeg` is enough for everything else. To remove it: `pipx uninstall eyecanndy-studio`.
+`eyecanndy doctor` shows what works on your computer and the command for each missing part. On macOS take `brew install ffmpeg-full` if you can: with the plain `ffmpeg`, HDR clips such as recent iPhones record cannot be edited, and three text effects are missing. To remove it: `pipx uninstall eyecanndy-studio`.
 
 With Claude Code:
 

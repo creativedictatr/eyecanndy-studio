@@ -27,7 +27,7 @@ jobs:
           - { os: ubuntu-24.04, python: "3.12" }
           - { os: ubuntu-latest, python: "3.13" }
           - { os: ubuntu-latest, python: "3.14" }
-          # Homebrew's plain ffmpeg has no drawtext filter. ffmpeg-full has it, but is not on the PATH by itself.
+          # Homebrew's plain ffmpeg has neither drawtext nor zscale. ffmpeg-full has both, but is not on the PATH by itself.
           - { os: macos-latest, python: "3.13", ffmpeg: ffmpeg }
           - { os: macos-latest, python: "3.14", ffmpeg: ffmpeg-full }
     steps:

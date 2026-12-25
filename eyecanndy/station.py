@@ -246,6 +246,7 @@ def detect() -> dict:
         "modules_found": Path(rp["modules"]).exists(),
     }
     d["missing_filters"] = _missing_filters() if d["ffmpeg"] else {}
+    d["hdr_clips"] = bool(d["ffmpeg"]) and not media.missing_filters(media.HDR_FILTERS)
     try:
         load()
         d["settings_problem"] = None
@@ -463,6 +464,8 @@ def _wanted(d: dict) -> dict[str, list[str]]:
     todo = [part for part in _parts(d).values() if not part.ok]
     for name, effects in d["missing_filters"].items():
         todo.append(Part(False, f"FFmpeg with the filter {name}, for {', '.join(effects)}", _fuller_ffmpeg()))
+    if d["ffmpeg"] and not d["hdr_clips"]:
+        todo.append(Part(False, "FFmpeg with the filter zscale, for HDR clips such as recent iPhones record", _fuller_ffmpeg()))
     if d["face_finder"] != "ok":
         todo.append(Part(False, "face finder, so captions keep off faces", _own_command("fetch-faces")))
     if d["nvidia_gpus"] and not d["nvidia_pip_libs"]:

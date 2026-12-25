@@ -324,6 +324,10 @@ def test_hdr_footage_is_converted_and_the_receipt_says_so(tmp_path: Path, no_bro
     # Limited-range code 721 is the HLG signal 0.75, the level of white paper. Unconverted it is a mid grey.
     hlg = "setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc"
     _ff("-f", "lavfi", "-i", f"color=c=gray:s=180x320:r=30:d=0.6,format=yuv420p10le,geq=lum=721:cb=512:cr=512,{hlg}", "-c:v", "libx264", str(clip))
+    if media.missing_filters(media.HDR_FILTERS):
+        with pytest.raises(UserError, match="phone.mp4 is an HDR clip .* cannot convert it"):
+            _run(clip, tmp_path / "out")
+        return
     rec = _run(clip, tmp_path / "out")
     assert min(_mean(tmp_path / "out" / "work" / "frames" / "00005.png")) > 220
     window = media.probe(tmp_path / "out" / "raw_window.mp4")

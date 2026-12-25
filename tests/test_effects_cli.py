@@ -210,6 +210,9 @@ def test_an_hdr_clip_becomes_a_normal_one_and_the_result_says_so(tmp_path: Path)
     _ff("-f", "lavfi", "-i", f"testsrc2=s=320x180:r=30:d=0.5,format=yuv420p10le,{hdr}", "-c:v", "libx265", "-x265-params", "log-level=error", src)
     assert media.probe(src).hdr == "HLG"
     res = effects.apply_effect("vignette", src, tmp_path / "o.mp4")
+    if media.missing_filters(media.HDR_FILTERS):
+        assert res["exit_code"] == 2 and "phone.mp4 is an HDR clip" in res["error"] and not (tmp_path / "o.mp4").exists()
+        return
     assert res["exit_code"] == 0
     info = media.probe(tmp_path / "o.mp4")
     assert (info.pix_fmt, info.color_transfer, info.color_primaries) == ("yuv420p", "bt709", "bt709")

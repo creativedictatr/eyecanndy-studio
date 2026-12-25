@@ -23,6 +23,7 @@ from eyecanndy import (
     qc,
     realtor,
 )
+from eyecanndy.errors import UserError
 
 
 def _make_broll_clip(path: Path, phase: float = 0.0, duration: float = 1.6, size: str = "360x640") -> None:
@@ -454,7 +455,13 @@ def test_every_clip_keeps_its_length_shape_and_colour(tmp_path: Path) -> None:
     _ff("-f", "lavfi", "-i", "color=c=0x20a040:s=320x180:r=30000/1001:d=0.8,scale=out_color_matrix=bt601,format=yuv420p", str(wide))
     turned = tmp_path / "turned.mp4"
     _ff("-display_rotation", "90", "-i", str(wide), "-c", "copy", str(turned))
-    res = _tour([hdr, turned, _flat(tmp_path / "talk.mp4", "0x903020", sound=True)], tmp_path / "tour.mp4", transition="cut")
+    talk = _flat(tmp_path / "talk.mp4", "0x903020", sound=True)
+    if media.missing_filters(media.HDR_FILTERS):
+        with pytest.raises(UserError, match="phone.mp4 is an HDR clip .* cannot convert it"):
+            _tour([hdr, turned, talk], tmp_path / "tour.mp4", transition="cut")
+        assert not (tmp_path / "tour.mp4").exists()
+        hdr = _flat(tmp_path / "phone_sdr.mp4", "0xF0F0F0")  # the other clips are still worth measuring
+    res = _tour([hdr, turned, talk], tmp_path / "tour.mp4", transition="cut")
 
     info = media.probe(tmp_path / "tour.mp4")
     assert (info.color_transfer, info.color_space, info.pix_fmt, info.hdr) == ("bt709", "bt709", "yuv420p", None)
@@ -464,7 +471,7 @@ def test_every_clip_keeps_its_length_shape_and_colour(tmp_path: Path) -> None:
     got = _color_at(info.path, 2.0, tmp_path / "3.png")
     assert max(abs(a - b) for a, b in zip(got, (0x90, 0x30, 0x20), strict=True)) <= 6, got
     assert info.frames == round(res["duration_s"] * 30) == sum(round(row["clip_duration_s"] * 30) for row in res["timeline"])
-    assert [w for w in res["warnings"] if "phone.mp4" in w and "HDR" in w]
+    assert hdr.name != "phone.mp4" or [w for w in res["warnings"] if "phone.mp4" in w and "HDR" in w]
     assert [w for w in res["warnings"] if "talk.mp4" in w and "--music" in w]
 
 

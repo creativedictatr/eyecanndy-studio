@@ -17,21 +17,25 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from eyecanndy import atlas_bridge, autoplan
+from eyecanndy import atlas_bridge, autoplan, media
 
+REA_VIDEO_URL = "https://github.com/JuneYaooo/rea-video"
+NOT_INSTALLED = (
+    "rea-video is not installed. It is a separate, optional program (Apache-2.0 licence) that measures the shots of a video: "
+    f"{REA_VIDEO_URL} (tested with commit 5a36dda). If it is in an unusual place, set EYECANNDY_REA_VIDEO_BIN to its path. "
+    "`eyecanndy analyze parse` reads a finished breakdown.json without it"
+)
 SHA256_HEAD_LIMIT = 64 << 20
 
-SCRUB_EXACT_ENV = frozenset(
-    {
-        "GEMINI_API_KEY",
-        "OPENAI_API_KEY",
-        "ANTHROPIC_API_KEY",
-        "ARK_API_KEY",
-        "GOOGLE_API_KEY",
-        "OPENROUTER_API_KEY",
-    }
+# What the external program does not get to see. Names are judged by words, because a list of services is never complete.
+_SECRET_NAME_RE = re.compile(r"KEY|TOKEN|SECRET|PASS|_PWD|CREDENTIAL|AUTH|COOKIE|_PAT$", re.IGNORECASE)
+# Accounts whose names have none of these words, for example AWS_PROFILE or AZURE_TENANT_ID.
+_ACCOUNT_NAME_RE = re.compile(
+    r"(AWS|AZURE|ARM|GOOGLE|GCP|GCLOUD|CLOUDSDK|CLOUDFLARE|ALIBABA_CLOUD|TENCENTCLOUD|OCI|DIGITALOCEAN|DOUBAO|REA_VLM)_|KUBECONFIG$",
+    re.IGNORECASE,
 )
-SCRUB_PREFIX_ENV = ("DOUBAO_", "REA_VLM_")
+# DATABASE_URL=postgres://user:password@host
+_LOGIN_IN_ADDRESS_RE = re.compile(r"://\S*@")
 
 HOST_PATH_RE = re.compile(r"(?:/(?:home|Users)/[^/\s\"']+|[A-Za-z]:\\Users\\[^\\\s\"']+)")
 URL_PREFIX_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
@@ -92,29 +96,17 @@ class ReaBridgeError(ValueError):
 
 
 def find_rea_video_bin() -> Path | None:
-    """Locate an installed local `rea-video` executable."""
-    env_bin = os.environ.get("EYECANNDY_REA_VIDEO_BIN")
-    if env_bin:
-        p = Path(env_bin).expanduser()
-        if p.is_file():
-            return p
-    hit = shutil.which("rea-video")
-    if hit:
-        p = Path(hit)
-        if p.is_file():
-            return p
-    for cand in (
-        Path.home() / ".eyecanndy" / "bin" / "rea-video",
-        Path.home() / ".local" / "bin" / "rea-video",
-    ):
-        if cand.is_file():
-            return cand
-    return None
+    """Locate an installed local `rea-video` executable. A path in EYECANNDY_REA_VIDEO_BIN is taken at its word."""
+    if chosen := os.environ.get("EYECANNDY_REA_VIDEO_BIN"):
+        candidates = [chosen]
+    else:
+        candidates = [shutil.which("rea-video"), "~/.eyecanndy/bin/rea-video", "~/.local/bin/rea-video"]
+    return next((p for c in candidates if c and (p := Path(c).expanduser().absolute()).is_file()), None)
 
 
 def _check_deadline(deadline: float | None, stage: str) -> None:
     if deadline is not None and time.monotonic() > deadline:
-        raise ReaBridgeError(f"rea-video timed out during {stage}")
+        raise ReaBridgeError(f"the time limit was over during {stage}. Give it more time with --timeout")
 
 
 def _reject_symlink_and_url(raw: str, label: str) -> Path:
@@ -127,11 +119,9 @@ def _reject_symlink_and_url(raw: str, label: str) -> Path:
         path = Path(stripped).expanduser()
     except RuntimeError as exc:
         raise ReaBridgeError(f"{label}: cannot expand path: {exc}") from None
-    if path.is_symlink():
-        raise ReaBridgeError(f"{label}: symlinks are not permitted: {path.name}")
-    for ancestor in path.parents:
-        if ancestor.is_symlink():
-            raise ReaBridgeError(f"{label}: symlinked parent is not permitted: {ancestor.name}")
+    link = next((p for p in (path, *path.parents) if p.is_symlink()), None)
+    if link is not None:
+        raise ReaBridgeError(f"{label}: symlinks are not permitted, and {link.name} is one. Use the real path: {os.path.realpath(path)}")
     return path
 
 
@@ -213,13 +203,9 @@ def _find_local_path_leaks(obj: Any, loc: str = "$") -> list[dict[str, str]]:
 
 
 def scrubbed_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
-    """Return environment copy with external LLM/VLM API keys removed."""
+    """A copy of the environment without passwords, keys and accounts."""
     src = dict(os.environ if base_env is None else base_env)
-    return {
-        k: v
-        for k, v in src.items()
-        if k not in SCRUB_EXACT_ENV and not k.startswith(SCRUB_PREFIX_ENV)
-    }
+    return {k: v for k, v in src.items() if not (_SECRET_NAME_RE.search(k) or _ACCOUNT_NAME_RE.match(k) or _LOGIN_IN_ADDRESS_RE.search(v))}
 
 
 def parse_breakdown(
@@ -430,15 +416,28 @@ def run_offline_decompose(
             if stale.is_symlink() or stale.exists():
                 raise ReaBridgeError(f"out directory already contains {stale_name}; use a fresh output directory")
 
-    exe = _reject_symlink_and_url(str(bin_path), "bin") if bin_path is not None else find_rea_video_bin()
+    exe = Path(bin_path).expanduser().absolute() if bin_path is not None else find_rea_video_bin()
     if exe is None or not exe.is_file():
-        raise ReaBridgeError("rea-video executable not found; install rea-video or set EYECANNDY_REA_VIDEO_BIN")
+        if chosen := bin_path or os.environ.get("EYECANNDY_REA_VIDEO_BIN"):
+            raise ReaBridgeError(f"there is no rea-video program at {chosen}. Correct {'--bin' if bin_path else 'EYECANNDY_REA_VIDEO_BIN'}")
+        raise ReaBridgeError(NOT_INSTALLED)
 
     opath.mkdir(parents=True, exist_ok=True)
     child_env = scrubbed_env()
     deadline = time.monotonic() + timeout_s
-    cmd = [
-        str(exe),
+
+    def call(*args: str) -> None:
+        try:
+            r = media.run([exe, *args], env=child_env, timeout=max(deadline - time.monotonic(), 0.001))
+        except subprocess.TimeoutExpired:
+            raise ReaBridgeError(f"rea-video was stopped after {timeout_s:g} s. A long clip needs more time, for example --timeout {timeout_s * 5:g}") from None
+        except OSError as exc:
+            raise ReaBridgeError(f"{exe} cannot be started ({exc.strerror}). Install rea-video again: {REA_VIDEO_URL}") from None
+        if r.returncode != 0:
+            said = (r.stderr.strip() or r.stdout.strip()).splitlines()
+            raise ReaBridgeError(f"rea-video failed: {said[-1] if said else f'it ended with code {r.returncode} and no message'}")
+
+    call(
         "--lang",
         "en",
         "decompose",
@@ -452,38 +451,11 @@ def run_offline_decompose(
         "--no-stems",
         "--no-moments",
         "-o",
-        str(opath),
-        str(vpath),
-    ]
-    try:
-        proc = subprocess.run(cmd, env=child_env, capture_output=True, text=True, check=False, timeout=timeout_s)
-    except subprocess.TimeoutExpired:
-        raise ReaBridgeError(f"rea-video timed out after {timeout_s}s") from None
-    except OSError as exc:
-        raise ReaBridgeError(f"failed to run rea-video: {exc}") from None
-
-    if proc.returncode != 0:
-        lines = (proc.stderr or proc.stdout or "").strip().splitlines()
-        tail = lines[-1] if lines else f"exit {proc.returncode}"
-        raise ReaBridgeError(f"rea-video failed: {tail}")
-
+        media.arg(opath),
+        media.arg(vpath),
+    )
     if clean_paths:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise ReaBridgeError(f"rea-video timed out before clean-paths after {timeout_s}s")
-        try:
-            cp_proc = subprocess.run(
-                [str(exe), "clean-paths", "--apply", str(opath)],
-                env=child_env,
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=remaining,
-            )
-        except subprocess.TimeoutExpired:
-            raise ReaBridgeError(f"clean-paths timed out after {timeout_s}s") from None
-        if cp_proc.returncode != 0:
-            raise ReaBridgeError(f"clean-paths failed with exit {cp_proc.returncode}")
+        call("clean-paths", "--apply", media.arg(opath))
 
     _check_deadline(deadline, "post-run parse")
     return parse_breakdown(opath, video_path=vpath, deadline=deadline, require_videomd=True)
@@ -647,17 +619,22 @@ def write_drafts(report: dict[str, Any], mapped: dict[str, Any], out_dir: Path) 
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="eyecanndy analyze", description="Offline rea-video breakdown and atlas mapper.")
+    ap = argparse.ArgumentParser(prog="eyecanndy analyze", description="Turn a video breakdown into drafts for Eyecanndy Studio.")
     sub = ap.add_subparsers(dest="sub", required=True)
 
-    p_run = sub.add_parser("run", help="run pinned local rea-video strictly offline and map to Eyecanndy Studio")
+    p_run = sub.add_parser(
+        "run",
+        help="measure a clip with the separate rea-video program and turn the result into drafts",
+        description="Measure a clip with rea-video, without network services, and turn the result into drafts. rea-video is a separate, "
+        f"optional program: {REA_VIDEO_URL}",
+    )
     p_run.add_argument("video", type=Path)
     p_run.add_argument("out_dir", type=Path)
-    p_run.add_argument("--bin", type=Path, default=None)
-    p_run.add_argument("--timeout", type=float, default=180.0)
+    p_run.add_argument("--bin", type=Path, default=None, help="path of the rea-video program when it is not on PATH")
+    p_run.add_argument("--timeout", type=float, default=180.0, help="seconds before rea-video is stopped (default: 180)")
     p_run.add_argument("--write-drafts", action="store_true")
 
-    p_parse = sub.add_parser("parse", help="parse an existing breakdown.json and map to Eyecanndy Studio")
+    p_parse = sub.add_parser("parse", help="turn a finished breakdown.json into drafts; works without rea-video")
     p_parse.add_argument("target", type=Path)
     p_parse.add_argument("--video", type=Path, default=None)
     p_parse.add_argument("--allow-missing-videomd", action="store_true")
@@ -678,7 +655,7 @@ def main(argv: list[str] | None = None) -> int:
             mapped = map_to_studio(report)
             written = write_drafts(report, mapped, args.write_drafts) if args.write_drafts else None
     except (ReaBridgeError, OSError, RecursionError, RuntimeError, ValueError) as exc:
-        print(f"rea_bridge error: {exc}", file=sys.stderr)
+        print(f"eyecanndy analyze: {exc}", file=sys.stderr)
         return 2
 
     out = {"breakdown": report, "mapping": mapped, **({"drafts": written} if written else {})}

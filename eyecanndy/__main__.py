@@ -7,7 +7,6 @@ import difflib
 import json
 import math
 import os
-import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -97,16 +96,6 @@ def _cmd_atlas(argv: list[str]) -> int:
     return 0
 
 
-def _frame_size(raw: str) -> tuple[int, int]:
-    m = re.fullmatch(r"\s*(\d{1,5})\s*[xX]\s*(\d{1,5})\s*", raw)
-    if not m:
-        raise UserError(f"--size must be WIDTHxHEIGHT, for example 1080x1920, not {raw}")
-    w, h = int(m[1]), int(m[2])
-    if min(w, h) < 128 or w % 2 or h % 2:
-        raise UserError(f"both sides of --size must be even numbers and at least 128, not {raw}")
-    return w, h
-
-
 def _cmd_plan(argv: list[str]) -> int:
     presets = ", ".join(sorted(autoplan.FORMATS))
     ap = argparse.ArgumentParser(prog="eyecanndy plan", description="Plan the graphics of a clip from the times of its words and write the plan as JSON.")
@@ -129,7 +118,7 @@ def _cmd_plan(argv: list[str]) -> int:
     words = autocut.read_words(a.words, a.duration)
     direction = atlas_bridge.parse_direction(a.yon) if a.yon else {}
     fmt = a.format or direction.get("format") or "story"
-    w, h = _frame_size(a.size) if a.size else autoplan.FORMATS[fmt].get("default_size", (1080, 1920))
+    w, h = autoedit.parse_size(a.size) if a.size else autoedit.default_size(fmt)
     # Nobody has seen the picture yet, so a speaker in the middle is assumed.
     top, chin = round(0.18 * h), round(0.42 * h)
     person = {"head_top": top, "bottom": round(0.95 * h), "cx": round(0.5 * w), "face_rows": [round(0.20 * h), chin], "probe": round(0.28 * h), "head_w": round(0.75 * (chin - top))}

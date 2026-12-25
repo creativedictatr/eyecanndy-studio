@@ -32,6 +32,9 @@ H264_COMPAT = ["-pix_fmt", "yuv420p", "-movflags", "+faststart"]
 # Says in the file which colours were meant; without it players guess. It is the last filter of a chain, because
 # FFmpeg 8 and newer ignore the output options -color_primaries and -color_trc.
 BT709 = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+# Sound for the same players. The method is named, because the default of FFmpeg 9.1 can hang on some sounds and the
+# default of 6.1 lifts peaks above the limit of the sound check.
+AAC = ("-c:a", "aac", "-aac_coder", "fast", "-b:a", "192k")
 
 _INSTALL = {
     "Linux": {"ffmpeg": "apt install ffmpeg (as administrator)", "node": "https://nodejs.org"},

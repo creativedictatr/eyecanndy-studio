@@ -55,7 +55,7 @@ def measure(src: str | None) -> dict | None:
     found = json.loads(head.stdout)
     if not found.get("streams"):
         raise UserError(f"this music track has no sound: {src}")
-    heard = media.run(["ffmpeg", "-hide_banner", "-nostats", "-i", media.arg(src), "-vn", "-af", "ebur128=framelog=verbose", "-f", "null", "-"])
+    heard = media.run(["ffmpeg", "-hide_banner", "-nostats", "-i", media.arg(src), "-vn", "-af", "ebur128=dualmono=true:framelog=verbose", "-f", "null", "-"])
     level = re.findall(r"^\s*I:\s+(-?[\d.]+) LUFS", heard.stderr, flags=re.MULTILINE)
     if heard.returncode or not level:
         raise UserError(f"this music track cannot be played: {src}")

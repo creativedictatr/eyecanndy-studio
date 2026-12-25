@@ -660,7 +660,7 @@ def run(
     sound: list[str] = []
     if info.has_audio:
         # The usual AAC mode of FFmpeg 9.1 never finishes on some recordings; "fast" is made for bit rates like this one.
-        sound = ["-map", "0:a:0", "-af", SOUND_IN_PLACE, "-c:a", "aac", "-aac_coder", "fast", "-b:a", "192k"] + (["-ac", "2"] if info.audio[0].channels > 2 else [])
+        sound = ["-map", "0:a:0", "-af", SOUND_IN_PLACE, *media.AAC] + (["-ac", "2"] if info.audio[0].channels > 2 else [])
     media.run_ok(
         [
             "ffmpeg", "-v", "error", "-y", *_seek(start, end), "-i", media.arg(raw), "-map", "0:V:0", *sound,
@@ -694,8 +694,6 @@ def run(
     for old in ("cut.edl", "cut.fcpxml", "cut.otio"):
         (out / old).unlink(missing_ok=True)
     handoff = [p.name for p in interchange.write_all(cut, fps, window, w, h, duration, out)]
-    if not handoff:
-        warnings.append(f"No EDL, FCPXML or OTIO file was written for this frame rate ({fps:.3f}). Editing programs can still open cut.mp4.")
     if not reuse:
         for old in (SOURCE_KEY, "faces.json"):
             (work / old).unlink(missing_ok=True)
@@ -756,7 +754,7 @@ def run(
     if stills_only:
         for old in (out / "stills").glob("still_*.png"):
             old.unlink()
-        rendered = still.still_batch(work, plan_path, still_times(plan), out / "stills")
+        rendered = still.still_batch(work, plan_path, still_times(plan), out / "stills", notes=warnings)
         sheet = build_contact_sheet(rendered, out / "stills_sheet.png")
         approval = write_stills_approval(out, sheet, rendered, plan_path, fmt, allow_silent=allow_silent)
         approval_json = out / "stills_approval.json"
@@ -821,6 +819,7 @@ def run(
         "rounds": history,
         "status": rec.get("status"),
         **({"plan_errors": rec["plan_errors"]} if rec.get("plan_errors") else {}),
+        **({"reasons": rec["reasons"]} if rec.get("reasons") else {}),
         "warnings": list(dict.fromkeys(warnings + rec.get("warnings", []))),
         "output": str(video) if video.is_file() else None,
         "output_sha256": rec.get("output_sha256"),
@@ -903,7 +902,7 @@ def main(argv: list[str] | None = None) -> int:
         a.raw, a.out, a.start, a.end, a.size, a.profile, a.rounds, fmt, card, a.music, a.transition, a.yon, a.stills_only,
         broll=a.broll, allow_silent=a.allow_silent, whisper=a.whisper, language=a.language.strip().lower() if a.language else None,
     )
-    keys = ("status", "plan_errors", "warnings", "rounds", "output", "receipt", "stills_sheet", "approval_html")
+    keys = ("status", "plan_errors", "reasons", "warnings", "rounds", "output", "receipt", "stills_sheet", "approval_html")
     print(json.dumps({k: rec[k] for k in keys if k in rec}, ensure_ascii=False))
     return 0 if rec.get("status") in (*VERIFIED, "STILLS_READY") else 1
 

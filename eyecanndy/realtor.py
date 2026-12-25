@@ -147,7 +147,7 @@ def _write_tour(video: Path, bed: Path | None, seconds: float, out: Path) -> Non
     sound: list[str | Path] = []
     if bed:
         level, _, _ = build.normalize(["-i", str(bed)], "[1:a]anull", seconds)
-        sound = ["-i", bed, "-filter_complex", f"[1:a]{level}[a]", "-map", "0:v", "-map", "[a]", "-c:a", "aac", "-aac_coder", "fast", "-b:a", "192k", "-ar", "48000", "-shortest"]
+        sound = ["-i", bed, "-filter_complex", f"[1:a]{level}[a]", "-map", "0:v", "-map", "[a]", *media.AAC, "-ar", "48000", "-shortest"]
     try:
         media.run_ok(["ffmpeg", "-v", "error", "-y", "-i", video, *sound, "-c:v", "copy", "-movflags", "+faststart", part], f"Writing {out.name}")
         part.replace(out)

@@ -212,20 +212,19 @@ def test_doctor_and_the_installer_use_the_same_playwright() -> None:
 def test_doctor_names_the_effects_a_smaller_ffmpeg_cannot_draw(tmp_path: Path, monkeypatch, capsys) -> None:
     real = subprocess.run([FFMPEG, "-hide_banner", "-filters"], capture_output=True, text=True, check=True).stdout
     listing = tmp_path / "filters.txt"
-    listing.write_text("\n".join(ln for ln in real.splitlines() if " drawtext " not in ln and " tiltandshift " not in ln), encoding="utf-8")
+    listing.write_text("\n".join(ln for ln in real.splitlines() if " drawtext " not in ln), encoding="utf-8")
     small = _script(tmp_path / "small", f'case "$*" in *-filters*) while read -r l; do echo " $l"; done < "{listing}" ;; *) exec "{FFMPEG}" "$@" ;; esac')
     _only(tmp_path, monkeypatch, ffmpeg=small, ffprobe=FFPROBE)
     code, got = _doctor(capsys)
     assert code == 0
     assert got["machine"]["missing_filters"] == {
         "drawtext": ["label-callout-box", "one-word-captions", "title-card"],
-        "tiltandshift": ["slit-scan"],
     }
     effects = got["services"]["effects"]
-    assert effects["ready"] is True, "the other 79 effects work"
-    assert "title-card" in effects["note"] and "slit-scan" in effects["note"]
+    assert effects["ready"] is True, "the other 80 effects work"
+    assert "title-card" in effects["note"]
     told = "\n".join(got["missing"])
-    assert "FFmpeg 7.0 or newer" in told and "title-card" in told
+    assert "FFmpeg with the filter drawtext" in told and "title-card" in told
 
 
 def test_doctor_without_an_h264_encoder_does_not_promise_a_render(tmp_path: Path, monkeypatch, capsys) -> None:

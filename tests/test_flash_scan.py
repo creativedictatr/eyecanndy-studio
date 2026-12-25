@@ -159,6 +159,14 @@ def test_the_same_block_gets_the_same_verdict_in_every_picture_shape(tmp_path: P
     assert phone["max_concurrent_area"]["general_field"] == pytest.approx(found["9:16", wide]["max_concurrent_area"]["general_field"], abs=0.02)
 
 
+def test_a_weak_strobe_just_above_the_limit_is_found(tmp_path: Path) -> None:
+    """Grey 152 and 169 differ by a luminance of 0.102. Quick colour conversion rounded that to less than the limit of 0.1."""
+    clip = tmp_path / "weak.mp4"
+    _ff("-f", "lavfi", "-i", f"color=s=320x180:r=30:d=2,format=yuv420p,geq=lum='if({FAST},152,169)':cb=128:cr=128", "-c:v", "libx264", "-crf", "10", str(clip))
+    got = flash_screen.scan_video(str(clip))
+    assert got["verdict"] == "FAIL" and got["max_flashes_in_1s"]["general_screen"] == 5
+
+
 def test_uneven_frame_rates_do_not_hide_a_strobe(tmp_path: Path) -> None:
     def copy(clip: Path, name: str) -> Path:
         _ff("-i", str(clip), "-c", "copy", str(tmp_path / name))

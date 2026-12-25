@@ -266,7 +266,7 @@ def render_cut(src: Path, keep: list[list[float]], out: Path, fps: float = 30) -
     graph.append(f"{parts}concat=n={n}:v=1:a={int(info.has_audio)}[{'c' if tail else 'v'}]" + ("[a]" if info.has_audio else "") + tail)
     cmd = ["ffmpeg", "-v", "error", "-y", "-i", media.arg(src), "-filter_complex", ";".join(graph), "-map", "[v]", "-r", str(rate)]
     if info.has_audio:
-        cmd += ["-map", "[a]", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
+        cmd += ["-map", "[a]", *media.AAC, "-ar", "48000"]
     cmd += ["-c:v", "libx264", "-crf", "16", "-preset", "medium", *media.H264_COMPAT]
     media.run_ok([*cmd, media.arg(out)], f"Cutting {src.name}")
 

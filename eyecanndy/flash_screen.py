@@ -526,7 +526,7 @@ def _scan_stream(path: str, stream: dict, file_s: float | None, progress: Callab
     screen, field = _Screen(height, width), _Field(height, width, field_h, field_w)
     size = width * height * 3
     # `fps` comes last: a repeated frame is then only a copy, and copies are skipped below.
-    chain = f"scale={width}:{height}:flags={flags},format=rgb24,fps={rate}"
+    chain = f"scale={width}:{height}:flags={flags}+accurate_rnd+full_chroma_int,format=rgb24,fps={rate}"
     source = ["-i", os.path.abspath(path), "-map", f"0:{stream['index']}"]
     cmd = ["ffmpeg", "-hide_banner", "-nostats", "-v", "level+verbose", *source, "-vf", chain, "-f", "rawvideo", "-"]
     k, last, kinds = 0, b"", {}

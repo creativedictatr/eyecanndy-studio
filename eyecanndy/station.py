@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import collections
 import importlib.util
-import itertools
 import json
 import os
 import platform
@@ -150,14 +149,11 @@ def _missing_filters() -> dict[str, list[str]]:
     """Filters this FFmpeg lacks, each with the effects that need it."""
     from eyecanndy import effects
 
-    need = collections.defaultdict(set)
-    for row in effects.list_effects():
-        words = shlex.split(row["ffmpeg"])
-        graphs = [graph for option, graph in itertools.pairwise(words) if option in ("-vf", "-af", "-filter_complex")]
-        for graph in graphs:
-            for name in re.findall(r"(?:^|(?<!\\)[,;\]])\s*([a-z]\w*)(?=[=,;\[]|$)", re.sub(r"'[^']*'", "", graph)):
-                need[name].add(row["id"])
-    return {name: sorted(need[name]) for name in media.missing_filters(need)}
+    need = collections.defaultdict(list)
+    for fx, names in effects.unavailable_here().items():
+        for name in names:
+            need[name].append(fx)
+    return {name: sorted(need[name]) for name in sorted(need)}
 
 
 def resolve_paths(system: str | None = None) -> dict[str, str]:
@@ -466,8 +462,7 @@ def _wanted(d: dict) -> dict[str, list[str]]:
     """Each command or address that adds something, with the names of what it adds."""
     todo = [part for part in _parts(d).values() if not part.ok]
     for name, effects in d["missing_filters"].items():
-        build = "7.0 or newer" if name == "tiltandshift" else f"with the filter {name}"
-        todo.append(Part(False, f"FFmpeg {build}, for {', '.join(effects)}", _fuller_ffmpeg()))
+        todo.append(Part(False, f"FFmpeg with the filter {name}, for {', '.join(effects)}", _fuller_ffmpeg()))
     if d["face_finder"] != "ok":
         todo.append(Part(False, "face finder, so captions keep off faces", _own_command("fetch-faces")))
     if d["nvidia_gpus"] and not d["nvidia_pip_libs"]:

@@ -61,7 +61,7 @@ def prep(
     # suggest: a small copy of an untagged HD clip looks like SD.
     to_709 = "" if to_sdr else f":in_color_matrix={clip.matrix}:out_color_matrix=bt709:out_range=tv:{core.EXACT_COLOURS}"
     fit = (
-        f"scale=w='round(max({w},{h}*dar))':h='round(max({h},{w}/dar))'{to_709},setsar=1,crop={w}:{h},fps={fps}"
+        f"scale=w='round(max({w},{h}*dar))':h='round(max({h},{w}/dar))'{to_709},setsar=1,crop={w}:{h},fps={fps}:start_time=0"
         + (f",{to_sdr}" if to_sdr else "")
         + f",{media.BT709}"
     )
@@ -69,7 +69,7 @@ def prep(
     media.run_ok(
         [
             "ffmpeg", "-v", "error", "-y", "-ss", str(start), "-to", str(end), "-i", media.arg(inp), *vargs, "-map", "0:a:0?",
-            "-c:v", "libx264", "-crf", "12", *media.H264_COMPAT, "-c:a", "aac", "-b:a", "192k", media.arg(base),
+            "-c:v", "libx264", "-crf", "12", *media.H264_COMPAT, *media.AAC, media.arg(base),
         ],
         f"preparing {clip.path.name}",
     )

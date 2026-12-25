@@ -392,7 +392,7 @@ def studio(monkeypatch) -> list[dict]:
     """Stands in for the version with graphics, which needs a browser. Holds the plan of every call."""
     plans: list[dict] = []
 
-    def frames(work, plan_path, times, out_dir, prefix="still"):
+    def frames(work, plan_path, times, out_dir, prefix="still", notes=None):
         plans.append(json.loads(Path(plan_path).read_text(encoding="utf-8")))
         Path(out_dir).mkdir(parents=True, exist_ok=True)
         return [Path(shutil.copy2(Path(work) / "frames" / "00001.png", Path(out_dir) / f"{prefix}_01.png"))]

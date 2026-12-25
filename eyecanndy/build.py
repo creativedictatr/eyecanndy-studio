@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
@@ -25,7 +26,8 @@ from eyecanndy.flash_screen import CUT_SHORT, DAMAGED, complaints, scan_rate
 
 HERE = Path(__file__).resolve().parent
 FLASH_SCREEN = HERE / "flash_screen.py"
-LOUDNORM = "loudnorm=I=-14:TP=-2.5:LRA=11"
+# Phones play one channel on two speakers, which is 3 LU louder than the plain measurement of a mono file.
+LOUDNORM = "loudnorm=I=-14:TP=-2.5:LRA=11:dual_mono=true"
 SFX_VOLUME = f"volume={core.SFX_GAIN}"
 MUSIC_UNDER_SPEECH_LU = 8.0
 SFX_UNDER_SPEECH_LU = 8.0
@@ -143,7 +145,7 @@ def flash_screen(video: Path) -> dict:
 
 
 def _integrated_lufs(src: list[str], pre: str = "") -> float | None:
-    af = (pre + "," if pre else "") + "ebur128"
+    af = (pre + "," if pre else "") + "ebur128=dualmono=true"
     err = _run(["ffmpeg", "-nostats", *src, "-vn", "-af", af, "-f", "null", "-"]).stderr
     vals = [ln.split()[1] for ln in err.splitlines() if ln.strip().startswith("I:")]
     try:
@@ -153,7 +155,7 @@ def _integrated_lufs(src: list[str], pre: str = "") -> float | None:
 
 
 def true_peak_dbtp(src: list[str], pre: str = "") -> float | None:
-    af = (pre + "," if pre else "") + "ebur128=peak=true"
+    af = (pre + "," if pre else "") + "ebur128=peak=true:dualmono=true"
     r = _run(["ffmpeg", "-nostats", *src, "-vn", "-af", af, "-f", "null", "-"])
     if r.returncode != 0:
         return None
@@ -167,7 +169,7 @@ def true_peak_dbtp(src: list[str], pre: str = "") -> float | None:
 
 
 def _graph_lufs(inputs: list[str], graph: str) -> float | None:
-    err = _run(["ffmpeg", "-nostats", *inputs, "-filter_complex", f"{graph};[o]ebur128[e]", "-map", "[e]", "-f", "null", "-"]).stderr
+    err = _run(["ffmpeg", "-nostats", *inputs, "-filter_complex", f"{graph};[o]ebur128=dualmono=true[e]", "-map", "[e]", "-f", "null", "-"]).stderr
     vals = [ln.split()[1] for ln in err.splitlines() if ln.strip().startswith("I:")]
     try:
         return float(vals[-1]) if vals else None
@@ -634,7 +636,7 @@ def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | No
 
         norm, rec["loudnorm_passes"], rec["loudness_mode"] = normalize(audio_in, mix, plan["duration"])
         sound_in = [*audio_in, "-filter_complex", f"{mix},{norm}[a]", "-map", "0:v", "-map", "[a]"]
-        sound_out = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest"]
+        sound_out = [*media.AAC, "-ar", "48000", "-shortest"]
     media.run_ok(
         [
             "ffmpeg", "-v", "error", "-y", "-framerate", str(fps), "-i", core.numbered(outd), *sound_in,
@@ -643,6 +645,17 @@ def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | No
         ],
         f"writing {out.name}",
     )
+    peak = None if no_audio else true_peak_dbtp(["-i", str(out)])
+    if peak is not None and peak > core.TRUE_PEAK_MAX:
+        # Storing the sound as AAC can lift a peak above the limit. Lower it by that much and store it once more.
+        lower = round(core.TRUE_PEAK_MAX - 0.2 - peak, 2)
+        rec["sound_lowered_db"] = -lower
+        with tempfile.TemporaryDirectory(dir=out.parent, prefix=".eyecanndy-") as tmp:
+            again = Path(tmp) / out.name
+            sound_in[sound_in.index("-filter_complex") + 1] = f"{mix},{norm},volume={lower}dB[a]"
+            media.run_ok(["ffmpeg", "-v", "error", "-y", "-i", media.arg(out), *sound_in, "-c:v", "copy", *sound_out, "-movflags", "+faststart", again], f"writing {out.name}")
+            again.replace(out)
+        peak = true_peak_dbtp(["-i", str(out)])
 
     probe_out = _run(
         ["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(out)]
@@ -652,7 +665,7 @@ def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | No
         {
             "frames_in_file": int(probe_out or 0),
             "loudness_lufs": None if no_audio else _integrated_lufs(["-i", str(out)]),
-            "true_peak_dbtp": None if no_audio else true_peak_dbtp(["-i", str(out)]),
+            "true_peak_dbtp": peak,
             "black_or_freeze_events": black_or_freeze_events,
             "planned_black": planned_black,
             "flash_screen": flash_screen(out),

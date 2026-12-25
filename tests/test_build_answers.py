@@ -10,7 +10,7 @@ import pytest
 from PIL import Image
 
 from eyecanndy import __main__ as cli
-from eyecanndy import autoplan, core
+from eyecanndy import autoplan, build, core
 
 W, H, N, FPS = 320, 180, 6, 30
 TEXT = {"id": "w0", "type": "word", "layer": "front", "text": "Hello", "size": 40, "x": W // 2, "y": H // 2, "t_in": 0.0, "t_out": N / FPS, "preset": "popIn"}
@@ -123,3 +123,14 @@ def test_a_missing_measurement_never_passes(name: str) -> None:
     res = core.gates(rec)
     assert res["status"] == "FAIL" and "NOT_RUN" in res["gates"].values() and "FAIL" not in res["gates"].values()
     assert any("did not run" in r for r in res["reasons"])
+
+
+def test_a_peak_that_the_stored_sound_lifts_over_the_limit_is_lowered(job: Path, capsys, monkeypatch) -> None:
+    plan = {**PLAN, "sfx": [{"kind": "pop", "t": 0.05}]}
+    (job / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    monkeypatch.setattr(build, "normalize", lambda *a, **k: ("volume=30dB,alimiter=limit=1:level=false", 2, "linear"))
+    _build(job, capsys)
+    receipt = json.loads((job / "work" / "build_receipt.json").read_text(encoding="utf-8"))
+    assert receipt["sound_lowered_db"] > 0.9 and receipt["true_peak_dbtp"] <= core.TRUE_PEAK_MAX
+    assert receipt["true_peak_dbtp"] == build.true_peak_dbtp(["-i", str(job / "out.mp4")])
+    assert receipt["frames_in_file"] == N and not list(job.glob(".eyecanndy-*"))

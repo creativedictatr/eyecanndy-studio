@@ -179,7 +179,7 @@ def test_sound_that_ends_early_and_extra_tracks_are_mentioned(tmp_path: Path) ->
 
     two = tmp_path / "two.mp4"
     _ff(
-        "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=2", "-f", "lavfi", "-i", "aevalsrc=0.3*sin(2*PI*440*t):s=48000:d=2",
+        "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=2", "-f", "lavfi", "-i", "aevalsrc=0.21*sin(2*PI*440*t):s=48000:d=2",
         "-f", "lavfi", "-i", f"{LOUD}:d=2", "-map", "0", "-map", "1", "-map", "2", *X264, two,
     )  # fmt: skip
     rep = qc.audit_video(two, skip_flash=True)
@@ -283,6 +283,16 @@ def test_a_loop_over_a_list_keeps_its_list(tmp_path: Path, clean: Path) -> None:
     env = os.environ | {"PYTHONPATH": str(Path(qc.__file__).parents[1])}
     r = subprocess.run(["bash", "-c", loop], input="\n".join(names) + "\n", capture_output=True, encoding="utf-8", cwd=tmp_path, env=env, check=True)
     assert [json.loads(ln)["video"]["file"] for ln in r.stdout.splitlines()] == names
+
+
+def test_one_channel_is_as_loud_as_the_same_sound_on_two(tmp_path: Path) -> None:
+    """A phone plays a mono file on every speaker, so it must not look 3 LU quieter than it is."""
+    loud = []
+    for name, sound in (("one", TONE.replace("|0.21*sin(2*PI*440*t)", "")), ("two", TONE)):
+        clip = _clip(tmp_path / f"{name}.mov", sound=sound, extra=("-c:a", "pcm_s16le"))
+        metrics = qc.audit_video(clip, skip_flash=True)["metrics"]
+        loud.append((metrics["integrated_lufs"], metrics["true_peak_dbtp"]))
+    assert loud[0] == pytest.approx(loud[1], abs=0.1), loud
 
 
 def test_loudness_says_how_far_off_it_is(tmp_path: Path) -> None:

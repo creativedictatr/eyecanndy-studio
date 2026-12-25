@@ -295,7 +295,7 @@ def deliver(src: Path, dst: Path, width: int = 1080, height: int = 1920) -> dict
     if info.hdr:
         warnings.append(f"{src.name} is an HDR video ({info.hdr}). Its colours were converted to normal video. Compare them before you publish.")
     norm, passes, mode = mk_build.normalize(["-i", media.arg(src)], "[1:a]anull") if info.has_audio else ("anull", 0, "silent_no_audio")
-    sound = ["-af", norm, "-c:a", "aac", "-b:a", "192k", "-ar", "48000"] if info.has_audio else ["-an"]
+    sound = ["-af", norm, *media.AAC, "-ar", "48000"] if info.has_audio else ["-an"]
     dst.parent.mkdir(parents=True, exist_ok=True)
     enc = station.load().get("deliver_encoder", "libx264")
     used, r = None, None

@@ -58,7 +58,7 @@ def _mean(png: Path) -> list[int]:
 def no_browser(monkeypatch):
     """Stills without Chromium: the prepared frame itself stands for the picture."""
 
-    def frames(work, plan_path, times, out_dir, prefix="still"):
+    def frames(work, plan_path, times, out_dir, prefix="still", notes=None):
         fps = json.loads(Path(plan_path).read_text(encoding="utf-8"))["fps"]
         files = sorted((Path(work) / "frames").glob("*.png"))
         Path(out_dir).mkdir(parents=True, exist_ok=True)

@@ -1,19 +1,23 @@
-"""`eyecanndy doctor` and the saved machine settings."""
+"""`eyecanndy doctor`, the saved machine settings and the face finder download."""
 
 from __future__ import annotations
 
+import hashlib
+import http.client
 import json
 import os
 import shlex
 import shutil
+import ssl
 import subprocess
 import sys
+import urllib.error
 from pathlib import Path
 
 import pytest
 
 from eyecanndy import __main__ as cli
-from eyecanndy import __version__, media, preflight, station
+from eyecanndy import __version__, faces, media, preflight, station
 from eyecanndy.errors import UserError
 
 REPO = Path(__file__).resolve().parents[1]
@@ -364,3 +368,95 @@ def test_doctor_says_where_the_settings_went_or_why_not(monkeypatch, capsys) -> 
     assert cli.main(["doctor", "--write"]) == 2
     err = capsys.readouterr().err
     assert err.count("\n") == 1 and str(blocked / "local.json") in err and "Traceback" not in err
+
+
+# --- face finder download -------------------------------------------------------
+
+
+class _Answer:
+    def __init__(self, data: bytes = b"", length: int | None = None, error: BaseException | None = None) -> None:
+        self.data, self.error = data, error
+        self.headers = {} if length is None else {"Content-Length": str(length)}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_) -> None:
+        return None
+
+    def read(self, _n: int = -1) -> bytes:
+        if self.error:
+            raise self.error
+        return self.data
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        http.client.IncompleteRead(b"abc", 10),
+        http.client.BadStatusLine("\x00 nonsense\r\n"),
+        TimeoutError("timed out"),
+        ConnectionResetError("reset by peer"),
+        ssl.SSLError("certificate verify failed"),
+        urllib.error.URLError("no address"),
+        ValueError("unknown url type: proxy"),
+    ],
+    ids=lambda e: type(e).__name__,
+)
+@pytest.mark.parametrize("when", ["connecting", "reading"])
+def test_every_network_error_is_one_line_and_exit_2(monkeypatch, capsys, error: Exception, when: str) -> None:
+    def urlopen(*_a, **_k):
+        if when == "connecting":
+            raise error
+        return _Answer(error=error)
+
+    monkeypatch.setattr(faces.urllib.request, "urlopen", urlopen)
+    assert cli.main(["fetch-faces"]) == 2
+    out, err = capsys.readouterr()
+    assert out == "" and err.count("\n") == 1 and err.startswith("eyecanndy fetch-faces: ")
+    assert "Traceback" not in err and "again" in err
+    assert not (station.CONFIG.parent / "models" / faces.MODEL).exists()
+
+
+def _good(monkeypatch, data: bytes = b"weights" * 100) -> bytes:
+    monkeypatch.setattr(faces, "MODEL_SHA256", hashlib.sha256(data).hexdigest())
+    return data
+
+
+def test_a_download_that_stops_early_says_so_and_writes_nothing(monkeypatch) -> None:
+    data = _good(monkeypatch)
+    with pytest.raises(UserError, match="stopped after 10 of 700 bytes"):
+        faces.fetch(lambda *_a, **_k: _Answer(data[:10], length=len(data)))
+    assert list(station.CONFIG.parent.glob("models/*")) == []
+
+
+def test_another_file_is_refused_and_a_present_one_stays(monkeypatch) -> None:
+    data = _good(monkeypatch)
+    target = faces.model_path()
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"older file")
+    with pytest.raises(UserError, match="not the expected file"):
+        faces.fetch(lambda *_a, **_k: _Answer(b"<html>sign in to the hotel network</html>"))
+    assert target.read_bytes() == b"older file"
+    assert faces.fetch(lambda *_a, **_k: _Answer(data))["fetched"] is True
+    assert target.read_bytes() == data
+    assert faces.fetch(lambda *_a, **_k: pytest.fail("a good file needs no download"))["fetched"] is False
+
+
+def test_a_full_disk_leaves_no_half_file(monkeypatch) -> None:
+    data = _good(monkeypatch)
+
+    def full(self: Path, *_a, **_k):
+        self.touch()
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path, "write_bytes", full)
+    with pytest.raises(UserError, match="No space left on device"):
+        faces.fetch(lambda *_a, **_k: _Answer(data))
+    assert list(station.CONFIG.parent.glob("models/*")) == []
+
+
+def test_fetch_faces_help_names_the_command_as_it_is_typed(capsys) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["fetch-faces", "--help"])
+    assert capsys.readouterr().out.startswith("usage: eyecanndy fetch-faces")

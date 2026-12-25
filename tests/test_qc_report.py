@@ -245,6 +245,18 @@ def test_a_report_that_cannot_be_written_is_said_before_the_work(tmp_path: Path,
         assert "--out" in rep["error"]
 
 
+def test_the_report_never_replaces_another_kind_of_file(tmp_path: Path, clean: Path, capsys) -> None:
+    other = tmp_path / "other.mp4"
+    shutil.copy(clean, other)
+    assert qc.main([str(clean), "--skip-flash", "--out", str(other)]) == 2
+    assert "is not a report" in json.loads(capsys.readouterr().out)["error"]
+    assert other.read_bytes() == clean.read_bytes()
+
+    report = tmp_path / "qc.json"
+    for _ in range(2):  # an earlier report is replaced
+        assert qc.main([str(clean), "--skip-flash", "--out", str(report)]) == 0
+
+
 def test_the_result_is_printed_even_when_the_disk_is_full(tmp_path: Path, clean: Path, monkeypatch, capsys) -> None:
     def full(*a, **k):
         raise OSError(28, "No space left on device")

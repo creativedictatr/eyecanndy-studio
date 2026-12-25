@@ -363,6 +363,10 @@ def _out_problem(video: Path, out: Path) -> str | None:
         return f"--out is a folder: {out}. Give a file name, for example {out / 'qc.json'}"
     try:
         out.parent.mkdir(parents=True, exist_ok=True)
+        if out.is_file():
+            with out.open("rb") as fh:
+                if fh.read(1) not in (b"", b"{"):
+                    return f"the --out file {out} exists and is not a report. Choose another name"
     except OSError as exc:
         return f"cannot write the --out file {out}: {exc.strerror}. Choose another place"
     return None

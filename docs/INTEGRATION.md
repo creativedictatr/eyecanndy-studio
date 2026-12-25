@@ -56,7 +56,7 @@ For upright video this is the area that the guides of TikTok, Reels and YouTube 
 |---|---|
 | `v1_footage.mov`, `v5_master.mov` | picture and finished video, DNxHR HQ |
 | `v2_back.mov`, `v3_person.mov`, `v4_front.mov` | layers with transparency, ProRes 4444 |
-| `a1_speech.wav`, `a2_sfx.wav`, `a3_music.wav` | sound, 48 kHz |
+| `a1_speech.wav`, `a2_sfx.wav`, `a3_music.wav` | sound, 48 kHz; only for the sounds that the edit has |
 | `cut.edl`, `cut.fcpxml`, `cut.otio` | the cuts, for DaVinci Resolve, Final Cut Pro and tools that read OpenTimelineIO |
 
 ## Use an analysis of `rea-video`

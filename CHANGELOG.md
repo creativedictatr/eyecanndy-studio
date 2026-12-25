@@ -8,12 +8,14 @@ This version puts the check of a finished video first, and repairs what a full r
 
 ### Please note when you update
 
-- **Check older results again.** Earlier versions could pass borderline flashes on light greys, and could miss flashing in clips with an uneven frame rate.
+- **Check older results again.** Earlier versions could pass borderline flashes on light greys, and could miss flashing in clips with an uneven frame rate and, at 24, 25 and 29.97 frames per second, lights that dim together in several steps.
 - Mono sound now reads about 3 LU louder, as players play it. A mono clip that failed as too quiet may pass now.
 - `title-card` is 1080x1920 instead of 1280x720, and transitions show the whole first clip unless you pass `--offset`.
 - `one-word-captions` and `label-callout-box` need `--text`. An option that an effect cannot use is an error.
 - `realtor` names its report after the output: `villa.mp4` gives `villa_manifest.json`.
 - `load_atlas()` raises `UserError` when the file is missing. It returned an empty list before.
+- `autoedit` and `autocut` refuse an output folder with files that an edit would replace and no earlier run made.
+- `EYECANNDY_HOME` now moves the settings too, not only the programs.
 - `autoedit` uses the size of the preset when you pass no `--size`.
 - Text in upright video keeps to a smaller area, so graphics sit higher than before.
 
@@ -31,7 +33,7 @@ This version puts the check of a finished video first, and repairs what a full r
 
 ### Changed
 
-- Videos show only what was said or written. Sample figures, quotes, speaker names and labels that nobody wrote are gone from all presets.
+- Videos show only what was said or written. Sample figures, quotes, speaker names and labels that nobody wrote are gone from all presets, and so are the sign "Speaking" and a calendar year that nobody said. A spoken sum is called the price only when the sentence calls it that.
 - Property tours show one fact at a time in large type, the whole headline, price and phone number, and a contact line at the end. The approval pictures show each of these facts.
 - Upright video keeps its text where TikTok, Reels and YouTube Shorts leave room.
 - Text that does not fit gets smaller, then takes a second line, and is never cut without notice.
@@ -43,6 +45,10 @@ This version puts the check of a finished video first, and repairs what a full r
 
 ### Fixed
 
+- Words that you corrected in `raw_words.json` are never replaced by recognised ones.
+- A finished video is swapped in when it is complete, so a full disk no longer ruins the older one.
+- `install.sh` says when the face finder is missing and ends with 1.
+- `atlas search` names the words that led to nothing, and `compare dirs` says when the paired names differ.
 - `qc` fails a file that is cut short, and lists every black or frozen part with its times.
 - The flash check gives the same answer for wide, upright and square video and for turned phone clips.
 - Finished videos keep the colours of the clip. HDR clips are converted to normal colours, and a warning says so.

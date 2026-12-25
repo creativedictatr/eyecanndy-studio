@@ -167,6 +167,19 @@ def test_a_weak_strobe_just_above_the_limit_is_found(tmp_path: Path) -> None:
     assert got["verdict"] == "FAIL" and got["max_flashes_in_1s"]["general_screen"] == 5
 
 
+@pytest.mark.parametrize("rate", ["25", "30000/1001", "30"])
+def test_lights_that_dim_together_are_found_at_every_frame_rate(tmp_path: Path, rate: str) -> None:
+    """Tiles of four brightnesses dim to a fifth and back in eight frames. The darker ones pass the limit a frame or more later."""
+    clip = tmp_path / "wall.mp4"
+    tile = "mod(floor(X/8)*3+floor(Y/8)*5,8)"  # half of the tiles never change
+    light = f"if(lt({tile},1),0.9,if(lt({tile},2),0.45,if(lt({tile},3),0.22,if(lt({tile},4),0.15,0.3))))"
+    pulse = f"if(lt({tile},4),1-0.2*min(mod(N,8),8-mod(N,8)),1)"
+    picture = f"geq=lum='16+219*pow({light}*{pulse},1/2.2)',format=yuv420p"
+    _ff("-f", "lavfi", "-i", f"color=black:s=384x216:r={rate}:d=2,format=gray,{picture}", "-c:v", "libx264", "-crf", "8", str(clip))
+    got = flash_screen.scan_video(str(clip))
+    assert got["verdict"] == "FAIL" and got["itu_fail"], got["max_concurrent_area"]
+
+
 def test_uneven_frame_rates_do_not_hide_a_strobe(tmp_path: Path) -> None:
     def copy(clip: Path, name: str) -> Path:
         _ff("-i", str(clip), "-c", "copy", str(tmp_path / name))

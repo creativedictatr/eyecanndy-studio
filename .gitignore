@@ -2,7 +2,6 @@
 .ruff_cache/
 __pycache__/
 .claude/
-kaynak-gorsel/gorsel/
 # sandbox placeholders
 .bash_profile
 .bashrc

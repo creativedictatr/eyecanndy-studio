@@ -47,9 +47,11 @@ def parsers() -> dict[str, argparse.ArgumentParser]:
         raise _Captured(self)
 
     with mock.patch.object(argparse.ArgumentParser, "parse_args", capture):
-        for name, command in cli.COMMANDS.items():
+        # `resolve deliver` has a parser of its own that `resolve` does not list.
+        starts = [(name, command, []) for name, command in cli.COMMANDS.items()] + [("resolve deliver", cli.COMMANDS["resolve"], ["deliver"])]
+        for name, command, words in starts:
             try:
-                command.run([])
+                command.run(words)
             except _Captured as seen:
                 add(name, seen.args[0])
     return found

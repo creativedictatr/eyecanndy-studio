@@ -402,7 +402,7 @@ def _page_folder(out_dir: Path) -> Path:
     page = out_dir / "index.html"
     if page.exists() and "Eyecanndy Studio" not in page.read_text(encoding="utf-8", errors="replace"):
         raise UserError(f"{page} is a page of your own and would be replaced. Choose another folder")
-    out_dir.mkdir(parents=True, exist_ok=True)
+    autoedit.make_folder(out_dir)
     return out_dir
 
 

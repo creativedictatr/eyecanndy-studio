@@ -21,7 +21,7 @@ from eyecanndy.errors import UserError
 
 HERE = Path(__file__).resolve().parent
 HELPER = HERE / "resolve" / "Eyecanndy Reel Setup.py"
-POINTER = Path.home() / ".eyecanndy" / "resolve-current-job.json"
+POINTER = station.HOME / "resolve-current-job.json"
 LAYERS = ("v1_footage", "v2_back", "v3_person", "v4_front")
 SOUNDS = ("a1_speech", "a2_sfx", "a3_music")
 CUT_FILES = ("cut.edl", "cut.fcpxml", "cut.otio")
@@ -298,16 +298,16 @@ def deliver(src: Path, dst: Path, width: int = 1080, height: int = 1920) -> dict
     sound = ["-af", norm, *media.AAC, "-ar", "48000"] if info.has_audio else ["-an"]
     dst.parent.mkdir(parents=True, exist_ok=True)
     enc = station.load().get("deliver_encoder", "libx264")
-    used, r = None, None
-    for e in dict.fromkeys((enc if enc in station.DELIVER_ARGS else "libx264", "libx264")):
-        r = media.run(
-            ["ffmpeg", "-v", "error", "-y", "-i", media.arg(src), "-vf", f"{picture},format=yuv420p,{media.BT709}", *sound, *station.DELIVER_ARGS[e], *media.H264_COMPAT, media.arg(dst)]
-        )
-        if r.returncode == 0:
-            used = e
+    used = enc if enc in station.DELIVER_ARGS else "libx264"
+    while True:
+        cmd = ["ffmpeg", "-v", "error", "-y", "-i", media.arg(src), "-vf", f"{picture},format=yuv420p,{media.BT709}", *sound, *station.DELIVER_ARGS[used], *media.H264_COMPAT]
+        try:
+            media.write(cmd, dst, f"writing {dst}")
             break
-    if used is None:
-        raise UserError(f"writing {dst} failed: {media.first_error(r.stderr)}")
+        except UserError:
+            if used == "libx264":
+                raise
+            used = "libx264"
     made = media.probe(dst)
     lufs = mk_build._integrated_lufs(["-i", media.arg(dst)]) if info.has_audio else None
     rec = {

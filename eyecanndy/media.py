@@ -6,6 +6,7 @@ sound mean the same thing everywhere.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import math
@@ -92,6 +93,19 @@ def run_ok(cmd: Sequence[str | os.PathLike], what: str, *, timeout: float | None
     if r.returncode != 0:
         raise UserError(f"{what} failed: {first_error(r.stderr) or f'exit code {r.returncode}'}")
     return r
+
+
+def write(cmd: Sequence[str | os.PathLike], out: Path, what: str) -> None:
+    """`run_ok` for a command whose last word would be `out`. The file is swapped in when it is complete, so a run that fails leaves an older one as it was."""
+    half = out.with_name(f".{out.stem}.{os.getpid()}.partial{out.suffix}")
+    try:
+        run_ok([*cmd, arg(half)], what)
+        half.replace(out)
+    except OSError as exc:
+        raise UserError(f"{what} failed: {exc.strerror or exc}") from exc
+    finally:
+        with contextlib.suppress(OSError):
+            half.unlink(missing_ok=True)
 
 
 def first_error(stderr: str, limit: int = 400) -> str:

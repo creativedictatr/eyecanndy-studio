@@ -414,7 +414,10 @@ class _Flashes:
 
     def __init__(self, tracker: _Luminance | _Red, code: np.ndarray, screen: _Screen, field: _Field, fps: float) -> None:
         self.tracker, self.code, self.screen = tracker, _Swings(code, 1.5), screen
-        self.hold, self.recent = max(1, round(fps * 0.1)), max(1, round(fps * 0.05))
+        self.hold = max(1, round(fps * 0.1))
+        # Pixels that change within a twentieth of a second flash together. Rounded up, so that at 24 or 29.97 frames
+        # a second a part of the picture that is one frame late still counts with the rest, as it does at 30.
+        self.recent = max(1, math.ceil(fps * 0.05))
         self.at = np.full(code.size, NEVER, np.int32)  # frame of the last transition of every pixel
         self.sign = np.zeros(code.size, np.float32)
         self.plain = np.zeros(code.size, bool)

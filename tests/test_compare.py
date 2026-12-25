@@ -57,6 +57,7 @@ def clips(tmp_path_factory) -> dict[str, Path]:
 def test_frames_of_an_earlier_run_are_never_compared(tmp_path: Path, clips: dict[str, Path], capsys) -> None:
     out = tmp_path / "out"
     own = _picture(out / "ref_frames" / "my logo.png", (1, 2, 3))
+    photo = _picture(out / "ref_frames" / "00012345.png", (1, 2, 3))
     assert _run(capsys, "videos", clips["long"], clips["long"], "--out", out)[0] == 0
     for ref, cand in (("short", "long"), ("long", "short")):
         code, printed, _ = _run(capsys, "videos", clips[ref], clips[cand], "--out", out)
@@ -65,7 +66,7 @@ def test_frames_of_an_earlier_run_are_never_compared(tmp_path: Path, clips: dict
         assert {ref: res["frames_ref"], cand: res["frames_cand"]} == {"short": 4, "long": 8}
         said = " ".join(res["warnings"])
         assert all(fact in said for fact in ("4", "8", "1.0 s", "2.0 s")), said
-    assert own.is_file()
+    assert own.is_file() and photo.is_file()
     assert sorted(p.name for p in out.iterdir()) == ["cand_frames", "parity_sheet.png", "ref_frames"]
 
 
@@ -284,3 +285,11 @@ def test_every_option_has_a_help_text(monkeypatch, capsys) -> None:
         for action in parser._actions:
             assert action.help or isinstance(action, argparse._SubParsersAction), f"{parser.prog}: {action.dest}"
         parser.format_help()
+
+
+def test_pairs_with_other_names_are_mentioned(tmp_path: Path) -> None:
+    for name in ("a/home.png", "a/zoo.png", "b/one.png", "b/two.png"):
+        _picture(tmp_path / name, (9, 9, 9))
+    res = parity.compare_frame_dirs(tmp_path / "a", tmp_path / "b")
+    assert res["verdict"] == "PASS" and [w for w in res["warnings"] if "home.png was compared with one.png" in w]
+    assert parity.compare_frame_dirs(tmp_path / "a", tmp_path / "a")["warnings"] == []

@@ -612,9 +612,13 @@ def write_drafts(report: dict[str, Any], mapped: dict[str, Any], out_dir: Path) 
     bd_p = out_dir / "eyecanndy_breakdown.json"
     yon_p = out_dir / "yon_draft.md"
     picks_p = out_dir / "picks_draft.json"
+    drafts = {yon_p: mapped["yon_draft"], picks_p: json.dumps(mapped["picks_draft"], indent=2, ensure_ascii=False)}
+    for p, text in drafts.items():
+        if p.exists() and p.read_text(encoding="utf-8", errors="replace") != text:
+            raise ReaBridgeError(f"{p} is there already, perhaps with your changes. Rename it, or choose another folder")
     bd_p.write_text(json.dumps({"breakdown": report, "mapping": mapped}, indent=2, ensure_ascii=False), encoding="utf-8")
-    yon_p.write_text(mapped["yon_draft"], encoding="utf-8")
-    picks_p.write_text(json.dumps(mapped["picks_draft"], indent=2, ensure_ascii=False), encoding="utf-8")
+    for p, text in drafts.items():
+        p.write_text(text, encoding="utf-8")
     return {"breakdown": str(bd_p), "yon_draft": str(yon_p), "picks_draft": str(picks_p)}
 
 
@@ -636,7 +640,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_parse = sub.add_parser("parse", help="turn a finished breakdown.json into drafts; works without rea-video")
     p_parse.add_argument("target", type=Path, metavar="BREAKDOWN", help="a breakdown.json, or the folder that holds it")
-    p_parse.add_argument("--video", type=Path, metavar="CLIP", help="the video the breakdown was made from (default: the one it names)")
+    p_parse.add_argument("--video", type=Path, metavar="CLIP", help="the video the breakdown was made from; checks that it is the same file")
     p_parse.add_argument("--allow-missing-videomd", action="store_true", help="accept a breakdown without its VIDEO.md")
     p_parse.add_argument("--write-drafts", type=Path, metavar="DIR", help="save the drafts yon_draft.md and picks_draft.json in this folder")
 

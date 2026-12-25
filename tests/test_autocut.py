@@ -269,6 +269,20 @@ def test_the_users_own_files_are_never_overwritten(tmp_path: Path, capsys: pytes
     assert code == 2 and "another folder" in err
     assert clip.read_bytes() == before
 
+    # A cut of somebody else in the folder, and then one of an earlier run.
+    other = tmp_path / "other" / "cut.mp4"
+    other.parent.mkdir()
+    other.write_bytes(b"mine")
+    code, _, err = _run(capsys, words, "--out", other.parent, "--duration", "5")
+    assert code == 2 and "already holds cut.mp4, and no earlier run made it" in err and other.read_bytes() == b"mine"
+    assert [_run(capsys, words, "--out", tmp_path / "again", "--duration", "5")[0] for _ in range(2)] == [0, 0]
+
+
+def test_a_line_break_in_a_word_does_not_reach_the_subtitles(tmp_path: Path) -> None:
+    path = tmp_path / "words.json"
+    path.write_text('[{"w": "New\\nYork ", "t0": 0.1, "t1": 0.4}]', encoding="utf-8")
+    assert [w["w"] for w in autocut.read_words(path, 1.0)] == ["New York"]
+
 
 GOOD = [{"w": "Hello", "t0": 0.1, "t1": 0.4}, {"w": "there.", "t0": 0.5, "t1": 0.9}]
 

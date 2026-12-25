@@ -637,12 +637,13 @@ def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | No
         norm, rec["loudnorm_passes"], rec["loudness_mode"] = normalize(audio_in, mix, plan["duration"])
         sound_in = [*audio_in, "-filter_complex", f"{mix},{norm}[a]", "-map", "0:v", "-map", "[a]"]
         sound_out = [*media.AAC, "-ar", "48000", "-shortest"]
-    media.run_ok(
+    media.write(
         [
             "ffmpeg", "-v", "error", "-y", "-framerate", str(fps), "-i", core.numbered(outd), *sound_in,
             "-vf", f"scale=out_color_matrix=bt709:out_range=tv:{core.EXACT_COLOURS},format=yuv420p,{media.BT709}", "-c:v", "libx264", "-crf", "16", "-preset", "slow",
-            *media.H264_COMPAT, *sound_out, media.arg(out),
+            *media.H264_COMPAT, *sound_out,
         ],
+        out,
         f"writing {out.name}",
     )
     peak = None if no_audio else true_peak_dbtp(["-i", str(out)])

@@ -6,6 +6,7 @@ Nothing may appear in a video that the person did not say or write.
 from __future__ import annotations
 
 import itertools
+import json
 import re
 from pathlib import Path
 
@@ -541,3 +542,50 @@ def test_no_preset_shows_a_word_that_nobody_said(fmt: str, spoken: bool) -> None
     known = set(re.findall(r"\w+", said.casefold()))
     assert [s for e in plan["elements"] for s in _shown(e) if not set(re.findall(r"\w+", s.casefold())) <= known] == []
     assert bool(plan["elements"]) == spoken
+
+
+@pytest.mark.parametrize(
+    ("said", "price"),
+    [
+        ("The taxes are only $3,200 a year. The price is $450,000 today.", "$450,000"),
+        ("It is listed at $450,000 and taxes are $3,200.", "$450,000"),
+        ("Modern residence at $950,000.", "$950,000"),
+        ("Fiyatı 4.250.000 TL, aidat 1.200 TL.", "4.250.000 TL"),
+        ("Bu ev 4.250.000 TL fiyatla satışta.", "4.250.000 TL"),
+        ("We spent $50,000 on the kitchen.", None),
+        ("The rent is $3,000 a month.", None),
+        ("The price was $500,000 last spring.", None),
+        ("The price is $450,000. The price is $470,000.", None),
+        ("Depozito 20.000 TL.", None),
+    ],
+)
+def test_only_a_sum_that_is_called_the_price_becomes_the_price(said: str, price: str | None) -> None:
+    facts = {label: value for _, label, value in autoplan._spoken_facts(spoken(said), set(), False)}
+    assert facts.get("Price") == price
+
+
+def test_the_garden_is_not_the_home_and_two_sizes_are_none() -> None:
+    def area(said: str) -> str | None:
+        return {label: value for _, label, value in autoplan._spoken_facts(spoken(said), set(), False)}.get("Area")
+
+    assert area("The garden has 500 m². The home has 145 m².") == "145 m²"
+    assert area("One home has 145 m². The other has 90 m².") is None
+
+
+@pytest.mark.parametrize(("said", "shown"), [("The link is in bio", True), ("The link isn't in bio", False), ("The link is not in my bio", False)])
+def test_a_link_that_is_not_in_the_bio_is_not_announced(said: str, shown: bool) -> None:
+    assert bool(autoplan.call_to_action(spoken(said))) is shown
+
+
+@pytest.mark.parametrize("head", [0.12, 0.2, 0.28, 0.35])
+def test_glow_puts_no_word_on_the_screen_that_nobody_said(head: float) -> None:
+    said = "January 12 is the day we open the doors of our new bakery for everybody in town."
+    person = {"head_top": round(head * 1920), "bottom": 1824, "cx": 540, "face_rows": [round((head + 0.02) * 1920), round((head + 0.12) * 1920)], "probe": round((head + 0.07) * 1920)}
+    plan = autoplan.make_plan(spoken(said), 300, 30.0, (1080, 1920), person, {}, direction=parse(""), explicit={"format": "glow"})
+    text = json.dumps(plan["elements"], ensure_ascii=False)
+    assert "Speaking" not in text and "2026" not in text
+
+
+def test_a_quotation_needs_somebody_who_said_it() -> None:
+    plan = plan_for("podcast_16x9", "Speaker: Ana Lee\nHeadline: Bread at dawn", size=(1920, 1080))
+    assert [e for e in plan["elements"] if e.get("quote") == "Bread at dawn"] == []

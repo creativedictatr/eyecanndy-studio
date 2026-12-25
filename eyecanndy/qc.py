@@ -171,7 +171,10 @@ def _check_flashing(flash: dict) -> Verdict:
     if verdict == "PASS":
         return "PASS", f"At most {count}, {limit}."
     start = flash["worst_window_first_transition_s"][rule]
-    return "FAIL", f"{count} at {start:.1f} s, {limit}. Flash more slowly, on a smaller area or with less contrast."
+    repair = "Flash more slowly, on a smaller area or with less contrast."
+    if flash["failed"] == ["general_field"]:  # never a quarter of the whole picture: a movement can cause that too
+        repair += " If nothing flashes there, fine detail moves too fast, such as scrolled text or a fence: slow the movement down."
+    return "FAIL", f"{count} at {start:.1f} s, {limit}. {repair}"
 
 
 def _sound_warnings(info: media.VideoInfo, picture: build.Reading, sound: build.Reading | None) -> Iterable[str]:

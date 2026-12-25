@@ -482,6 +482,7 @@ def test_a_failed_build_gives_the_reasons_first(tmp_path: Path, no_browser, monk
     reasons = ["headline: image not found or escapes plan dir: logo.png"]
     monkeypatch.setattr(autoedit, "build", lambda *a, **k: {"status": "FAIL", "plan_errors": reasons, "gates": {"plan_valid": "FAIL"}, "warnings": []})
     out = tmp_path / "out"
+    autoedit.claim_folder(out)  # an earlier run made it
     _clip(out / "out_r0.mp4")
     assert autoedit.main([str(_clip(tmp_path / "clip.mp4")), str(out), "--broll", "--size", "180x320", "--format", "story"]) == 1
     printed = json.loads(capsys.readouterr().out)
@@ -601,3 +602,44 @@ def test_ideas_command_names_mistakes(tmp_path: Path, capsys) -> None:
     assert json.loads(shown.out)[0]["idea"] == "change"
     assert str(ledger) in shown.err, "spoken sentences were stored, so the place is named"
     assert opportunities.main(["approve", "change", "--ledger", str(ledger)]) == 0
+
+
+def test_a_folder_with_files_of_the_user_is_refused_and_nothing_is_touched(tmp_path: Path, no_browser) -> None:
+    clip = _clip(tmp_path / "clip.mp4")
+    mine = tmp_path / "project"
+    (mine / "stills").mkdir(parents=True)
+    for name in ("captions.srt", "cut.mp4", "stills/still_beach.png"):
+        (mine / name).write_text("mine", encoding="utf-8")
+    (mine / "notes.txt").write_text("mine", encoding="utf-8")
+    before = {p: p.read_bytes() for p in mine.rglob("*") if p.is_file()}
+    with pytest.raises(UserError, match="already holds captions.srt and 2 more, and no earlier run made it"):
+        _run(clip, mine)
+    assert {p: p.read_bytes() for p in mine.rglob("*") if p.is_file()} == before
+
+    # other files are no reason to refuse, and the folder of an earlier run is used again
+    free = tmp_path / "free"
+    free.mkdir()
+    (free / "notes.txt").write_text("mine", encoding="utf-8")
+    assert _run(clip, free)["status"] == _run(clip, free)["status"] == "STILLS_READY"
+    assert (free / "notes.txt").read_text(encoding="utf-8") == "mine"
+
+    # a brief of the same name that is not the one passed
+    brief, other = tmp_path / "brief.txt", tmp_path / "third"
+    other.mkdir()
+    brief.write_text("Headline: Hello", encoding="utf-8")
+    (other / "brief.txt").write_text("mine", encoding="utf-8")
+    with pytest.raises(UserError, match="already holds brief.txt"):
+        autoedit.claim_folder(other, clip, brief=brief)
+
+
+def test_corrected_words_are_never_replaced_by_recognised_ones(tmp_path: Path) -> None:
+    autoedit.claim_folder(tmp_path)
+    heard = tmp_path / "raw_words.json"
+    autoedit._write_heard(tmp_path, [{"w": "Ana", "t0": 0, "t1": 1}])
+    autoedit._keep_corrections(tmp_path)  # nothing was changed
+    heard.write_text(heard.read_text(encoding="utf-8").replace("Ana", "Hannah"), encoding="utf-8")
+    with pytest.raises(UserError, match="holds corrected words.*--words"):
+        autoedit._keep_corrections(tmp_path)
+    autoedit._write_heard(tmp_path, json.loads(heard.read_text(encoding="utf-8")), by_hand=True)
+    with pytest.raises(UserError, match="holds corrected words"):
+        autoedit._keep_corrections(tmp_path)

@@ -27,9 +27,7 @@ from eyecanndy.errors import UserError
 SOURCE = Path(__file__).resolve().parents[1]
 # Where scripts/install.sh puts the program and its browser parts.
 HOME = Path(os.environ.get("EYECANNDY_HOME") or Path.home() / ".eyecanndy")
-CONFIG = Path(
-    os.environ.get("EYECANNDY_LOCAL", Path.home() / ".eyecanndy" / "local.json")
-)
+CONFIG = Path(os.environ.get("EYECANNDY_LOCAL") or HOME / "local.json")
 PLAYWRIGHT_VERSION = "1.63.0"  # as in scripts/install.sh
 BROWSER_WAIT_S = 20
 NO_PLAYWRIGHT = "Playwright is not installed"
@@ -503,10 +501,14 @@ def _table(d: dict, offer: dict[str, dict]) -> str:
 
 def after_install() -> int:
     """The last words of scripts/install.sh. 0 when everything works, otherwise 1 after naming what is missing and what to type."""
-    offer = services(detect())
+    found = detect()
+    offer = services(found)
     render = offer["graphics_render"]
     if render["ready"]:
-        return 0
+        if found["face_finder"] == "ok":
+            return 0
+        print(f"Installed without the face finder, which keeps captions off faces. To add it:\n  {_own_command('fetch-faces')}")
+        return 1
     verdict = "Installed without the graphics renderer" if offer["check_video"]["ready"] else "Installed, but no video can be opened yet"
     print(f"{verdict}. Missing: {', '.join(render['missing'])}. To add it:")
     print(*(f"  {command}" for command in render["install"]), sep="\n")

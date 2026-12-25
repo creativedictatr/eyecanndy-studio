@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 import math
 import re
@@ -222,6 +223,9 @@ def compare_frame_dirs(
 
     if not count_match:
         warnings.append(f"The first has {len(ref_frames)} frames and the second {len(cand_frames)}. Only the first {n} were compared.")
+    other_name = next(((r[1].name, r[2].name) for r in rows if r[1].stem != r[2].stem), None) if fps is None else None
+    if other_name:
+        warnings.append(f"The names differ: {other_name[0]} was compared with {other_name[1]}. The pictures are paired in the order of their names.")
     if other_size is not None:
         warnings.append(
             f"The picture sizes differ: {size_ref[0]}x{size_ref[1]} and {size_cand[0]}x{size_cand[1]}. Export both in one size to compare them properly."
@@ -293,11 +297,12 @@ def _check_space(infos: list[media.VideoInfo], fps: float, folder: Path) -> None
 
 
 def _swap_in(new: Path, folder: Path) -> None:
-    """Replace the frames of an earlier run. Other files in the folder stay."""
+    """Replace the frames of an earlier run, which are numbered without a gap. Other files in the folder stay."""
     _make_folder(folder)
-    for old in folder.iterdir():
-        if re.fullmatch(r"\d{5,}\.png", old.name):
-            old.unlink()
+    for n in itertools.count(1):
+        if not (old := folder / f"{n:05d}.png").is_file():
+            break
+        old.unlink()
     for frame in new.iterdir():
         frame.rename(folder / frame.name)
 

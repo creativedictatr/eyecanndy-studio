@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 from pathlib import Path
@@ -101,6 +102,29 @@ def test_rea_bridge_parse_validation_and_atlas_mapping(tmp_path: Path) -> None:
     sym.symlink_to(bd_dir)
     with pytest.raises(rea_bridge.ReaBridgeError, match="symlinks"):
         rea_bridge.parse_breakdown(sym)
+
+
+def test_a_breakdown_of_another_clip_and_changed_drafts_are_refused(tmp_path: Path) -> None:
+    clip, other = tmp_path / "clip.mp4", tmp_path / "other.mp4"
+    clip.write_bytes(b"one")
+    other.write_bytes(b"two")
+    whole = hashlib.sha256(b"one").hexdigest()
+    source = {"duration": 1.0, "fps": 30, "width": 1080, "height": 1920, "sha256_head": whole, "sha256": whole}
+    shot = {"start": 0.0, "end": 1.0, "duration": 1.0}
+    found = tmp_path / "breakdown.json"
+    found.write_text(json.dumps({"schema": "rea_video.breakdown.v1", "source": source, "summary": {}, "shots": [shot]}), encoding="utf-8")
+    report = rea_bridge.parse_breakdown(found, clip)
+    assert report["source_sha256"] == whole
+    with pytest.raises(rea_bridge.ReaBridgeError, match="does not match"):
+        rea_bridge.parse_breakdown(found, other)
+
+    mapped, drafts = rea_bridge.map_to_studio(report), tmp_path / "drafts"
+    first = rea_bridge.write_drafts(report, mapped, drafts)
+    rea_bridge.write_drafts(report, mapped, drafts)
+    Path(first["yon_draft"]).write_text("my own words", encoding="utf-8")
+    with pytest.raises(ValueError, match="yon_draft.md"):
+        rea_bridge.write_drafts(report, mapped, drafts)
+    assert Path(first["yon_draft"]).read_text(encoding="utf-8") == "my own words"
 
 
 def test_parity_identical_and_drifted_frames(tmp_path: Path) -> None:

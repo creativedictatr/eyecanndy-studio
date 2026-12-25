@@ -24,7 +24,7 @@ def test_a_subtitle_ends_with_the_sentence_and_is_never_too_long() -> None:
     assert " ".join(" ".join(c["lines"]) for c in cues) == said.strip(), "every word appears once and in order"
     assert cues[0]["lines"] == ["We bake every morning."]
     for c in cues:
-        assert len(c["lines"]) <= 2 and max(map(len, c["lines"])) <= subtitles.LINE and c["t1"] - c["t0"] <= subtitles.LONGEST_S
+        assert len(c["lines"]) <= 2 and max(map(len, c["lines"])) <= 42 and c["t1"] - c["t0"] <= subtitles.LONGEST_S
     assert all(a["t1"] <= b["t0"] for a, b in itertools.pairwise(cues)), "no two at the same time"
 
 

@@ -47,9 +47,10 @@ def _parsers() -> dict[str, argparse.ArgumentParser]:
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(argparse.ArgumentParser, "parse_args", capture)
-        for name, command in cli.COMMANDS.items():
+        # `resolve deliver` has a parser of its own that `resolve` does not list.
+        for name, command, words in [*((n, c, []) for n, c in cli.COMMANDS.items()), ("resolve deliver", cli.COMMANDS["resolve"], ["deliver"])]:
             with pytest.raises(_Captured):
-                command.run([])
+                command.run(words)
             add(name, found.pop("?"))
     return found
 

@@ -63,12 +63,12 @@ Without the package, load the file as JSON. It is a list of 227 objects and abou
 | `kinetik_effect` | The nearest effect of Kinetik, a sister project for moving web pages, or `null` |
 | `prompt_hint` | One line for an image or video model |
 | `short_form_role`, `short_form_reason` | Where it usually sits in a short vertical video (`hook`, `transition`, `payoff`, `loop` or `none`) and why. "(inferred)" marks an editing judgement, not a measurement |
-| `risk_notes` | Warnings about flashing light and motion sickness. Read them before you use a flash, a spin or a fast move |
+| `risk_notes` | Warnings for the audience (flashing light, motion sickness) and for the crew (falls, vehicles, drones, water, fire). Read them before you shoot and before you publish |
 | `sources` | Links to pages about the technique |
 
 Each source has a `site`, a `url`, a `label` (the name used on that page) and `example_titles` (up to three works that the page names). A `note` says how little was taken from a page, for example "title and link only".
 
-Ten entries also link to an older picture that already shows the idea, for example Muybridge's studies of movement under `bullet-time`. These sources have the label "historical root" and add `maker`, `date`, `licence` and `root_scenario`, which says what the picture shows. The museums and archives that hold them mark them as CC0 or public domain.
+Ten entries also link to an older picture that already shows the idea, for example Muybridge's studies of movement under `bullet-time`. These sources have the label "historical root" and add `licence` and `root_scenario`, which says what the picture shows. `maker` and `date` are `null` where the archive names none. The museums and archives that hold them mark them as CC0 or public domain.
 
 ## How it was made
 

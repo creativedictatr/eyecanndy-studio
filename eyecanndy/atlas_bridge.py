@@ -269,6 +269,14 @@ def _rank(query: str, path_str: str) -> tuple[list[dict], bool]:
     return [t for t, _ in rows], bool(whole)
 
 
+def _left_out(query: str, found: list[dict], path_str: str) -> list[str]:
+    """Words of the query that none of the entries found has, and that are no part of a name in it."""
+    ids = {t["id"] for t in found}
+    names = {w for phrase, _ in _find_phrases(query, _name_phrases(path_str)) for w in phrase.split()}
+    words = [w for w in dict.fromkeys(_words(query)) if w not in _FILLER and not names & {w, *_forms(w, 4)}]
+    return [w for w in words if not ids & {t["id"] for t in _rank(w, path_str)[0]}]
+
+
 def close_names(text: str, path: Path | None = None, limit: int = 4) -> list[str]:
     """Ids of the entries whose name or alias comes nearest to a text, for "did you mean" messages."""
     owners: dict[str, set[str]] = {}
@@ -318,6 +326,9 @@ def search_report(
             out["warnings"].append(f"No entry has all the words of {query!r}; these have some of them.{near}")
         else:
             out["warnings"].append(f"Nothing in the atlas matches {query!r}. It is written in English, so use English words.{near}")
+    elif lost := _left_out(query, found, _path_key(path)) if query else []:
+        near = list(dict.fromkeys(n for w in lost for n in close_names(w, path)))
+        out["warnings"].append(f"Not in these entries: {', '.join(lost)}.{' Close names: ' + ', '.join(near) + '.' if near else ''}")
     return out
 
 

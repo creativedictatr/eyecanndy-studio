@@ -68,6 +68,13 @@ def test_python_api_contract(tmp_path: Path) -> None:
 # --- search ---
 
 
+def test_a_search_says_which_words_led_to_nothing() -> None:
+    (told,) = atlas_bridge.search_report("wip pan")["warnings"]
+    assert told.startswith("Not in these entries: wip. Close names: ") and "whip-pan" in told
+    for query in ("whip pan", "crashzoom", "timelapses", "a match cut", "b-roll"):
+        assert atlas_bridge.search_report(query)["warnings"] == [], query
+
+
 @pytest.mark.parametrize(
     ("query", "first"),
     [

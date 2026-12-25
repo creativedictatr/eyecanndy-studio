@@ -43,6 +43,12 @@ MIN_EDIT_S = 0.4
 SOURCE_KEY = "source_key.json"
 PREP_VERSION = 1  # raise this when prep, or the encodes before it, put something else into work/
 OWN_FILES = re.compile(r"(raw_window|cut|out_r\d+|out_final)\.mp4")
+# Everything an edit writes over or cleans up in its folder. A folder that holds one of these without MADE_HERE is not ours.
+RESULTS = re.compile(
+    r"(raw_window|cut|out_r\d+|out_final)\.mp4|cut\.(edl|fcpxml|otio)|(raw_words|cut_plan|plan_r\d+|receipt_r\d+|autoedit_receipt|stills_approval|opportunities)\.json"
+    r"|captions\.(srt|vtt)|approval\.html|stills_sheet\.png|yon_resolved\.md|work|stills"
+)
+MADE_HERE = "work/made_by_eyecanndy.json"
 VERIFIED = ("OFFLINE_VERIFIED", "OFFLINE_VERIFIED_WITH_SKIPS")
 SOUND_IN_PLACE = "aresample=async=1:first_pts=0"  # sound that starts later than the picture gets silence in front
 
@@ -384,12 +390,6 @@ def _tr_thousands(words: list[dict]) -> list[dict]:
     return out
 
 
-def recorded_year(src: Path) -> int | None:
-    r = media.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=creation_time", "-of", "csv=p=0", media.arg(src)])
-    m = re.match(r"((?:19|20)\d{2})-", r.stdout.strip()) if r.returncode == 0 else None
-    return int(m.group(1)) if m else None
-
-
 def plan_words(cut: dict) -> list[dict]:
     return [{"w": w["w"], "t0": w["t0"], "t1": w["t1"]} for w in cut["words"]]
 
@@ -548,13 +548,44 @@ def make_folder(out: Path) -> None:
         raise UserError(f"no permission to write into the output folder {out}")
 
 
-def claim_folder(out: Path, *inputs: str | Path | None) -> None:
-    """Make the output folder, and refuse to work on one of its own results."""
+def claim_folder(out: Path, *inputs: str | Path | None, brief: Path | None = None) -> None:
+    """Make the output folder. Refuse to work on one of its own results, and a folder with files of somebody else that would be lost."""
     for src in inputs:
         p = Path(src).resolve() if src else None
         if p and (p.is_relative_to(out / "work") or (p.parent == out and OWN_FILES.fullmatch(p.name))):
             raise UserError(f"{p} is a result of an earlier run and would be overwritten. Choose another output folder.")
     make_folder(out)
+    mark = out / MADE_HERE
+    # Folders of version 2.2 have no mark, but the frames and their record.
+    if not mark.is_file() and not (out / "work" / "prep_receipt.json").is_file():
+        taken = sorted(p.name for p in out.iterdir() if RESULTS.fullmatch(p.name) or (brief and p.name == brief.name and p.resolve() != brief.resolve()))
+        if taken:
+            more = f" and {len(taken) - 1} more" if len(taken) > 1 else ""
+            raise UserError(f"{out} already holds {taken[0]}{more}, and no earlier run made it. The edit would replace it. Choose another output folder.")
+    try:
+        mark.parent.mkdir(exist_ok=True)
+        if not mark.is_file():
+            mark.write_text("{}", encoding="utf-8")
+    except OSError as exc:
+        raise UserError(f"cannot use the folder {out}: {exc.strerror or exc}") from exc
+
+
+def _keep_corrections(out: Path) -> None:
+    """Stop before words that a person corrected are written over with recognised ones."""
+    heard = out / "raw_words.json"
+    try:
+        known = json.loads((out / MADE_HERE).read_text(encoding="utf-8")).get("raw_words")
+        changed = heard.is_file() and known is not None and known != _sha(heard)
+    except (OSError, ValueError, AttributeError):
+        return
+    if changed:
+        raise UserError(f"{heard} holds corrected words, and this run would replace them. Use them with --words {shlex.quote(str(heard))}, or rename the file.")
+
+
+def _write_heard(out: Path, words: list, by_hand: bool = False) -> None:
+    heard = out / "raw_words.json"
+    heard.write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
+    (out / MADE_HERE).write_text(json.dumps({"raw_words": "corrected" if by_hand else _sha(heard)}), encoding="utf-8")
 
 
 def _check_window(info: media.VideoInfo, start: float, end: float | None) -> None:
@@ -643,7 +674,9 @@ def run(
     preflight.require_renderer()
     out = out.resolve()
     by_approval = not stills_only and approved(out)
-    claim_folder(out, raw, track and track["src"])
+    claim_folder(out, raw, track and track["src"], brief=direction_path)
+    if not given:
+        _keep_corrections(out)
 
     work = out / "work"
     source = {"file": raw.name, "sha256": _sha(raw), "window": [start, end]}
@@ -656,21 +689,19 @@ def run(
     warnings = hdr_warning(info) + unread_lines(direction) + music.quiet_warning(track)
     if card:
         profile["person_card"] = card
-    if not profile.get("year") and (year := recorded_year(raw)):
-        profile["year"] = year
 
     speech: dict | None = None
     if given:
         words = given
         speech = {"words_from": words_path.name, "language": language, "words": len(words)}
-        (out / "raw_words.json").write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
+        _write_heard(out, words, by_hand=words_path.resolve() == out / "raw_words.json")
     elif not broll:
         pcm = pcm16k(raw, start, end)
         raw_words = transcribe(raw, whisper, pcm, **({"language": language} if language else {}))
         speech = {"model": getattr(raw_words, "model", None) or whisper, "language": getattr(raw_words, "language", None) or language, "words": len(raw_words)}
         if not whisper and str(speech["model"]).endswith(".en"):
             warnings.append(f"The speech was read with {speech['model']}, a model that knows only English. For another language pass it, for example --language tr.")
-        (out / "raw_words.json").write_text(json.dumps(raw_words, ensure_ascii=False), encoding="utf-8")
+        _write_heard(out, raw_words)
         words, asr_warnings = screen_asr(raw_words, pcm)
         warnings += asr_warnings
         if not words:
@@ -693,7 +724,7 @@ def run(
     shot = media.probe(window)
     duration, fps = shot.duration_s or 0.0, shot.fps
     if broll:
-        (out / "raw_words.json").write_text("[]", encoding="utf-8")
+        _write_heard(out, [])
         cut = {
             "keep": [[0.0, round(duration, 4)]],
             "words": [],

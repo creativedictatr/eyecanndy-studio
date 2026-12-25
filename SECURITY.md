@@ -33,7 +33,7 @@ A plan, listing, receipt or word file can come from someone else, so it is treat
 
 - The renderer loads only files below the work folder and the plan's folder. It blocks every other address, new windows, downloads, service workers and WebSockets. Links that lead out of these folders are refused.
 - Numbers from a plan or receipt are checked before they reach the page, a filter or a command. Programs are started without a shell.
-- Clean-up deletes only files that the program numbered itself, never a folder that was there before.
+- `autoedit`, `autocut` and `resolve` refuse a folder with files that they would replace and did not make. Clean-up deletes only results of an earlier run.
 - Pages it writes escape all text and carry a Content-Security-Policy `meta` tag that allows no foreign address. The review page, the preset library and the renderer's own page need inline scripts, so that policy is a second line, not the first.
 
 Music is the exception: it may come from anywhere on your disk. The report names the file that was used.

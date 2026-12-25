@@ -233,3 +233,14 @@ def test_flags_win_over_the_brief_and_none_draws_no_transition() -> None:
     assert plan(transition="wipe")["transitions"][0]["kind"] == "wipe"
     for quiet in ("none", "fade"):
         assert plan(transition=quiet)["transitions"] == []
+
+
+def test_a_write_that_fails_leaves_the_older_file_and_says_why(tmp_path: Path) -> None:
+    out = tmp_path / "final.mp4"
+    out.write_bytes(b"the good one")
+    with pytest.raises(UserError, match=r"writing final.mp4 failed: exit code 3"):
+        media.write([sys.executable, "-c", "import sys; open(sys.argv[1], 'w').write('half'); raise SystemExit(3)"], out, "writing final.mp4")
+    assert out.read_bytes() == b"the good one"
+    media.write([sys.executable, "-c", "import sys; open(sys.argv[1], 'w').write('new')"], out, "writing final.mp4")
+    assert out.read_bytes() == b"new"
+    assert [p.name for p in tmp_path.iterdir()] == ["final.mp4"], "no half file stays"

@@ -19,18 +19,31 @@ from eyecanndy import media
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "install.sh"
 NODE = shutil.which("node")
-SKILLS = ("eyecanndy-studio", "eyecanndy-effects", "eyecanndy-realtor")
+SKILLS = ("eyecanndy-studio", "eyecanndy-effects", "eyecanndy-realtor", "eyecanndy-qc")
 WITHOUT = "Installed without the graphics renderer"
 
 pytestmark = pytest.mark.skipif(not NODE or os.name == "nt", reason="needs Node.js, and bash on Linux or macOS")
 
-# One program plays all the others. FAKE_FAIL lists what goes wrong: venv, core, ml, npm, browser, libraries.
+# One program plays all the others. FAKE_FAIL lists what goes wrong: venv, core, ml, npm, browser, libraries, faces.
 STAND_IN = f'''
 import json, os, sys, venv
 from pathlib import Path
 name, args, fails = sys.argv[1], sys.argv[2:], os.environ.get("FAKE_FAIL", "").split()
 with open(os.environ["FAKE_LOG"], "a") as log:
     print(name, *args, file=log)
+
+FACES = """
+import hashlib, io, os, urllib.request
+from eyecanndy import faces
+def answer(url, timeout):
+    if "faces" in os.environ.get("FAKE_FAIL", "").split():
+        raise OSError("HTTP Error 403: Forbidden")
+    reply = io.BytesIO(b"face finder")
+    reply.headers = {{}}
+    return reply
+faces.MODEL_SHA256 = hashlib.sha256(b"face finder").hexdigest()
+urllib.request.urlopen = answer
+"""
 
 def make_venv(folder, clear, pip):
     venv.EnvBuilder(symlinks=True, clear=clear).create(folder)
@@ -47,7 +60,9 @@ def pip_install(prefix, args):
         sys.exit("error: could not resolve host: pypi.org")
     if "install" in args:
         site = next(Path(prefix).glob("lib/python*/site-packages"))
-        (site / "eyecanndy.pth").write_text("{REPO}\\n{sysconfig.get_path('purelib')}\\n{sysconfig.get_path('platlib')}\\n")
+        (site / "eyecanndy.pth").write_text("{REPO}\\n{sysconfig.get_path('purelib')}\\n{sysconfig.get_path('platlib')}\\nimport answer_for_faces\\n")
+        # The face finder is downloaded by the program itself, so the answer of the network is what is played here.
+        (site / "answer_for_faces.py").write_text(FACES)
 
 if name == "uv" and args[0] == "venv":
     folder = next(a for i, a in enumerate(args[1:], 1) if not a.startswith("-") and args[i - 1] != "--python")
@@ -118,7 +133,7 @@ class Machine:
         (self.tools / name).chmod(0o755)
 
     def env(self, **extra: str) -> dict[str, str]:
-        dead_end = "http://127.0.0.1:9"  # the face finder is the one download without a stand-in
+        dead_end = "http://127.0.0.1:9"  # a download without a stand-in fails at once
         base = {"HOME": str(self.home), "PATH": str(self.tools), "SHELL": "/bin/bash", "LANG": "C.UTF-8", "FAKE_LOG": str(self.log)}
         return {**base, "HTTPS_PROXY": dead_end, "https_proxy": dead_end, **extra}
 
@@ -194,6 +209,16 @@ def test_a_failed_browser_download_does_not_stop_the_rest(tmp_path: Path) -> Non
 
     assert machine.run(machine.tools / "sh", "-c", retry).returncode == 0
     assert machine.doctor()["services"]["graphics_render"]["ready"] is True
+
+
+def test_a_missing_face_finder_is_not_called_a_full_install(tmp_path: Path) -> None:
+    machine = Machine(tmp_path)
+    r = machine.install(FAKE_FAIL="faces")
+    assert r.returncode == 1 and "Everything is installed" not in r.stdout
+    assert "Installed without the face finder" in _last(r) and "403" in r.stderr
+    retry = r.stdout.rstrip().splitlines()[-1].strip()
+    assert machine.run(machine.tools / "sh", "-c", retry).returncode == 0
+    assert machine.install().returncode == 0
 
 
 def test_a_failed_playwright_download_ends_with_the_command_that_repairs_it(tmp_path: Path) -> None:
@@ -349,7 +374,8 @@ def test_a_folder_of_your_own_and_a_search_path_for_cd(tmp_path: Path) -> None:
     for folder in ("own", "relative"):
         command = tmp_path / folder / "bin" / "eyecanndy"
         assert machine.doctor(command)["services"]["graphics_render"]["ready"] is True, "the command knows its folder without the variable"
-    assert not (machine.home / ".eyecanndy" / "venv").exists()
+        assert Path(machine.doctor(command)["config"]).parent.resolve() == tmp_path / folder
+    assert not (machine.home / ".eyecanndy").exists()
 
 
 def test_a_folder_that_cannot_be_made_is_named(tmp_path: Path) -> None:

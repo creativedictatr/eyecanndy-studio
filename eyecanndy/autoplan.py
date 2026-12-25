@@ -570,6 +570,8 @@ def call_to_action(words: list[dict], tail_s: float = 10.0) -> dict | None:
             continue
         if low[i] == "link" and "bio" in low[i + 1 : i + 4]:
             k = i + 1 + low[i + 1 : i + 4].index("bio")
+            if any(x in ("not", "no") or x.endswith(("n't", "n’t")) for x in low[i + 1 : k]):
+                continue
             back = next((j for j in range(i - 1, max(-1, i - 4), -1) if low[j] in ("click", "tap", "hit")), i)
             return {"text": "Link in bio", "icon": "link", "t": words[back]["t0"], "i0": back, "i1": k}
         if low[i] == "comment" and caps:
@@ -1095,23 +1097,6 @@ def _ring_run(chunks: list[list[int]], words: list[dict], duration: float, perso
     return None
 
 
-def _speaking_pill(elements: list[dict], person: dict, size: tuple[int, int], room: Room, label: str) -> None:
-    """A small sign in the top corner during the first longer phrase that leaves this corner free."""
-    wide = _ink(label, "plain")[0] * 34 + 97
-    for host in elements:
-        a, b = host["t_in"], host["t_out"]
-        x0, y0, _, _ = room(a, b)
-        others = [e for e in elements if e is not host and e["t_in"] < b and a < e["t_out"]]
-        if b - a < 1.0 or host["layer"] == "front" or host["type"] == "calendar" or len(others) > 2 or any(e["type"] in ("calendar", "profile") for e in others):
-            continue
-        if core.min_text_px(*size) > 34 or x0 + wide > _head(person)[0]:
-            return
-        if host["type"] == "combo":
-            host["y"] = max(host["y"], round(y0 + 84 + _reach(host["lines"])[0]))
-        elements.append({"id": "pill0", "type": "pill", "layer": "back", "text": label, "icon": "speak", "x": round(x0 + wide / 2), "y": round(y0 + 38), "t_in": a, "t_out": b, "preset": "popIn", "rot0": -6, "sync": host["sync"]})
-        return
-
-
 def _kinetic(words: list[dict], duration: float, person: dict, size: tuple[int, int], room: Room, fmt: dict, profile: dict, warnings: list[str]) -> list[dict]:
     """One stressed word per phrase, large and behind the speaker, and the words around it in front of the chest."""
     tr, glow, s = is_turkish(words), fmt.get("look") == "glow", min(size)
@@ -1190,8 +1175,6 @@ def _kinetic(words: list[dict], duration: float, person: dict, size: tuple[int, 
             show(f"ph{k}a", "front", _small(words, before, beside, wide, **side), t_in, turn, before[0])
         if after:
             show(f"ph{k}b", "front", _small(words, after, beside, wide, **side), turn, t_out, after[0])
-    if glow:
-        _speaking_pill(elements, person, size, room, "Konuşuyor" if tr else "Speaking")
     return elements
 
 
@@ -2065,21 +2048,56 @@ def _ad_pro(
     return elements + captions
 
 
+# A sum of money is the price only when the sentence says so. "The taxes are $3,200" is no price, and nor is a garden the home.
+_PRICE_SAID = re.compile(r"price|priced|asking|listed|for sale|fiyat\w*|satılık|satış", re.IGNORECASE)
+_NO_PRICE = re.compile(
+    r"\b(rent\w*|leas\w*|deposit|down|tax\w*|fees?|dues|hoa|insurance|month\w*|year\w*|annual\w*|week\w*|nights?|nightly|per|save\w*|spent|"
+    r"invested|discount\w*|cheaper|less|more|under|below|above|over|was|were|used to|starting|from|"
+    r"kira\w*|depozito\w*|kapora\w*|peşinat\w*|taksit\w*|aidat\w*|vergi\w*|masraf\w*|sigorta\w*|ay|ayda|aylık|yıl|yılda|yıllık|hafta\w*|gece\w*|"
+    r"indirim\w*|ucuz\w*|önce|eski|altında|üstünde|başlayan|itibaren)\b",
+    re.IGNORECASE,
+)
+_PART_OF_HOME = re.compile(
+    r"\b(garden|yard|terrace|balcony|patio|deck|plot|land|lot|garage|basement|attic|pool|kitchen|living room|bathroom|office|shop|"
+    r"bahçe\w*|teras\w*|balkon\w*|arsa\w*|arazi\w*|garaj\w*|bodrum\w*|havuz\w*|mutfa\w*|salon\w*|banyo\w*|depo\w*|ofis\w*|dükk[aâ]n\w*)\b",
+    re.IGNORECASE,
+)
+
+
+def _by_sentence(words: list[dict]) -> list[list[dict]]:
+    out: list[list[dict]] = [[]]
+    for x in words:
+        out[-1].append(x)
+        if str(x["w"]).rstrip("\"'”’)").endswith((".", "!", "?", "…")):
+            out.append([])
+    return [s for s in out if s]
+
+
+def _spoken_price(sentence: list[dict]) -> str | None:
+    texts, start = [str(x["w"]) for x in sentence], 0
+    for a in _amounts(texts):
+        before = " ".join(_bare(t) for t in texts[start : a.first])
+        rest = [] if texts[a.last].endswith((",", ";")) else texts[a.last + 1 : a.last + 3]
+        after = re.split(r"\b(?:and|but|ve|ama)\b", " ".join(_bare(t) for t in rest), maxsplit=1, flags=re.IGNORECASE)[0]
+        start = a.last + 1
+        if any(x.get("unsure") for x in sentence[a.first : a.last + 1]) or _NO_PRICE.search(f"{before} . {after}"):
+            continue
+        if _PRICE_SAID.search(before) or re.search(r"\bat$", before, re.IGNORECASE) or re.match(r"fiyat|satılık", after, re.IGNORECASE):
+            return a.text
+    return None
+
+
 def _spoken_facts(words: list[dict], known: set[str], tr: bool) -> list[tuple[str, str, str]]:
-    """Price, size and rooms of a home, as they were said."""
-    out = []
-    sure = " ".join("" if x.get("unsure") else _bare(x["w"]) for x in words)
-    amount = next((a for a in _amounts([str(x["w"]) for x in words]) if not any(x.get("unsure") for x in words[a.first : a.last + 1])), None)
-    if amount and "price" not in known:
-        out.append(("", _LABELS["price"][tr], amount.text))
+    """Price, size and rooms of a home, as they were said. When two values were said for one of them, it is left out."""
+    said = _by_sentence(words)
+    found = {"price": {p for s in said if (p := _spoken_price(s))}}
     for field, form in (
         ("area", r"(?<![\w.,])(\d{2,5}(?:[.,]\d+)?\s?(?:m2|m²|metrekare|square (?:met(?:er|re)s?|f(?:ee|oo)t)|sq\s?(?:ft|m)))(?!\w)"),
         ("rooms", r"(?<![\w.,+])([1-9]\+[0-2]|\d{1,2} (?:bed(?:room)?s?|oda)|\d{1,2}br)(?!\w)"),
     ):
-        m = re.search(form, sure, re.IGNORECASE)
-        if m and field not in known:
-            out.append(("", _LABELS[field][tr], m.group(1)))
-    return out
+        lines = [" ".join("" if x.get("unsure") else _bare(x["w"]) for x in s) for s in said]
+        found[field] = {m.group(1) for line in lines if field != "area" or not _PART_OF_HOME.search(line) for m in re.finditer(form, line, re.IGNORECASE)}
+    return [("", _LABELS[f][tr], values.pop()) for f, values in found.items() if len(values) == 1 and f not in known]
 
 
 def _deck(st: _Stage, facts: list[tuple[str, str, str]], badges: dict[str, str]) -> dict | None:
@@ -2314,9 +2332,9 @@ def _podcast_16x9(
     names = [_key_name(direction, k) for k in ("speaker", "role", "headline") if direction.get(k)]
     panels: list[_Panel] = []
     if speaker or headline:
-        # Without a name the headline takes its place. Without speech it stands where the sentence would be.
+        # Without a name the headline takes its place. The bar puts the sentence in quotation marks, so it is only for what was said.
         tag = _caps(headline, tr) if speaker and words else ""
-        quotes = dict.fromkeys(_opening_words(words, n) for n in (90, 60, 40, 24)) if words else [headline] if speaker and headline else []
+        quotes = dict.fromkeys(_opening_words(words, n) for n in (90, 60, 40, 24)) if words else []
         bar = next((el for q in quotes if q and (el := _name_bar(st, tag, speaker or headline, role, q))), None)
         rows = [(speaker or headline, "black", 72, "#ffffff"), *([(role, "sans", 40, "#e2e8f0")] if role else []), *([(headline, "sans", 40, "#e2e8f0")] if speaker and headline else [])]
         panels.append(_Panel(", ".join(names), bar or _block(st, rows), main=True))
@@ -2500,7 +2518,8 @@ def make_plan(
         warnings += _covered_faces(elements, faces, fps)
     warnings += _unused(dir_cfg, fmt_name)
     if not words and not elements:
-        warnings.append(f"The clip has no words and the preset {fmt_name} shows what is said, so the plan has no graphics. For a clip without speech use {', '.join(_USES)} with a brief.")
+        needs = "needs a brief" if fmt_name in _USES else f"shows what is said. For a clip without speech use {', '.join(_USES)} with a brief"
+        warnings.append(f"The clip has no words, so the plan has no graphics. The preset {fmt_name} {needs}.")
     _fit_counts(elements, n_frames, fps)
     trans_choice = dir_cfg.get("transition") or profile.get("transition") or fmt.get("transition")
     transitions = []

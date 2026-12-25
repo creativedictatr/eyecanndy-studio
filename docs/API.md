@@ -67,6 +67,8 @@ eyecanndy flash-scan final.mp4
 
 It fails when there are more than three flashes in any second and each covers more than a quarter of the screen (ITU-R BT.1702-3, Guideline 1) or of a 10-degree field of view (WCAG 2.2, 2.3.1). Saturated red is counted by the rules of WCAG. It is a screening aid and not a certificate. Stripes and other regular patterns, and flashing that goes on for more than five seconds, are not checked.
 
+The check looks at every spot of the picture and does not know what is shown. Fine detail that moves fast, such as scrolled text or a fence in a pan, makes the same spots light and dark in turn and can fail too. Look at the time it names: if nothing flashes there, slow the movement down or decide yourself.
+
 ### `eyecanndy compare videos`
 
 Compares two versions of a video picture by picture, for example before and after an update.
@@ -89,7 +91,7 @@ It passes when both have the same size and the same number of pictures, and no p
 
 ### `eyecanndy compare dirs`
 
-The same for two folders of pictures, paired by file name.
+The same for two folders of pictures. They are paired in the order of their names, and a warning says when the names differ.
 
 <!-- options: compare dirs -->
 | Argument | Default | Meaning |
@@ -304,11 +306,15 @@ Changing the clip, its start, its end or its size needs new pictures. Speech nee
 eyecanndy autoedit clip.mp4 out --format story --language en --words out/raw_words.json --stills-only
 ```
 
+Without `--words`, a run stops when that file holds your corrections, so that they are not lost.
+
+The folder `out` must be new, empty, or from an earlier run. A folder with files of your own that the edit would replace, such as `cut.mp4` or `captions.srt`, is refused.
+
 **Subtitle files.** `out/captions.srt` and `out/captions.vtt` hold what is said, timed for the finished video: at most two lines of 42 letters, for YouTube, a web player or a video editor.
 
 The presets: `ad_pro`, `fast`, `glow`, `kinetic`, `luxe`, `news`, `podcast_16x9`, `realtor_3d`, `ring`, `story`, `tutorial`, `vox_collage`.
 
-A finished build passes 12 checks: `plan_valid`, `frames_match`, `sync_ok`, `inside_safe`, `face_clear`, `text_readable`, `uncluttered`, `no_black_edges`, `no_black_or_freeze`, `no_flash_hazard`, `loudness_in_band` and `speech_dominant`. `SKIPPED` means that a check does not apply, `NOT_RUN` that it could not be measured, which counts as not passed.
+A finished build passes 12 checks: `plan_valid`, `frames_match`, `sync_ok`, `inside_safe`, `face_clear`, `text_readable`, `uncluttered`, `no_black_edges`, `no_black_or_freeze`, `no_flash_hazard`, `loudness_in_band` and `speech_dominant`. `SKIPPED` means that a check does not apply, `NOT_RUN` that it could not be measured, which counts as not passed. `face_clear` is about the person who speaks. The faces of other people are measured with the face finder (`eyecanndy fetch-faces`); without it a warning says that they were not.
 
 ### `eyecanndy inbox`
 
@@ -445,7 +451,17 @@ Exports a finished edit as layers with sound and timeline files. [What is in the
 | `--install` |  | Also put the setup script into the menu of DaVinci Resolve |
 <!-- /options -->
 
-`eyecanndy resolve deliver RENDER FINAL` takes the file you rendered in Resolve, brings it to -14 LUFS as H.264 and checks it.
+### `eyecanndy resolve deliver`
+
+Takes the file you rendered in Resolve, brings it to -14 LUFS as H.264 and checks it. Give the size of the edit with `--size`, for example `--size 1920x1080`; without it, 1080x1920 is expected.
+
+<!-- options: resolve deliver -->
+| Argument | Default | Meaning |
+|---|---|---|
+| `RENDER` | required | The video that Resolve rendered |
+| `FINAL` | required | The .mp4 file to write; a report goes beside it as .deliver.json |
+| `--size WxH` | `1080x1920` | The size the video must have; it is checked, not changed |
+<!-- /options -->
 
 ### `eyecanndy studio library`
 
@@ -500,13 +516,21 @@ Starts [rea-video](https://github.com/JuneYaooo/rea-video), a separate program t
 
 ### `eyecanndy analyze parse`
 
-The same for a breakdown that you already have.
+The same for a breakdown that you already have. It is a JSON file with `"schema": "rea_video.breakdown.v1"` and three parts, all times in seconds:
+
+| Part | Must have | May have |
+|---|---|---|
+| `source` | `duration`, `fps`, `width`, `height` | `rotation`; `sha256_head` (of the first 64 MB) and `sha256`, needed for `--video` |
+| `summary` | an object, it can be empty | |
+| `shots`, a list | `start`, `end`, `duration` | `transition_in`, `base.label`, `aspects.camera.result.move` |
+
+The clip itself is only opened when you name it with `--video`.
 
 <!-- options: analyze parse -->
 | Argument | Default | Meaning |
 |---|---|---|
 | `BREAKDOWN` | required | A breakdown.json, or the folder that holds it |
-| `--video CLIP` |  | The video the breakdown was made from (default: the one it names) |
+| `--video CLIP` |  | The video the breakdown was made from; checks that it is the same file |
 | `--allow-missing-videomd` |  | Accept a breakdown without its VIDEO.md |
 | `--write-drafts DIR` |  | Save the drafts yon_draft.md and picks_draft.json in this folder |
 <!-- /options -->

@@ -268,7 +268,7 @@ def render_cut(src: Path, keep: list[list[float]], out: Path, fps: float = 30) -
     if info.has_audio:
         cmd += ["-map", "[a]", *media.AAC, "-ar", "48000"]
     cmd += ["-c:v", "libx264", "-crf", "16", "-preset", "medium", *media.H264_COMPAT]
-    media.run_ok([*cmd, media.arg(out)], f"Cutting {src.name}")
+    media.write(cmd, out, f"Cutting {src.name}")
 
 
 def _probe(src: Path) -> tuple[float, float]:
@@ -324,7 +324,14 @@ def read_words(path: Path, duration: float) -> list[dict]:
         if problem:
             raise UserError(f"{path}, word {n}: {problem}")
         before = word["t0"]
-    return [{**w, "t1": min(w["t1"], duration)} for w in data]
+    return [{**w, "w": " ".join(w["w"].split()), "t1": min(w["t1"], duration)} for w in data]
+
+
+def _made_here(plan: Path) -> bool:
+    try:
+        return {"keep", "dropped", "duration"} <= json.loads(plan.read_text(encoding="utf-8")).keys()
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -362,6 +369,9 @@ def main(argv: list[str] | None = None) -> int:
     if not isinstance(profile, dict):
         raise UserError(f'{a.profile} must hold values like {{"max_gap_s": 0.6}}')
     plan = cut_plan(words, duration, {**profile, "remove_words": False} if a.keep_words else profile, fps)
+    taken = sorted(p.name for p in results if p.exists())
+    if taken and not _made_here(out / "cut_plan.json"):
+        raise UserError(f"{out} already holds {taken[0]}, and no earlier run made it. The cut would replace it. Give --out another folder")
     out.mkdir(parents=True, exist_ok=True)
     (out / "cut_plan.json").write_text(json.dumps(plan, indent=1, ensure_ascii=False), encoding="utf-8")
     (out / "words.json").write_text(json.dumps([{k: w[k] for k in ("w", "t0", "t1")} for w in plan["words"]], ensure_ascii=False), encoding="utf-8")

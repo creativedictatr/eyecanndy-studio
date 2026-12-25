@@ -10,7 +10,7 @@ import re
 import sys
 from pathlib import Path
 
-from eyecanndy import core
+from eyecanndy import core, station
 from eyecanndy.errors import UserError
 
 IDEAS = {
@@ -201,7 +201,7 @@ def pitch(words: list[dict], video: str = "", ledger: str | Path | None = None) 
 
 
 def ledger_path(path: str | Path | None = None) -> Path:
-    return Path(path or os.environ.get("EYECANNDY_OPPORTUNITIES") or Path.home() / ".eyecanndy" / "opportunities.json")
+    return Path(path or os.environ.get("EYECANNDY_OPPORTUNITIES") or station.HOME / "opportunities.json")
 
 
 def _load(path: Path) -> dict:
@@ -281,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m eyecanndy.opportunities", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     ledger = argparse.ArgumentParser(add_help=False)
-    ledger.add_argument("--ledger", help="file with the list of ideas; default: $EYECANNDY_OPPORTUNITIES, then ~/.eyecanndy/opportunities.json")
+    ledger.add_argument("--ledger", help="file with the list of ideas; default: $EYECANNDY_OPPORTUNITIES, then opportunities.json in the data folder")
     s = sub.add_parser("scan", parents=[ledger], help="find ideas in the words of an edit and store them with the sentences they came from")
     s.add_argument("words", type=Path, help="raw_words.json of an edit")
     s.add_argument("--video", default="", help="name of the video; default: the folder of the word list")

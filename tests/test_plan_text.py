@@ -27,6 +27,11 @@ SPEECH = {
         "Fiyatı 4.250.000 TL. Açılış 12 Mart günü. Çekoslovakyalılaştıramadıklarımızdan mısınız?"
     ),
 }
+MORE_SPEECH = (
+    "So, what is it? This is the best kitchen, by far, we have ever built. And it costs $1,299 today. No, no, not that one. Now, call us, okay? We are open.",
+    "Evet, hayır, belki, bilmiyorum. Bu, şu, o, hepsi burada. Peki, ne zaman? Yarın, sabah, erken. Fiyatı 4.250.000 TL. Bizi arayın.",
+    "We have three bedrooms, two baths, a pool and a garden. The open house is on March 12th at 2 PM. Do not wait. Send me a message.",
+)
 TIMES = {"t", "t0", "t_in", "t_out", "t_mark", "outline_at", "strike_at", "click_at"}
 
 
@@ -46,9 +51,10 @@ def speaker(size: tuple[int, int]) -> dict:
 
 
 def outline(size: tuple[int, int]) -> Image.Image:
-    """A head and shoulders where speaker() says they are."""
-    who, half = speaker(size), 0.125 * min(size)
+    """A head and shoulders where speaker() says they are, as wide as a head of this height is."""
+    who = speaker(size)
     chin, cx = who["face_rows"][1], who["cx"]
+    half = max(0.125 * min(size), 0.36 * (chin - who["head_top"]))
     m = Image.new("L", size, 0)
     d = ImageDraw.Draw(m)
     d.ellipse([cx - half, who["head_top"], cx + half, chin], fill=255)
@@ -125,12 +131,22 @@ def bands(e: dict) -> Iterator[tuple[str, int, int]]:
         y += one + 4
 
 
+def pink(img: Image.Image) -> Image.Image:
+    """The cell of the marked day in the calendar."""
+    r, g, b, a = img.split()
+    near = [c.point(lambda v, want=want: 255 if abs(v - want) < 12 else 0) for c, want in ((r, 255), (g, 79), (b, 139))]
+    return ImageChops.darker(ImageChops.darker(near[0], near[1]), ImageChops.darker(near[2], a))
+
+
 def measure(size: tuple[int, int], out: Path) -> dict:
     """Everything the tests below ask about one frame size: numbers only, so the pictures need not stay in memory."""
     who = outline(size)
-    found: dict = {"outside": [], "hidden": []}
+    found: dict = {"outside": [], "hidden": [], "days": []}
     jobs = [(p, moments(p)) for preset in PRESETS for text in SPEECH.values() for p in [plan(preset, said(text), size)]]
     for p, t, back, front in draw(jobs, out):
+        if any(e.get("t_mark", t) + 0.2 < t < e["t_out"] - 0.3 for e in p["elements"]):
+            day = pink(back)
+            found["days"].append((p["format"], t, ink(day), ink(ImageChops.subtract(day, who))))
         back, front = back.getchannel("A"), front.getchannel("A")
         on = [e for e in p["elements"] if e["t_in"] <= t < e["t_out"]]
         px = core.outside_safe(core.camera_alpha(ImageChops.lighter(back, front), p["camera"], t), tuple(p["qa"]["safe"]))
@@ -167,6 +183,34 @@ def test_what_stands_behind_the_speaker_can_still_be_read(shots, size) -> None:
     assert shots[size]["hidden"] == []
 
 
+@by_size
+def test_the_marked_day_of_the_calendar_is_seen(shots, size) -> None:
+    days = shots[size]["days"]
+    assert {fmt for fmt, *_ in days} == {"kinetic", "glow", "ring"}
+    assert all(seen >= 0.95 * drawn > 500 for _, _, drawn, seen in days), days
+
+
+@by_size
+def test_the_calendar_stands_left_where_its_month_can_be_read(size) -> None:
+    """The name of the month is at the left of the card. Only days at the end of the week need the other side."""
+    for day in range(9, 16):  # Monday to Sunday, 9 to 15 March 2026
+        for who in (speaker(size), {**speaker(size), "cx": round(0.6 * size[0])}):
+            p = plan("kinetic", said(f"We open the doors on March {day}th and stay open."), size, person=who)
+            cal = next(e for e in p["elements"] if e["type"] == "calendar")
+            head = 0.375 * (who["face_rows"][1] - who["head_top"])
+            cell = [cal["x"] + 57 * (day - 9 - 3) + dx for dx in (-24, 24)]
+            assert cell[1] < who["cx"] - head or cell[0] > who["cx"] + head, (day, cal["x"])
+            assert cal["x"] < who["cx"] or day >= 12, (day, cal["x"])
+
+
+@pytest.mark.parametrize("preset", ["kinetic", "glow", "ring", "luxe"])
+def test_every_line_stands_out_from_a_white_wall_or_shirt(preset) -> None:
+    for text in (*SPEECH.values(), *MORE_SPEECH):
+        for e in plan(preset, said(text))["elements"]:
+            if e["type"] == "combo":
+                assert all(ln.get("glow") for ln in e["lines"]), rows(e)
+
+
 def test_the_repair_step_only_makes_things_smaller() -> None:
     """Text that leaves the safe area is not helped by larger type, not even when it is already below the readable size."""
     p = {
@@ -184,3 +228,67 @@ def test_the_repair_step_only_makes_things_smaller() -> None:
         for key in ("size", "maxWidth", "radius", "w", "h"):
             assert now.get(key, 0) <= was.get(key, 0), (was["id"], key)
     assert [ln["size"] for ln in new["elements"][2]["lines"]] == [24, 176]
+
+
+def letters(text: str) -> str:
+    return "".join(c for c in core.fold_key(text) if c.isalnum())
+
+
+def written(p: dict) -> list[str]:
+    """Every word a viewer can read beside the pills. A big word behind the head that the captions repeat does not count."""
+    text = [r[0] for e in p["elements"] if e["type"] not in ("word", "pills") for r in rows(e)]
+    return [letters(t) for x in text for t in x.split()]
+
+
+def on_pills(p: dict, w: dict) -> bool:
+    """Luxe shows facts on pills in place of captions: "March 12th" and "2 PM", without the "at" between them."""
+    for its in (e["items"] for e in p["elements"] if e["type"] == "pills"):
+        first, last = its[0]["t"], its[-1]["t"]
+        if first <= w["t0"] <= last or (last < w["t0"] < last + 1.5 and letters(w["w"])[:3] in letters(its[-1]["text"])):
+            return True
+    return False
+
+
+@pytest.mark.parametrize("pace", [1.0, 0.7, 0.5])
+@pytest.mark.parametrize("size", [(1080, 1920), (1080, 1080)], ids=lambda s: f"{s[0]}x{s[1]}")
+@pytest.mark.parametrize("preset", PRESETS)
+def test_no_spoken_word_is_left_out(preset, size, pace) -> None:
+    for text in (*SPEECH.values(), *MORE_SPEECH):
+        words = said(text, pace=pace)
+        p = plan(preset, words, size)
+        there = written(p)
+        for w in (w for w in words if not on_pills(p, w)):
+            assert letters(w["w"]) in there, f"{w['w']!r} at {w['t0']} s is not shown"
+            there.remove(letters(w["w"]))
+
+
+@pytest.mark.parametrize("pace", [1.0, 0.7, 0.5])
+@pytest.mark.parametrize("preset", PRESETS)
+def test_captions_stay_long_enough_to_be_read(preset, pace) -> None:
+    for text in (*SPEECH.values(), *MORE_SPEECH):
+        p = plan(preset, said(text, pace=pace))
+        for e in p["elements"]:
+            if e["type"] == "lead":
+                assert e["t_out"] - e["t_in"] >= 0.45, rows(e)
+                # A word rises for 0.12 s after its time, then all of them stand still before the caption fades.
+                assert max(x["t0"] for x in e["words"]) + 0.12 + 0.15 <= e["t_out"] - e["dur_out"], rows(e)
+
+
+@by_size
+def test_only_large_type_stands_behind_the_head(size) -> None:
+    """The head covers too many letters of small type to guess the word. Where the captions repeat it, large is enough."""
+    who = speaker(size)
+    head = 0.75 * (who["face_rows"][1] - who["head_top"])
+    for preset in PRESETS:
+        for text in SPEECH.values():
+            for e in plan(preset, said(text), size)["elements"]:
+                if e["layer"] == "back" and e["type"] in ("word", "combo") and e["y"] + rows(e)[-1][1] / 2 > who["head_top"]:
+                    least = 0.06 * min(size) if e["type"] == "word" else head / 4
+                    assert all(px >= least and "…" not in shown for shown, px, _ in rows(e)), (preset, rows(e))
+
+
+def test_a_word_too_long_to_be_large_is_a_caption_in_luxe() -> None:
+    p = plan("luxe", said(SPEECH["tr"]))
+    captions = [r[0] for e in p["elements"] if e["type"] == "lead" for r in rows(e)]
+    assert any("Çekoslovakyalılaştıramadıklarımızdan" in c for c in captions)
+    assert all(px >= 0.069 * 1080 for e in p["elements"] if e["type"] == "combo" for _, px, _ in rows(e))

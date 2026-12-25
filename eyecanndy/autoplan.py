@@ -98,6 +98,7 @@ FORMATS["podcast_16x9"] = {
 TRANSITION_MIX = ["flash", "wipe", "spin"]
 TRANSITION_S = {"flash": 0.2, "wipe": 0.3, "spin": 0.36}
 SKY = {"color": "#2fa8ff", "glow": "rgba(92,200,255,.95)", "glare": True}
+SHADE = "rgba(0,0,0,.9)"  # behind letters without a glow of their own, for white walls and white shirts
 LUXE_FILLS = [
     {"gradient": ["#f6efff", "#b47cff"]},
     {"color": "#ff5fd2", "glow": "rgba(255,95,210,.85)"},
@@ -117,7 +118,7 @@ LEAD_RISE_S = 0.16
 LEAD_READ_S = 0.3
 LEAD_FLOOR_S = 0.2
 LEAD_SOLO_S = 0.6
-PILL_PITCH = 100
+PILL_PITCH = 83  # a pill and the gap below it
 CARD_HALF = (335, 230)
 CAL_WIDTH = 440
 POP = 1.03  # how far a panel or word swings past its size when it pops in
@@ -218,6 +219,12 @@ def _suffix(w: str) -> str:
 
 def _chest_word(word: dict) -> str:
     return word.get("shown") or _bare(word["w"])
+
+
+def _said(words: list[dict], ids: list[int]) -> list[str]:
+    """Words as a caption shows them: no mark at its end, but a full stop where a sentence ends inside it."""
+    marks = [re.search(r"[.!?]$", words[i]["w"]) if i != ids[-1] else None for i in ids]
+    return [_chest_word(words[i]) + (m.group() if m else "") for i, m in zip(ids, marks, strict=True)]
 
 
 def suggest(niche: str) -> list[str]:
@@ -721,9 +728,17 @@ def _hold(chunks: list[list[int]], words: list[dict], duration: float, min_s: fl
                 out[-1] = prev + ids
                 continue
         out.append(list(ids))
-    if len(out) > 1 and duration - words[out[-1][0]]["t0"] < min(min_s, 0.25):
+    if len(out) > 1 and duration - words[out[-1][0]]["t0"] < min(min_s, 0.5):
         out[-2:] = [out[-2] + out[-1]]
     return out
+
+
+def _in_time(e: dict, hold: float = LEAD_READ_S) -> None:
+    """Bring words forward that would come up while their caption is already leaving."""
+    e["dur_out"] = LEAD_OUT_S
+    for x in e["words"]:
+        keep = hold if x is e["words"][-1] else LEAD_READ_S
+        x["t0"] = round(max(e["t_in"] + 0.05, min(x["t0"], e["t_out"] - LEAD_OUT_S - keep - LEAD_RISE_S)), 3)
 
 
 @functools.cache
@@ -792,7 +807,7 @@ def _small(words: list[dict], ids: list[int], size: int, wide: float, font: str 
     """The words beside a stressed one: on one line, or on two when one line would get much smaller than the rest."""
 
     def line(part: list[int]) -> dict:
-        return {"text": " ".join(_chest_word(words[i]) for i in part), "font": font, "size": size, "t": words[part[0]]["t0"], **look}
+        return {"text": " ".join(_said(words, part)), "font": font, "size": size, "t": words[part[0]]["t0"], **look}
 
     if len(ids) < 2 or 0.6 * _wide(line(ids)) <= wide:
         return [line(ids)]
@@ -806,18 +821,20 @@ def _head(person: dict) -> tuple[float, float]:
     return person["cx"] - half, person["cx"] + half
 
 
-def _behind(ln: dict, person: dict, box: tuple[float, float, float, float], grow_to: int, number: bool = False) -> int | None:
+def _behind(ln: dict, person: dict, box: tuple[float, float, float, float], grow_to: int, captioned: bool = False) -> int | None:
     """The row where a big word can stand behind the speaker and still be read, or None if there is none.
 
-    Enough of it has to show beside the head; a short word may grow for that. Digits cannot be guessed, so a number
-    is only covered when the captions show it too (`number`). What cannot stand behind the head may stand above it."""
+    Enough of it has to show beside the head; a short word may grow for that. Hidden digits, and the many letters of
+    small type that a head hides, cannot be guessed: they are only covered when the captions show the word too
+    (`captioned`). What cannot stand behind the head may stand above it."""
     x0, y0, x1, y1 = box
     left, right = _head(person)
     x = (x0 + x1) / 2
     for size in (ln["size"], max(ln["size"], grow_to)):
         half = _wide({**ln, "size": size}) / 2
         covered = max(0.0, min(right, x + half) - max(left, x - half))
-        if (number or not re.search(r"\d", ln["text"])) and 2 * half <= x1 - x0 and covered <= 1.1 * half:
+        clear = captioned or (4 * size >= right - left and not re.search(r"\d", ln["text"]))
+        if clear and 2 * half <= x1 - x0 and covered <= 1.1 * half:
             ln["size"] = size
             up, down = _reach([ln])
             y = person["head_top"] + 0.06 * (person["bottom"] - person["head_top"])
@@ -886,7 +903,7 @@ def _off_faces(
         is_word = e.get("type") == "word"
         if e.get("layer") == "back" and not is_word:
             continue
-        if not is_word and e.get("type") not in ("lead", "combo", "ad_widget", "podcast_frame", "pill", "collage_scene"):
+        if not is_word and e.get("type") not in ("lead", "combo", "ad_widget", "podcast_frame", "pill", "pills", "collage_scene"):
             continue
         boxes: list = []
         if faces and n > 0:
@@ -902,6 +919,8 @@ def _off_faces(
             half_h = float(e["h"]) * 0.56 + 12.0
         elif e.get("type") == "combo":
             half_h = sum(ln["size"] for ln in e.get("lines", [])) * 0.54 + 14.0
+        elif e.get("type") == "pills":
+            half_h = len(e["items"]) * PILL_PITCH / 2
         else:
             half_h = max(34.0, float(e.get("size") or default_span) * 0.72 + 8.0)
         y = float(e.get("y", (lim_y0 + lim_y1) / 2))
@@ -953,9 +972,10 @@ def _calendar(words: list[dict], duration: float, person: dict, size: tuple[int,
         if x1 - x0 < 2 * half or y1 - y0 < high or core.min_text_px(*size) > 32:
             return None
         left, right = _head(person)
-        places = [(x0 + left) / 2 if left - x0 >= 2 * half + 16 else x0 + half, (right + x1) / 2 if x1 - right >= 2 * half + 16 else x1 - half]
-        column = (first + day - 1) % 7 if day and day <= days else 3
-        x = max(places, key=lambda c: abs(c + 57 * (column - 3) - person["cx"]))
+        beside = [(x0 + left) / 2 if left - x0 >= 2 * half + 16 else x0 + half, (right + x1) / 2 if x1 - right >= 2 * half + 16 else x1 - half]
+        cell = 57 * ((first + day - 1) % 7 - 3) if day and day <= days else 0
+        # The name of the month is at the left of the card, so the card goes left of the head unless that hides the day.
+        x = next((c for c in beside if abs(c + cell - person["cx"]) >= (right - left) / 2 + 30), max(beside, key=lambda c: abs(c + cell - person["cx"])))
         cal = {"id": "cal0", "type": "calendar", "layer": "back", "month": list(MONTHS)[month - 1][:3].upper(), "year": said or year, "days": days, "first_weekday": first, "x": round(x), "y": round(y0 + high / 2), "t_in": t_in, "t_out": t_out, "preset": "popIn", "sync": i}
         if day and day <= days:
             cal.update(day=day, t_mark=words[i + 1]["t0"])
@@ -1072,6 +1092,8 @@ def _kinetic(words: list[dict], duration: float, person: dict, size: tuple[int, 
             _fit(lines, x1 - x0, max(y1 - top, len(lines) * 1.4 * least), least)
             up, down = _reach(lines)
             y = round(min(top + up, y1 - down))
+        for ln in lines:
+            ln.setdefault("glow", SHADE)
         elements.append({"id": id_, "type": "combo", "layer": layer, "x": round((x0 + x1) / 2), "y": y, "maxWidth": round(x1 - x0), "lines": lines, "t_in": t_in, "t_out": t_out, "preset": "slideUp", "dur_in": 0.01, "sync": sync})
 
     n_big = 0
@@ -1128,22 +1150,13 @@ def _kinetic(words: list[dict], duration: float, person: dict, size: tuple[int, 
     return elements
 
 
-def _at_cuts(seq: list[dict], words: list[dict], cuts: list[float], fps: float, chest: int, width: float, stacks: list[float], duration: float) -> list[dict]:
+def _at_cuts(seq: list[dict], words: list[dict], cuts: list[float], fps: float, chest: int, width: float, duration: float) -> list[dict]:
+    """Split captions where the picture cuts, as long as every part can still be read."""
     marks = sorted(cuts)
     first = [math.ceil((c - 1e-9) * fps) for c in marks]
-    heroes = [e for e in seq if e["type"] != "lead"]
-    others = stacks + [e["t_in"] for e in heroes]
 
     def until(c: int) -> float:
         return math.ceil((first[c] - 1) / fps * 1000) / 1000
-
-    def after(starts: list[float], t: float) -> float:
-        return next((x for x in starts if x > t + 1e-6), duration + 0.03)
-
-    def ends(parts: list[list[dict]]) -> list[float]:
-        own = sorted(p["t_in"] for ps in parts for p in ps)
-        solo = sorted([p["t_in"] for ps in parts for p in ps if not p["id"].startswith("tail")] + stacks)
-        return [min(e["t_out"], after(solo if e["type"] == "combo" else sorted(own + stacks), e["t_in"]) - 0.03) for e in heroes] + [after(own, t + 0.1 - 1e-6) for t in stacks]
 
     def ways(e: dict) -> Iterator[list[dict]]:
         seg = [sum(c <= x["t0"] + 1e-9 for c in marks) for x in e["words"]]
@@ -1171,8 +1184,7 @@ def _at_cuts(seq: list[dict], words: list[dict], cuts: list[float], fps: float, 
                         t_out = min(t_out, until(behind[0]))
                     fit = e["size"] if len(part) == len(e["words"]) else min(chest, math.floor(width / _lead_em([x["w"] for x in part])))
                     parts.append({**e, "id": e["id"] if g[0] == 0 else f"{e['id']}_c{seg[g[0]]}", "size": max(e["size"], fit), "t_in": round(t_in, 3), "t_out": t_out, "sync": at, "words": part})
-                if not any(e["t_in"] + 1e-6 < t < p["t_in"] + 1e-6 for p in parts for t in others):
-                    yield parts
+                yield parts
         yield [e]
 
     def read(p: dict, starts: list[float], alone: bool = True) -> bool:
@@ -1185,17 +1197,15 @@ def _at_cuts(seq: list[dict], words: list[dict], cuts: list[float], fps: float, 
         return t_out - LEAD_OUT_S - LEAD_RISE_S - last >= LEAD_FLOOR_S - 1e-6
 
     made: list[list[dict]] = [[e] for e in seq]
-    held = ends(made)
     for i in sorted(range(len(seq)), key=lambda n: -seq[n]["t_in"]):
-        if seq[i]["type"] == "lead":
-            rest = stacks + [p["t_in"] for n, parts in enumerate(made) if n != i for p in parts]
-            made[i] = next(parts for parts in ways(seq[i]) if parts == [seq[i]] or (all(read(p, sorted(rest + [q["t_in"] for q in parts])) for p in parts) and ends([*made[:i], parts, *made[i + 1 :]]) == held))
-    was = sorted([e["t_in"] for e in seq] + stacks)
-    now = sorted([p["t_in"] for parts in made for p in parts] + stacks)
+        rest = [p["t_in"] for n, parts in enumerate(made) if n != i for p in parts]
+        made[i] = next(parts for parts in ways(seq[i]) if parts == [seq[i]] or all(read(p, sorted(rest + [q["t_in"] for q in parts])) for p in parts))
+    was = sorted(e["t_in"] for e in seq)
+    now = sorted(p["t_in"] for parts in made for p in parts)
     for e, parts in zip(seq, made, strict=True):
-        if e["type"] == "lead" and (parts != [e] or read(e, was, False)) and not all(read(p, now, False) for p in parts):
+        if (parts != [e] or read(e, was, False)) and not all(read(p, now, False) for p in parts):
             return list(seq)
-    return [p for parts in made for p in parts] if ends(made) == held else list(seq)
+    return [p for parts in made for p in parts]
 
 
 def _luxe(
@@ -1208,25 +1218,27 @@ def _luxe(
     fps: float = 30.0,
     cuts: list[float] | None = None,
 ) -> list[dict]:
+    """Stressed words in a soft serif behind the speaker, facts on pills, and every other word in a thin caption.
+
+    The captions keep one line below the face. Pills and numbers stand under it, so nothing shares a place."""
     (w, h), s, tr = size, min(size), is_turkish(words)
     box = room(0.0, duration)
     x0, lim_y0, x1, lim_y1 = box
     x_mid, width = round((x0 + x1) / 2), x1 - x0
     big, small, most = round(0.2 * s), round(0.075 * s), round(0.28 * s)
-    chest = max(math.ceil(core.min_text_px(w, h) * 1.5), round(0.046 * s))
     least, floor = math.ceil(core.min_text_px(w, h)), math.ceil(core.min_text_px(w, h) * 1.2)
-    face_end = person["face_rows"][1]
-    y_cap = round(min(face_end + 0.05 * h + chest / 2, lim_y1 - chest))
-    elements: list[dict] = []
+    chest = max(math.ceil(core.min_text_px(w, h) * 1.5), round(0.046 * s))
+    y_cap = round(min(person["face_rows"][1] + 0.05 * h + chest / 2, lim_y1 - chest))
+    top = y_cap + chest
+    rows = int((lim_y1 - top) // PILL_PITCH)
 
     def pill_width(it: dict) -> float:
         return _ink(it["text"], "plain")[0] * 34 + (97 if it.get("icon") else 55)
 
     def on_pills(its: list[dict]) -> bool:
         """Pills are drawn in one size: they need a frame they are readable in, and room for the longest text."""
-        return least <= 34 and max(map(pill_width, its)) <= width
+        return rows > 0 and least <= 34 and max(map(pill_width, its)) <= width
 
-    rows = max(1, int((lim_y1 - face_end - 36) // PILL_PITCH))
     groups = []
     for L in spoken_lists(words):
         its = L["items"][:rows]
@@ -1249,19 +1261,14 @@ def _luxe(
     if cta:
         groups = [g for g in groups if g["i1"] < cta["i0"]]
     blocked: set[int] = {i for g in groups for i in range(g["i0"], g["i1"] + 1)}
+    stacks: list[dict] = []
     for n, g in enumerate(groups):
         its = g["items"]
-        t_in = round(max(0.0, its[0]["t"] - 0.1), 3)
         nxt = groups[n + 1]["items"][0]["t"] - 0.15 if n + 1 < len(groups) else (cta["t"] - 0.15 if cta else duration)
-        t_out = round(min(words[g["i1"]]["t1"] + 1.2, nxt, duration), 3)
         half = max(map(pill_width, its)) / 2
-        elements.append({"id": f"pills{n}", "type": "pills", "layer": "front", "x": round(min(max(person["cx"], x0 + half), x1 - half)), "y": round(face_end + 36 + len(its) * PILL_PITCH / 2), "items": its, "t_in": t_in, "t_out": t_out, "preset": "popIn", "dur_in": 0.01, "sync": g["i0"]})
-        g["said_by"] = min(t_out, words[g["i1"]]["t1"] + 0.3)
+        stacks.append({"id": f"pills{n}", "type": "pills", "layer": "front", "x": round(min(max(person["cx"], x0 + half), x1 - half)), "y": round(top + len(its) * PILL_PITCH / 2), "items": its, "t_in": round(max(0.0, its[0]["t"] - 0.1), 3), "t_out": round(min(words[g["i1"]]["t1"] + 1.2, nxt, duration), 3), "preset": "popIn", "dur_in": 0.01, "sync": g["i0"]})
     if cta:
         blocked |= set(range(cta["i0"], cta["i1"] + 1))
-        elements.append({"id": "cta0", "type": "pills", "layer": "front", "x": x_mid, "y": round(lim_y1 - PILL_PITCH / 2), "items": [{"text": cta["text"], "t": cta["t"], "icon": cta["icon"], "cta": True}], "t_in": round(max(0.0, cta["t"] - 0.1), 3), "t_out": round(duration, 3), "preset": "popIn", "dur_in": 0.01, "sync": cta["i0"]})
-    windows = [(e["t_in"], g["said_by"]) for e, g in zip(elements, groups, strict=False)]
-    spoken = [(e["t_in"], words[g["i1"]]["t1"]) for e, g in zip(elements, groups, strict=False)]
 
     chunks = _hold(caption_chunks(words, 3), words, duration, keep_sentences=True)
     free = [[i for i in ids if i not in blocked] for ids in chunks]
@@ -1270,7 +1277,7 @@ def _luxe(
         plain = [i for i in ids if not words[i].get("shown")]
         e = emphasis(words, plain) if plain else None
         weak = e is not None and keyword_score(words, e) <= 0 and len(_clean(words[e]["w"])) < 5 and _key(words[e]["w"]) not in BIG_WORDS
-        if e is None or weak or any(a < words[ids[-1]]["t1"] and words[ids[0]]["t0"] < b for a, b in spoken):
+        if e is None or weak or any(st["t_in"] - 0.6 < words[e]["t0"] and words[ids[0]]["t0"] < max(words[g["i1"]]["t1"], st["items"][-1]["t"] + 0.6) for st, g in zip(stacks, groups, strict=True)):
             continue
         score = keyword_score(words, e) + (2.5 if _key(words[e]["w"]) in BIG_WORDS else 0.0)
         cands.append((score + (1.0 if k == 0 else 0.0), words[ids[0]]["t0"], k, e))
@@ -1290,151 +1297,137 @@ def _luxe(
         if all(abs(t - words[free[j][0]]["t0"]) >= HERO_GAP_S or after_closing(j, k) for j in heroes):
             late |= {max(j, k) for j in heroes if abs(t - words[free[j][0]]["t0"]) < HERO_GAP_S}
             heroes[k] = e
-    seq: list[dict] = []
+
+    def type_px(part: list[int]) -> int:
+        return min(chest, math.floor(width / _lead_em(_said(words, part))))
+
+    bigs: list[dict] = []
+    lines: list[list[int]] = []  # the words of every caption
     n_fill = 0
-
-    def caption(tag: str, part: list[int], **more) -> dict:
-        shown = [{"w": _chest_word(words[i]), "t0": words[i]["t0"]} for i in part]
-        return {"id": f"cap{tag}", "type": "lead", "layer": "front", "font": "light", "x": x_mid, "y": y_cap, "size": min(chest, math.floor(width / _lead_em([x["w"] for x in shown]))), "t_in": round(max(0.0, words[part[0]]["t0"] - 0.05), 3), "t_out": round(words[part[-1]]["t1"] + 0.3, 3), "preset": "slideUp", "dur_in": 0.12, "sync": part[0], "words": shown, **more}
-
-    def pairs(part: list[int]) -> list[list[int]]:
-        caps = [part[a : a + 2] for a in range(0, len(part), 2)]
-        if len(caps) > 1 and len(caps[-1]) == 1 and caption("", caps[-2] + caps[-1])["size"] >= floor:
-            caps[-2:] = [caps[-2] + caps[-1]]
-        return caps
-
     for k, ids in enumerate(free):
-        if not ids:
-            continue
-        if k not in heroes:
-            seq += [caption(f"{k}_{part[0] - ids[0]}", part) for part in pairs(ids)]
-            continue
-        e = heroes[k]
-        text = _bare(words[e]["w"])
-        low = _fold(words[e]["w"]) if tr else _clean(words[e]["w"]).lower()
-        root = re.split(r"['’]", text)[0]
-        count = _number(root, tr=True) if tr else _number(text)
-        text = root if tr and count else text
-        if count:
-            accent = {"text": text, "font": "black", "size": round(big * 1.1), "count": count, **LUXE_NUMBER}
-        elif low in NEGATIONS:
-            accent = {"text": upper(text, tr), "font": "black", "size": big, **LUXE_NEG}
-            if not tr:
-                accent["strike_at"] = round(words[e]["t0"] + (0.15 if closes(e) else 0.3), 3)
-        elif low in BIG_WORDS:
-            accent = {"text": upper(text, tr), "font": "black", "size": round(big * 1.1), **LUXE_STRONG}
-        elif _is_name(words, e):
-            accent = {"text": text, "font": "serif", "size": big, "color": "#ffffff"}
-        else:
-            accent = {"text": text, "font": "serif", "size": big, **LUXE_FILLS[n_fill % len(LUXE_FILLS)]}
-            n_fill += 1
-        accent["t"] = words[e]["t0"]
-        _fit([accent], width, math.inf, least)
-        before, after = [i for i in ids if i < e], [i for i in ids if i > e]
-        lines, y = [accent], _behind(accent, person, box, most)
-        layer = "front" if y is None else "back"
-        if y is None:
-            up, down = _reach(lines)
-            y = round(min(face_end + 0.02 * h + up, lim_y1 - down - 2 * chest))
-        elif before:
-            over = _small(words, before, min(small, max(floor, round(0.6 * accent["size"]))), width, "light")
-            _fit(over, width, math.inf, least)
-            up, _ = _reach([*over, accent])
-            y_up = person["head_top"] - 8 + up - sum(_reach(over))
-            if y_up - up - SLIDE >= lim_y0:
-                before, lines, y = [], [*over, accent], round(y_up)
-        first = ids[0] if len(lines) > 1 and k not in late else e
-        start = round(max(0.0, words[first]["t0"] - 0.05), 3)
-        parts = [before] if before and caption("", before)["size"] >= floor else pairs(before)
-        seq += [caption(f"{k}_{part[0] - ids[0]}", part, hero=start) for part in parts]
-        if parts and not after:
-            seq[-1]["t_out"] = round(words[ids[-1]]["t1"] + 0.3, 3)
-        seq.append({"id": f"ph{k}", "type": "combo", "layer": layer, "x": x_mid, "y": y, "maxWidth": round(width), "lines": lines, "t_in": start, "t_out": round(words[ids[-1]]["t1"] + 0.35, 3), "preset": "slideUp", "dur_in": 0.01, "sync": first})
-        parts = [after] if after and caption("", after)["size"] >= floor else pairs(after)
-        seq += [caption(f"{k}_t" + (str(n) if n else ""), part) for n, part in enumerate(parts)]
+        parts = [ids]
+        if k in heroes:
+            e = heroes[k]
+            text = _bare(words[e]["w"])
+            low = _fold(words[e]["w"]) if tr else _clean(words[e]["w"]).lower()
+            root = re.split(r"['’]", text)[0]
+            count = _number(root, tr=True) if tr else _number(text)
+            text = root if tr and count else text
+            if count:
+                accent = {"text": text, "font": "black", "size": round(big * 1.1), "count": count, **LUXE_NUMBER}
+            elif low in NEGATIONS:
+                accent = {"text": upper(text, tr), "font": "black", "size": big, **LUXE_NEG}
+                if not tr:
+                    accent["strike_at"] = round(words[e]["t0"] + (0.15 if closes(e) else 0.3), 3)
+            elif low in BIG_WORDS:
+                accent = {"text": upper(text, tr), "font": "black", "size": round(big * 1.1), **LUXE_STRONG}
+            elif _is_name(words, e):
+                accent = {"text": text, "font": "serif", "size": big, "color": "#ffffff"}
+            else:
+                accent = {"text": text, "font": "serif", "size": big, **LUXE_FILLS[n_fill % len(LUXE_FILLS)]}
+                n_fill += 1
+            accent["t"] = words[e]["t0"]
+            _fit([accent], width, max(1.0, lim_y1 - top), 1)
+            before, after = [i for i in ids if i < e], [i for i in ids if i > e]
+            stack, y = [accent], _behind(accent, person, box, most)
+            layer = "front" if y is None else "back"
+            if y is None:
+                y = round(top + _reach(stack)[0])
+            elif before:
+                over = _small(words, before, min(small, max(floor, round(0.6 * accent["size"]))), width, "light")
+                _fit(over, width, math.inf, least)
+                up, _ = _reach([*over, accent])
+                y_up = person["head_top"] - 8 + up - sum(_reach(over))
+                if y_up - up - SLIDE >= lim_y0:
+                    before, stack, y = [], [*over, accent], round(y_up)
+            if accent["size"] >= 1.5 * chest and y + _reach(stack)[1] <= lim_y1:
+                for ln in stack:
+                    ln.setdefault("glow", SHADE)
+                first = ids[0] if len(stack) > 1 and k not in late else e
+                bigs.append({"id": f"ph{k}", "type": "combo", "layer": layer, "x": x_mid, "y": y, "maxWidth": round(width), "lines": stack, "t_in": round(max(0.0, words[first]["t0"] - 0.05), 3), "t_out": round(words[ids[-1]]["t1"] + 0.35, 3), "preset": "slideUp", "dur_in": 0.01, "sync": first})
+                parts = [before, after]
+        for part in parts:
+            pairs = [part[a : a + 2] for a in range(0, len(part), 2)]
+            if len(pairs) > 1 and len(pairs[-1]) == 1 and type_px(pairs[-2] + pairs[-1]) >= floor:
+                pairs[-2:] = [pairs[-2] + pairs[-1]]
+            lines += pairs
 
-    hero_starts = sorted([e["t_in"] for e in seq if e["type"] == "combo"] + [a for a, _ in windows])
-    for e in seq:
-        if e["type"] != "combo":
-            continue
+    def both(a: int, b: int) -> list[int] | None:
+        """Two captions as one, with the big word between them, unless pills stand between them or it gets too small."""
+        span = [i for i in range(lines[a][0], lines[b][-1] + 1)] if 0 <= a and b < len(lines) else []
+        return span if span and not blocked & set(span) and type_px(span) >= floor else None
+
+    n = 0
+    while n < len(lines):
+        until = words[lines[n + 1][0]]["t0"] if n + 1 < len(lines) else duration
+        if until - words[lines[n][0]]["t0"] < LEAD_SOLO_S:
+            if span := both(n, n + 1):
+                lines[n : n + 2] = [span]
+                continue
+            if span := both(n - 1, n):
+                n -= 1
+                lines[n : n + 2] = [span]
+        n += 1
+
+    closing = {i: words[ids[-1]]["t1"] for ids in free for i in ids}
+    leads: list[dict] = []
+    for part in lines:
+        t_in = round(max(0.0, words[part[0]]["t0"] - 0.05), 3)
+        shown = [{"w": x, "t0": words[i]["t0"]} for i, x in zip(part, _said(words, part), strict=True)]
+        leads.append({"id": f"cap{part[0]}", "type": "lead", "layer": "front", "font": "light", "x": x_mid, "y": y_cap, "size": type_px(part), "t_in": t_in, "t_out": round(max(closing[part[-1]] + 0.3, t_in + LEAD_SOLO_S), 3), "preset": "slideUp", "dur_in": 0.12, "sync": part[0], "words": shown})
+
+    n_all = round(duration * fps)
+
+    def stop(t: float) -> int:
+        return _drawn(0.0, t, fps, n_all).stop
+
+    def ends(es: list[dict]) -> dict[str, float]:
+        """When each caption goes: when it is read, or when the next one takes its line."""
+        starts = sorted(e["t_in"] for e in es)
+        return {e["id"]: round(min(e["t_out"], next((x for x in starts if x > e["t_in"] + 1e-6), duration + 0.03) - 0.03, duration), 3) for e in es}
+
+    cut_short: set[str] = set()
+    out = ends(leads)
+    if cuts:
+        uncut = out
+        leads = _at_cuts(leads, words, cuts, fps, chest, width, duration)
+        cut_short = {e["id"] for e in leads if stop(e["t_out"]) < stop(uncut[e["id"].rpartition("_c")[0] or e["id"]])}
+        out = ends(leads)
+    for e in leads:
+        soon = e["id"] in cut_short and stop(e["t_out"]) == stop(out[e["id"]])
+        e["t_out"] = out[e["id"]]
+        _in_time(e, LEAD_FLOOR_S if soon else LEAD_READ_S)
+
+    taken = sorted([e["t_in"] for e in bigs] + [st["t_in"] for st in stacks])
+    for e in bigs:
         acc = max(e["lines"], key=lambda ln: ln["size"])
         settle = acc["t"] + HERO_HOLD_S
         if acc.get("count"):
             settle = max(settle, acc["t"] + acc["count"]["dur"] + 0.5)
         if acc.get("strike_at") is not None:
             settle = max(settle, acc["strike_at"] + 0.22 + 0.5)
-        nxt = next((s for s in hero_starts if s > e["t_in"] + 1e-6), None)
-        cap = nxt - 0.03 if nxt is not None else duration
-        e["t_out"] = round(min(max(e["t_out"], settle + EXIT_S), cap, duration), 3)
-
-    held: list[dict] = []
-    for e in seq:
-        host = None if e["type"] == "combo" else next((h for h in seq if h["type"] == "combo" and h["t_in"] - 0.02 <= e["t_in"] < h["t_out"]), None)
-        if host is None:
-            held.append(e)
-            continue
-        n = sum(1 for x in held if x["id"].startswith(f"tail{host['id']}"))
-        held.append({**e, "id": f"tail{host['id']}" + (f"_{n}" if n else "")})
-
-    joined: list[dict] = []
-    for e in held:
-        a = joined[-1] if joined else None
-        if a is not None and a["type"] == e["type"] == "lead" and len(a["words"]) == 1 and e["t_in"] - a["t_in"] < LEAD_SOLO_S and width / _lead_em([x["w"] for x in a["words"] + e["words"]]) >= floor:
-            a["words"] = a["words"] + e["words"]
-            a["size"] = min(chest, math.floor(width / _lead_em([x["w"] for x in a["words"]])))
-            a["t_out"] = e["t_out"]
-            a.update({k: e[k] for k in ("hero",) if k in e})
-            continue
-        joined.append(e)
-    seq = joined
-
-    ended: dict[str, int] = {}
-    n_all = round(duration * fps)
-    if cuts:
-        was = sorted([e["t_in"] for e in seq] + [a for a, _ in windows])
-        uncut = {e["id"]: round(min(e["t_out"], next((s for s in was if s > e["t_in"] + 1e-6), duration + 0.03) - 0.03, duration), 3) for e in seq}
-        seq = _at_cuts(seq, words, cuts, fps, chest, width, [a for a, _ in windows], duration)
-        ended = {p["id"]: _drawn(0.0, p["t_out"], fps, n_all).stop for p in seq if p["type"] == "lead" and _drawn(0.0, p["t_out"], fps, n_all).stop < _drawn(0.0, uncut[p["id"] if p["id"] in uncut else p["id"].rpartition("_c")[0]], fps, n_all).stop}
-    for st in elements[: len(groups)]:
-        nxt = min((e["t_in"] for e in seq if e["t_in"] > st["t_in"] + 0.1), default=duration)
-        st["t_out"] = round(min(st["t_out"], max(nxt - 0.03, st["items"][-1]["t"] + 0.6)), 3)
-    starts = sorted([e["t_in"] for e in seq] + [a for a, _ in windows])
-    solo = sorted([e["t_in"] for e in seq if not e["id"].startswith("tail")] + [a for a, _ in windows])
-    kept = []
-    for e in seq:
-        # The words before a hero stay while it stands behind the speaker.
-        nxt = next((s for s in (solo if e["type"] == "combo" else starts) if s > e["t_in"] + 1e-6 and s != e.get("hero")), None)
-        e.pop("hero", None)
-        e["t_out"] = round(min(e["t_out"], nxt - 0.03 if nxt is not None else duration, duration), 3)
-        if e["t_out"] - e["t_in"] >= 0.15:
-            kept.append(e)
-    stacks = elements[: len(groups)]
-    kept = [e for e in kept if e["type"] != "lead" or not any(e["t_in"] < st["t_out"] and st["t_in"] < e["t_out"] for st in stacks)]
-    low = max((e["y"] + sum(ln["size"] for ln in e["lines"]) * 0.95 / 2 for e in kept if e["type"] == "combo"), default=0)
-    y_line = round(min(max(y_cap, low + 12 + chest / 2), lim_y1 - chest))
-    for e in kept:
-        if e["type"] == "lead":
-            e["y"] = y_line
-            e["dur_out"] = LEAD_OUT_S
-            hold = LEAD_FLOOR_S if e["id"] in ended and ended[e["id"]] == _drawn(0.0, e["t_out"], fps, n_all).stop else LEAD_READ_S
-            latest = e["t_out"] - LEAD_OUT_S - LEAD_READ_S - LEAD_RISE_S
-            last = e["t_out"] - LEAD_OUT_S - hold - LEAD_RISE_S
-            for k, x in enumerate(e["words"]):
-                lim = last if k == len(e["words"]) - 1 else latest
-                x["t0"] = round(max(e["t_in"] + 0.05, min(x["t0"], lim)), 3)
-    kept = [e for e in kept if e["type"] != "lead" or e["t_out"] - LEAD_OUT_S - LEAD_RISE_S - max(x["t0"] for x in e["words"]) >= LEAD_FLOOR_S - 1e-6]
+        nxt = next((x for x in taken if x > e["t_in"] + 1e-6), None)
+        e["t_out"] = round(min(max(e["t_out"], settle + EXIT_S), nxt - 0.03 if nxt is not None else duration, duration), 3)
+    for st in stacks:
+        nxt = min((e["t_in"] for e in bigs if e["t_in"] > st["t_in"]), default=duration + 0.03)
+        st["t_out"] = round(min(st["t_out"], nxt - 0.03), 3)
+    if cta:
+        stacks.append({"id": "cta0", "type": "pills", "layer": "front", "x": x_mid, "y": round(lim_y1 - PILL_PITCH / 2), "items": [{"text": cta["text"], "t": cta["t"], "icon": cta["icon"], "cta": True}], "t_in": round(max(0.0, cta["t"] - 0.1), 3), "t_out": round(duration, 3), "preset": "popIn", "dur_in": 0.01, "sync": cta["i0"]})
     if faces:
-        _off_faces(kept, faces, fps, lim_y0, lim_y1 - chest, chest, face_rows=person["face_rows"])
+        _off_faces(leads, faces, fps, lim_y0, lim_y1 - chest, chest, face_rows=person["face_rows"])
+        busy = [list(f) for f in faces]
+        for e in leads:
+            for f in _drawn(e["t_in"], e["t_out"], fps, len(busy)):
+                busy[f].append([x0, e["y"] - chest, x1, e["y"] + chest])
+        _off_faces([*bigs, *stacks], busy, fps, lim_y0, lim_y1, chest, face_rows=person["face_rows"])
     halos = []
-    for e in kept:
-        num = next((ln for ln in e.get("lines", []) if ln.get("count")), None)
-        if num:
+    for e in bigs:
+        if any(ln.get("count") for ln in e["lines"]):
             cy = (person["face_rows"][0] + person["face_rows"][1]) / 2
             r = min(0.3 * s, person["cx"] - x0 - 20, x1 - person["cx"] - 20, cy - lim_y0 - 20)
-            if 2 * r < _head(person)[1] - _head(person)[0]:
-                continue
-            halos.append({"id": f"halo{e['id']}", "type": "halo", "layer": "back", "x": round(person["cx"]), "y": round(cy), "radius": round(r), "t_in": e["t_in"], "t_out": e["t_out"], "preset": "draw", "dur_in": 0.2, "sync": e["sync"], **HALO})
-    return elements + halos + kept
+            if 2 * r >= _head(person)[1] - _head(person)[0]:
+                halos.append({"id": f"halo{e['id']}", "type": "halo", "layer": "back", "x": round(person["cx"]), "y": round(cy), "radius": round(r), "t_in": e["t_in"], "t_out": e["t_out"], "preset": "draw", "dur_in": 0.2, "sync": e["sync"], **HALO})
+    return [*stacks, *halos, *bigs, *leads]
 
 
 def _basic_captions(
@@ -1455,7 +1448,7 @@ def _basic_captions(
     y_cap = round(min(face_end + 0.06 * h + cap_size / 2, lim_y1 - cap_size))
 
     def width_em(ids: list[int]) -> float:
-        return _lead_em([_chest_word(words[i]) for i in ids])
+        return _lead_em(_said(words, ids))
 
     def narrow(ids: list[int]) -> list[list[int]]:
         if len(ids) < 2 or least * width_em(ids) <= max_w:
@@ -1463,12 +1456,12 @@ def _basic_captions(
         half = (len(ids) + 1) // 2
         return [*narrow(ids[:half]), *narrow(ids[half:])]
 
-    chunks = [part for ids in _hold(caption_chunks(words, words_max), words, duration, min_s=0.25) for part in narrow(ids)]
+    chunks = [part for ids in _hold(caption_chunks(words, words_max), words, duration, min_s=0.5) for part in narrow(ids)]
     els: list[dict] = []
     for k, ids in enumerate(chunks):
         t_in = round(max(0.0, words[ids[0]]["t0"] - 0.05), 3)
         nxt = words[chunks[k + 1][0]]["t0"] - 0.04 if k + 1 < len(chunks) else duration
-        t_out = round(min(max(words[ids[-1]]["t1"] + 0.28, t_in + 0.35), nxt, duration), 3)
+        t_out = round(min(max(words[ids[-1]]["t1"] + 0.28, t_in + LEAD_SOLO_S), nxt, duration), 3)
         if t_out <= t_in:
             continue
         els.append({
@@ -1483,10 +1476,10 @@ def _basic_captions(
             "t_out": t_out,
             "preset": "slideUp",
             "dur_in": 0.12,
-            "dur_out": LEAD_OUT_S,
             "sync": ids[0],
-            "words": [{"w": _chest_word(words[i]), "t0": words[i]["t0"]} for i in ids],
+            "words": [{"w": x, "t0": words[i]["t0"]} for i, x in zip(ids, _said(words, ids), strict=True)],
         })
+        _in_time(els[-1])
     return els
 
 
@@ -2065,9 +2058,10 @@ def make_plan(
         for idx, (wi, t, t_out) in enumerate(kw_times):
             box = room(t, t_out)
             ln = {"text": upper(_face(words[wi]["w"]), tr), "font": "word", "size": round(0.16 * min(w, h))}
-            _fit([ln], (box[2] - box[0]) / POP, math.inf, math.ceil(core.min_text_px(w, h) * 1.5))
-            y = _behind(ln, person, box, round(0.28 * min(w, h)), number=True)
-            if y is not None:
+            _fit([ln], (box[2] - box[0]) / POP, math.inf, 1)
+            y = _behind(ln, person, box, round(0.28 * min(w, h)), captioned=True)
+            # The captions show the word anyway, so one that cannot be large, or not be seen, is left to them.
+            if y is not None and ln["size"] >= 0.06 * min(w, h):
                 elements.append({"id": f"kw{idx}", "type": "word", "layer": "back", "text": ln["text"], "x": round((box[0] + box[2]) / 2), "y": y, "size": ln["size"], "maxWidth": round(box[2] - box[0]), "gradient": PALETTE[idx % len(PALETTE)], "t_in": t, "t_out": t_out, "preset": "popIn", "sync": wi})
         elements.extend(_basic_captions(words, duration, person, w, h, max_w, lim_y0, lim_y1, words_max))
 

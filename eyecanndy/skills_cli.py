@@ -378,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
     ls.add_argument("--json", action="store_true", help="accepted for compatibility (JSON output is always emitted)")
 
     pt = sub.add_parser("path", help="print filesystem path to bundled skills root or named skill")
-    pt.add_argument("name", nargs="?", default=None)
+    pt.add_argument("name", nargs="?", help="one skill (default: the folder of all three)")
 
     places = "agents | claude | codex | antigravity | all | a path such as ./skills"
     inst = sub.add_parser("install", help="put links to the bundled skills, or copies with --copy, into the folder of an AI tool")

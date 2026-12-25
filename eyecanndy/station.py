@@ -418,7 +418,7 @@ def _parts(d: dict) -> dict[str, Part]:
         chromium = Part(False, "system libraries for Chromium (needs an administrator)", playwright_command("install-deps", "chromium"))
     else:
         name = "Chromium browser of Playwright" if problem == NO_BROWSER else f"a Chromium that starts ({problem})"
-        chromium = Part(not problem or no_playwright, name, playwright_command("install", "chromium"))
+        chromium = Part(not problem or no_playwright or old_node, name, playwright_command("install", "chromium"))
     ml = ml_install_command()
     chosen = os.environ.get("EYECANNDY_REA_VIDEO_BIN")
     rea_video = f"rea-video (EYECANNDY_REA_VIDEO_BIN names {chosen}, but nothing is there)" if chosen else "rea-video (optional, a separate program)"
@@ -501,6 +501,18 @@ def _table(d: dict, offer: dict[str, dict]) -> str:
         for fix, names in wanted.items():
             out += [f"  {', '.join(names)}", f"    {fix}"]
     return "\n".join(out)
+
+
+def after_install() -> int:
+    """The last words of scripts/install.sh. 0 when everything works, otherwise 1 after naming what is missing and what to type."""
+    offer = services(detect())
+    render = offer["graphics_render"]
+    if render["ready"]:
+        return 0
+    verdict = "Installed without the graphics renderer" if offer["check_video"]["ready"] else "Installed, but no video can be opened yet"
+    print(f"{verdict}. Missing: {', '.join(render['missing'])}. To add it:")
+    print(*(f"  {command}" for command in render["install"]), sep="\n")
+    return 1
 
 
 def _merge(base: dict, saved: dict, at: str = "") -> dict:

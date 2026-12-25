@@ -219,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
         "It lets captions and overlays keep off faces.".replace("%", "%%"),
     )
     f = sub.add_parser("find", help="WORKDIR/frames/*.png -> WORKDIR/faces.json")
-    f.add_argument("work", type=Path)
+    f.add_argument("work", type=Path, help="the work folder of an edit")
     a = ap.parse_args(argv)
     got = fetch() if a.cmd == "fetch" else measure(a.work)
     print(json.dumps(got, indent=1))

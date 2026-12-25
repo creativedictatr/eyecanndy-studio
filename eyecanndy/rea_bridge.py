@@ -628,17 +628,17 @@ def main(argv: list[str] | None = None) -> int:
         description="Measure a clip with rea-video, without network services, and turn the result into drafts. rea-video is a separate, "
         f"optional program: {REA_VIDEO_URL}",
     )
-    p_run.add_argument("video", type=Path)
-    p_run.add_argument("out_dir", type=Path)
+    p_run.add_argument("video", type=Path, metavar="CLIP", help="the video to break down")
+    p_run.add_argument("out_dir", type=Path, metavar="DIR", help="folder for the breakdown")
     p_run.add_argument("--bin", type=Path, default=None, help="path of the rea-video program when it is not on PATH")
     p_run.add_argument("--timeout", type=float, default=180.0, help="seconds before rea-video is stopped (default: 180)")
-    p_run.add_argument("--write-drafts", action="store_true")
+    p_run.add_argument("--write-drafts", action="store_true", help="also save the drafts yon_draft.md and picks_draft.json in DIR")
 
     p_parse = sub.add_parser("parse", help="turn a finished breakdown.json into drafts; works without rea-video")
-    p_parse.add_argument("target", type=Path)
-    p_parse.add_argument("--video", type=Path, default=None)
-    p_parse.add_argument("--allow-missing-videomd", action="store_true")
-    p_parse.add_argument("--write-drafts", type=Path, default=None)
+    p_parse.add_argument("target", type=Path, metavar="BREAKDOWN", help="a breakdown.json, or the folder that holds it")
+    p_parse.add_argument("--video", type=Path, metavar="CLIP", help="the video the breakdown was made from (default: the one it names)")
+    p_parse.add_argument("--allow-missing-videomd", action="store_true", help="accept a breakdown without its VIDEO.md")
+    p_parse.add_argument("--write-drafts", type=Path, metavar="DIR", help="save the drafts yon_draft.md and picks_draft.json in this folder")
 
     try:
         args = ap.parse_args(argv)

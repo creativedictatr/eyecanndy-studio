@@ -11,7 +11,9 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageChops, ImageDraw
 
+from eyecanndy import __main__ as cli
 from eyecanndy import autoplan, core, station
+from eyecanndy.errors import UserError
 
 HERE = Path(autoplan.__file__).resolve().parent
 PROFILE = json.loads((HERE / "styles" / "profile.json").read_text(encoding="utf-8"))
@@ -292,3 +294,106 @@ def test_a_word_too_long_to_be_large_is_a_caption_in_luxe() -> None:
     captions = [r[0] for e in p["elements"] if e["type"] == "lead" for r in rows(e)]
     assert any("Çekoslovakyalılaştıramadıklarımızdan" in c for c in captions)
     assert all(px >= 0.069 * 1080 for e in p["elements"] if e["type"] == "combo" for _, px, _ in rows(e))
+
+
+def test_a_pop_is_heard_only_with_a_word_that_is_seen() -> None:
+    for preset in ("story", "fast", "tutorial"):
+        for text in SPEECH.values():
+            p = plan(preset, said(text))
+            assert [s["t"] for s in p["sfx"] if s["kind"] == "pop"] == [e["t_in"] for e in p["elements"] if e["type"] == "word"]
+
+
+def test_a_preset_named_only_in_the_brief_is_drawn_whole() -> None:
+    """The profile says story, the brief says ring: the ring must be there, not only its camera."""
+    p = plan("story", said(SPEECH["en"]), direction={"format": "ring"})
+    assert p["format"] == "ring" and any(e["type"] == "ring" for e in p["elements"])
+
+
+def test_an_unknown_niche_is_an_error_that_lists_the_known_ones() -> None:
+    assert autoplan.suggest("realtor")[0] == "realtor_3d"
+    with pytest.raises(UserError, match="emlakci.*creator, educator, marketer, podcaster, product, realtor"):
+        autoplan.suggest("emlakci")
+
+
+# --- eyecanndy plan ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def words_file(tmp_path: Path) -> Path:
+    path = tmp_path / "words.json"
+    path.write_text(json.dumps(said("We built a new kitchen in Brooklyn.", start=0.5)), encoding="utf-8")
+    return path
+
+
+def test_plan_picks_the_size_of_the_preset_that_is_used(tmp_path, words_file) -> None:
+    out, brief = tmp_path / "plans" / "plan.json", tmp_path / "brief.md"
+    brief.write_text("Format: podcast_16x9\n", encoding="utf-8")
+
+    def made(*more: str) -> tuple[str, list[int]]:
+        assert cli.main(["plan", str(words_file), str(out), "--duration", "4", *more]) == 0
+        p = json.loads(out.read_text(encoding="utf-8"))
+        return p["format"], p["size"]
+
+    assert made() == ("story", [1080, 1920])
+    assert made("--yon", str(brief)) == ("podcast_16x9", [1920, 1080])
+    assert made("--yon", str(brief), "--format", "news") == ("news", [1080, 1920])
+    assert made("--yon", str(brief), "--size", "1280x720") == ("podcast_16x9", [1280, 720])
+
+
+@pytest.mark.parametrize(
+    ("args", "says"),
+    [
+        (["--size", "abc"], "1080x1920"),
+        (["--size", "1080"], "1080x1920"),
+        (["--size", "0x0"], "at least 128"),
+        (["--size", "271x481"], "even"),
+        (["--fps", "0"], "1 to 120"),
+        (["--fps", "nan"], "1 to 120"),
+        (["--duration", "-3"], "length of the clip"),
+        (["--duration", "nan"], "length of the clip"),
+        (["--duration", "1"], "the clip is only 1 s long"),
+        (["--format", "podcast_16x9", "--size", "1080x1920"], "wide frame"),
+        (["--yon", "missing.md"], "missing.md"),
+    ],
+)
+def test_plan_says_what_is_wrong_and_writes_nothing(tmp_path, words_file, capsys, args, says) -> None:
+    out = tmp_path / "plan.json"
+    assert cli.main(["plan", str(words_file), str(out), "--duration", "4", *args]) == 2
+    err = capsys.readouterr().err.strip()
+    assert says in err and "\n" not in err and err.startswith("eyecanndy plan: ")
+    assert not out.exists()
+
+
+@pytest.mark.parametrize(
+    ("content", "says"),
+    [
+        ("not json", "not valid JSON"),
+        ('{"text": 5}', "a list of words"),
+        ('[{"word": "Hello", "start": 0, "end": 1}]', "word 1"),
+        ('[{"w": "b", "t0": 2, "t1": 2.4}, {"w": "a", "t0": 1, "t1": 1.4}]', "word 2"),
+        ('[{"w": "a", "t0": 1, "t1": 0.4}]', "word 1"),
+    ],
+)
+def test_plan_refuses_a_wrong_words_file(tmp_path, capsys, content, says) -> None:
+    words, out = tmp_path / "w.json", tmp_path / "plan.json"
+    words.write_text(content, encoding="utf-8")
+    assert cli.main(["plan", str(words), str(out), "--duration", "4"]) == 2
+    assert says in capsys.readouterr().err and not out.exists()
+    assert cli.main(["plan", str(words), str(words), "--duration", "4"]) == 2
+    assert words.read_text(encoding="utf-8") == content, "the words are never overwritten"
+
+
+def test_plan_tells_what_it_left_out(tmp_path, words_file, capsys) -> None:
+    out, brief = tmp_path / "plan.json", tmp_path / "brief.md"
+    brief.write_text("Headline: A new kitchen\nWidgets: banana\n", encoding="utf-8")
+    assert cli.main(["plan", str(words_file), str(out), "--duration", "4", "--format", "story", "--yon", str(brief)]) == 0
+    got = capsys.readouterr()
+    assert got.out.strip() == str(out) and "Widgets: banana" in got.err and "Headline" in got.err
+
+
+def test_a_clip_without_words_gets_a_plan_and_a_note_when_it_stays_empty(tmp_path, capsys) -> None:
+    words, out = tmp_path / "w.json", tmp_path / "plan.json"
+    words.write_text("[]", encoding="utf-8")
+    for preset in PRESETS:
+        assert cli.main(["plan", str(words), str(out), "--duration", "3", "--format", preset]) == 0
+        assert "no words" in capsys.readouterr().err

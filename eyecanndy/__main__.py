@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import math
 import os
+import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -18,6 +20,7 @@ from eyecanndy import (
     autoedit,
     autoplan,
     build,
+    core,
     effects,
     faces,
     flash_screen,
@@ -94,27 +97,53 @@ def _cmd_atlas(argv: list[str]) -> int:
     return 0
 
 
+def _frame_size(raw: str) -> tuple[int, int]:
+    m = re.fullmatch(r"\s*(\d{1,5})\s*[xX]\s*(\d{1,5})\s*", raw)
+    if not m:
+        raise UserError(f"--size must be WIDTHxHEIGHT, for example 1080x1920, not {raw}")
+    w, h = int(m[1]), int(m[2])
+    if min(w, h) < 128 or w % 2 or h % 2:
+        raise UserError(f"both sides of --size must be even numbers and at least 128, not {raw}")
+    return w, h
+
+
 def _cmd_plan(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(prog="eyecanndy plan", description="Build a deterministic motion plan JSON.")
-    ap.add_argument("words", type=Path)
-    ap.add_argument("out", type=Path)
-    ap.add_argument("--format", default="story", choices=sorted(autoplan.FORMATS))
-    ap.add_argument("--size", default=None)
-    ap.add_argument("--fps", type=float, default=30.0)
-    ap.add_argument("--duration", type=float, required=True)
-    ap.add_argument("--yon", type=Path)
+    presets = ", ".join(sorted(autoplan.FORMATS))
+    ap = argparse.ArgumentParser(prog="eyecanndy plan", description="Plan the graphics of a clip from the times of its words and write the plan as JSON.")
+    ap.add_argument("words", type=Path, metavar="WORDS.json", help='a list of words, each with "w" (text), "t0" (start) and "t1" (end) in seconds; an empty list for a clip without speech')
+    ap.add_argument("out", type=Path, metavar="PLAN.json", help="file to write the plan to")
+    ap.add_argument("--format", choices=sorted(autoplan.FORMATS), metavar="PRESET", help=f"preset, one of: {presets} (default: the one in the brief, otherwise story)")
+    ap.add_argument("--size", metavar="WxH", help="frame size (default 1920x1080 for podcast_16x9, 1080x1920 for every other preset)")
+    ap.add_argument("--fps", type=float, default=30.0, metavar="N", help="frames per second, 1 to 120 (default 30)")
+    ap.add_argument("--duration", type=float, required=True, metavar="SECONDS", help="length of the clip; no word may end after it")
+    ap.add_argument("--yon", type=Path, metavar="BRIEF.md", help='brief with lines such as "Headline: ..." or "Price: ..."')
     a = ap.parse_args(argv)
-    words = json.loads(a.words.read_text(encoding="utf-8"))
-    size_str = a.size or ("1920x1080" if a.format == "podcast_16x9" else "1080x1920")
-    w, h = map(int, size_str.split("x"))
-    person = {"head_top": round(0.18 * h), "bottom": round(0.95 * h), "cx": round(0.5 * w), "face_rows": [round(0.20 * h), round(0.42 * h)], "probe": round(0.28 * h)}
-    prof_path = Path(autoedit.__file__).resolve().parent / "styles" / "profile.json"
-    prof = json.loads(prof_path.read_text(encoding="utf-8"))
-    prof["format"] = a.format
-    direction = atlas_bridge.parse_direction(a.yon) if a.yon else None
-    plan = autoplan.make_plan(words, round(a.duration * a.fps), a.fps, (w, h), person, prof, direction=direction)
+    if not 1 <= a.fps <= 120:
+        raise UserError(f"--fps must be a number from 1 to 120, not {a.fps:g}")
+    if not math.isfinite(a.duration) or a.duration * a.fps < 2:
+        raise UserError("--duration must be the length of the clip in seconds, for example 12.5")
+    if a.out.is_dir():
+        raise UserError(f"the plan is written to a file, and this is a folder: {a.out}")
+    if a.out.resolve() in {p.resolve() for p in (a.words, a.yon) if p}:
+        raise UserError(f"the plan would overwrite your file {a.out}. Give it another name")
+    words = autocut.read_words(a.words, a.duration)
+    direction = atlas_bridge.parse_direction(a.yon) if a.yon else {}
+    fmt = a.format or direction.get("format") or "story"
+    w, h = _frame_size(a.size) if a.size else autoplan.FORMATS[fmt].get("default_size", (1080, 1920))
+    # Nobody has seen the picture yet, so a speaker in the middle is assumed.
+    top, chin = round(0.18 * h), round(0.42 * h)
+    person = {"head_top": top, "bottom": round(0.95 * h), "cx": round(0.5 * w), "face_rows": [round(0.20 * h), chin], "probe": round(0.28 * h), "head_w": round(0.75 * (chin - top))}
+    prof = json.loads((Path(autoedit.__file__).resolve().parent / "styles" / "profile.json").read_text(encoding="utf-8"))
+    n_frames = round(a.duration * a.fps)
+    plan = autoplan.make_plan(words, n_frames, a.fps, (w, h), person, prof, direction=direction, explicit={"format": fmt})
+    late = [f"{r['id']} comes {r['offset_ms']} ms away from its word" for r in core.sync_table(plan["elements"], words, a.fps) if not r["ok"]]
+    if problems := core.validate_plan(plan, n_frames, len(words)) + late:
+        raise UserError(f"no usable plan came out of these words, so nothing was written: {'; '.join(problems[:3])}")
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(plan, indent=1, ensure_ascii=False), encoding="utf-8")
+    unread = [f"This line of the brief was not understood and is not used: {line}" for line in direction.get("unread", [])]
+    for note in unread + plan.get("warnings", []):
+        print(f"note: {note}", file=sys.stderr)
     print(a.out)
     return 0
 

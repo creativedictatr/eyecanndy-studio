@@ -11,7 +11,7 @@ import math
 import re
 import statistics
 import unicodedata
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Container, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -120,6 +120,7 @@ LEAD_RISE_S = 0.16
 LEAD_READ_S = 0.3
 LEAD_FLOOR_S = 0.2
 LEAD_SOLO_S = 0.6
+CARD_S = 0.9  # the shortest time for one card of a turning deck
 PILL_PITCH = 83  # a pill and the gap below it
 CARD_HALF = (335, 230)
 CAL_WIDTH = 440
@@ -230,7 +231,9 @@ def _said(words: list[dict], ids: list[int]) -> list[str]:
 
 
 def suggest(niche: str) -> list[str]:
-    return list(NICHES.get(niche, NICHES["creator"]))
+    if niche not in NICHES:
+        raise UserError(f"unknown niche {niche!r}. Niches: {', '.join(sorted(NICHES))}")
+    return list(NICHES[niche])
 
 
 def is_turkish(words: list[dict]) -> bool:
@@ -1717,7 +1720,9 @@ class _Panel(NamedTuple):
 def _shown_s(p: _Panel) -> tuple[float, float]:
     """The shortest time in which a panel can be read, and a comfortable one."""
     el = p.el or {}
-    parts = [el, *(x for key in ("lines", "words", "items", "messages", "bars", "strips") for x in el.get(key, []))]
+    if "cards" in el:
+        return CARD_S * len(el["cards"]), 1.5 * len(el["cards"])
+    parts = [el, *(x for key in ("lines", "words", "items", "messages", "bars", "strips") if isinstance(el.get(key), list) for x in el[key])]
     letters = sum(len(str(x.get(key) or "")) for x in parts for key in ("text", "headline", "accent", "query", "value", "suffix", "user", "label", "caption"))
     return max(0.6, 0.25 + letters / 30), max(1.0, 0.5 + letters / 20)
 
@@ -1748,11 +1753,9 @@ def _sequence(panels: list[_Panel], closing: _Panel | None, st: _Stage, duration
     ends = [*(at for at, _ in slots[1:]), duration]
     left = []
     for k in sorted(free, key=lambda k: (not every[k].main, k)):
-        for pace in (1, 0) if every[k].main else (1,):
-            slot = next((s for s, b in zip(slots, ends, strict=True) if sum(times[j][pace] + gap for j in [*s[1], k]) <= b - s[0]), None)
-            if slot:
-                slot[1].append(k)
-                break
+        slot = next((s for s, b in zip(slots, ends, strict=True) if sum(times[j][not (every[k].main or every[j].main)] + gap for j in [*s[1], k]) <= b - s[0]), None)
+        if slot:
+            slot[1].append(k)
         else:
             left.append(every[k].name)
     spoken = [p for p in every if not p.name]
@@ -1896,61 +1899,38 @@ def _bubbles(st: _Stage, kind: str, items: list[dict]) -> dict | None:
     return _widget(st, kind, wide, tall, **{"messages" if kind == "chat" else "items": items})
 
 
-def _extract_property_cards(words: list[dict], direction: dict) -> list[dict]:
-    """Extract property orbit cards from direction brief, spoken script, or neutral non-fabricated fallback."""
-    explicit = direction.get("cards")
-    if isinstance(explicit, list):
-        clean = [c for c in explicit if isinstance(c, dict) and str(c.get("title", "")).strip()]
-        if clean:
-            return clean[:4]
+def _captioned(words: list[dict], duration: float, person: dict, w: int, h: int, max_w: float, lim_y0: float, lim_y1: float, words_max: int, top: float = 0) -> tuple[list[dict], _Stage]:
+    """Captions along the bottom of the safe area, and the stage for the panels above them."""
+    captions = _basic_captions(words, duration, person, w, h, max_w, lim_y0, lim_y1, words_max)
+    cap_px = max((c["size"] for c in captions), default=0)
+    for c in captions:
+        c["y"] = round(lim_y1 - cap_px)
+    return captions, _stage(person, w, h, max_w, max(top, lim_y0), lim_y1 - cap_px - max(36, cap_px * 0.72 + 2) if captions else lim_y1)
 
-    cards: list[dict] = []
-    if direction.get("price"):
-        cards.append({"title": "Price", "value": str(direction["price"]).strip()[:24], "badge": "Listing"})
-    if direction.get("area"):
-        cards.append({"title": "Area", "value": str(direction["area"]).strip()[:24], "badge": "Space"})
-    if direction.get("rooms"):
-        cards.append({"title": "Layout", "value": str(direction["rooms"]).strip()[:24], "badge": "Plan"})
-    if direction.get("location"):
-        cards.append({"title": "Location", "value": str(direction["location"]).strip()[:24], "badge": "District"})
-    if direction.get("floor") and len(cards) < 4:
-        cards.append({"title": "Floor", "value": str(direction["floor"]).strip()[:24], "badge": "Level"})
-    for feat in direction.get("features") or []:
-        if len(cards) >= 4:
-            break
-        f_txt = str(feat).strip()[:24]
-        if f_txt:
-            cards.append({"title": f_txt, "value": "Included", "badge": "Feature"})
 
-    if len(cards) < 3 and words:
-        spoken = " ".join(_bare(wd.get("w", "")) for wd in words)
-        existing_titles = {c["title"] for c in cards}
-        if "Layout" not in existing_titles:
-            m_room = re.search(r"\b([1-9]\+[0-2]|\d{1,2}\s*(?:bed(?:room)?s?|br|oda))\b", spoken, re.IGNORECASE)
-            if m_room:
-                cards.append({"title": "Layout", "value": m_room.group(1)[:24], "badge": "Rooms"})
-        if "Area" not in existing_titles and len(cards) < 4:
-            m_area = re.search(r"\b(\d{2,5}(?:[.,]\d+)?\s*(?:m2|m²|metrekare|sq\s?ft|sqft))\b", spoken, re.IGNORECASE)
-            if m_area:
-                cards.append({"title": "Area", "value": m_area.group(1)[:24], "badge": "Size"})
-        if "Price" not in existing_titles and len(cards) < 4:
-            m_price = re.search(
-                r"([$€₺]\s?\d[\d.,]*\s*(?:[kKmMbB]|milyon|million|bin)?|\d[\d.,]*\s*(?:milyon\s*(?:tl|lira|dolar|euro)|million|tl|lira|usd|eur))\b",
-                spoken,
-                re.IGNORECASE,
-            )
-            if m_price:
-                cards.append({"title": "Price", "value": m_price.group(1).strip()[:24], "badge": "Listing"})
+def _stretch(elements: list[dict], types: set[str], duration: float) -> None:
+    """Keep the large scenes on the screen until the next panel comes, instead of leaving a gap."""
+    for e in (e for e in elements if e["type"] in types):
+        e["t_out"] = round(min((o["t_in"] - 0.04 for o in elements if o["t_in"] > e["t_in"]), default=duration), 3)
 
-    neutral = [
-        {"title": "Property", "value": "Tour", "badge": "Overview"},
-        {"title": "Spaces", "value": "Walkthrough", "badge": "Interior"},
-    ]
-    for item in neutral:
-        if len(cards) >= 2:
-            break
-        cards.append(item)
-    return cards[:4]
+
+def _facts(direction: dict, tr: bool, skip: Container[str] = ()) -> list[tuple[str, str, str]]:
+    """(key, title, value) of every fact of the brief, the most asked for first. A feature is a title without a value."""
+    out = [("cards", str(c["title"]), str(c.get("value") or "")) for c in direction.get("cards") or []]
+    out += [(k, _LABELS[k][tr], str(direction[k]).strip()) for k in _LABELS if direction.get(k)]
+    out += [("features", str(x), "") for x in direction.get("features") or []]
+    return [f for f in out if f[0] not in skip]
+
+
+def _fact_rows(st: _Stage, direction: dict, facts: list[tuple[str, str, str]]) -> list[_Panel]:
+    """Facts as rows of text, up to four at a time."""
+    panels = []
+    for page in range(0, len(facts), 4):
+        part = facts[page : page + 4]
+        names = ", ".join(dict.fromkeys(_key_name(direction, field) for field, _, _ in part))
+        rows = [(f"{title}: {value}" if value else title, "check" if field in ("features", "cards") else "home") for field, title, value in part]
+        panels += [_Panel(names, el) for el in _pages(rows, lambda rows: _rows(st, rows, [("sans", 56, "#ffffff")] * len(rows)))]
+    return panels
 
 
 _WIDGETS = {
@@ -1977,11 +1957,7 @@ def _ad_pro(
 ) -> list[dict]:
     """Social ad: a 3D title, then the facts of the brief and the amounts that are said, one panel at a time, over captions."""
     tr = _in_turkish(direction, words)
-    captions = _basic_captions(words, duration, person, w, h, max_w, lim_y0, lim_y1, 3)
-    cap_px = max((c["size"] for c in captions), default=0)
-    for c in captions:
-        c["y"] = round(lim_y1 - cap_px)
-    st = _stage(person, w, h, max_w, lim_y0, lim_y1 - cap_px - max(36, cap_px * 0.72 + 2) if captions else lim_y1)
+    captions, st = _captioned(words, duration, person, w, h, max_w, lim_y0, lim_y1, 3)
     said = [a for a in _amounts([str(x["w"]) for x in words]) if not any(x.get("unsure") for x in words[a.first : a.last + 1])]
 
     def when_said(value: str) -> int | None:
@@ -2025,14 +2001,7 @@ def _ad_pro(
             add(field, *_pages(data, lambda page, kind=kind: _bubbles(st, kind, page)))
         elif kind in asked and not (given.keys() & {"price", "target"} if kind == "balance" else data):
             notes.append(f"The brief asks for the widget {kind} but has no data for it, so it is not in the video. Add a line such as: {example}")
-    facts = [("features", str(x), "check") for x in direction.get("features") or []]
-    facts += [("cards", f"{c['title']}: {c['value']}" if c.get("value") else str(c["title"]), "check") for c in direction.get("cards") or []]
-    facts += [(k, f"{_LABELS[k][tr]}: {direction[k]}", "home") for k in ("area", "rooms", "floor", "location") if direction.get(k)]
-    for page in range(0, len(facts), 4):
-        part = facts[page : page + 4]
-        names = ", ".join(dict.fromkeys(_key_name(direction, field) for field, _, _ in part))
-        for el in _pages([(text, icon) for _, text, icon in part], lambda rows: _rows(st, rows, [("sans", 56, "#ffffff")] * len(rows))):
-            panels.append(_Panel(names, el))
+    panels += _fact_rows(st, direction, _facts(direction, tr, skip={"price"}))
     panels += [_Panel("", _fact(st, "", a.text), word=a.first) for a in said]
 
     elements = _sequence(panels, _closing(st, direction), st, duration, words, notes)
@@ -2060,6 +2029,50 @@ def _ad_pro(
     return elements + captions
 
 
+def _spoken_facts(words: list[dict], known: set[str], tr: bool) -> list[tuple[str, str, str]]:
+    """Price, size and rooms of a home, as they were said."""
+    out = []
+    sure = " ".join("" if x.get("unsure") else _bare(x["w"]) for x in words)
+    amount = next((a for a in _amounts([str(x["w"]) for x in words]) if not any(x.get("unsure") for x in words[a.first : a.last + 1])), None)
+    if amount and "price" not in known:
+        out.append(("", _LABELS["price"][tr], amount.text))
+    for field, form in (
+        ("area", r"(?<![\w.,])(\d{2,5}(?:[.,]\d+)?\s?(?:m2|m²|metrekare|square (?:met(?:er|re)s?|f(?:ee|oo)t)|sq\s?(?:ft|m)))(?!\w)"),
+        ("rooms", r"(?<![\w.,+])([1-9]\+[0-2]|\d{1,2} (?:bed(?:room)?s?|oda)|\d{1,2}br)(?!\w)"),
+    ):
+        m = re.search(form, sure, re.IGNORECASE)
+        if m and field not in known:
+            out.append(("", _LABELS[field][tr], m.group(1)))
+    return out
+
+
+def _deck(st: _Stage, facts: list[tuple[str, str, str]], badges: dict[str, str]) -> dict | None:
+    """Cards that turn around the middle of the stage, wide and high enough for all of their text."""
+    if not facts or st.small > 32:
+        return None
+    type_of = {"title": ("sans", 32), "value": ("black", 38), "badge": ("sans", 32)}
+    line = {"title": 35.2, "value": 38.0, "badge": 48.0}
+    cards = [{k: v for k, v in (("title", title), ("value", value), ("badge", badges.get(title))) if v} for _, title, value in facts]
+    texts = [(k, v) for c in cards for k, v in c.items()]
+    longest = max(_text_w(word, *type_of[k]) for k, v in texts for word in _glue(v).split(" "))
+    inner = max(170.0, min(max(_text_w(v, *type_of[k]) for k, v in texts), max(longest, 0.5 * st.w - 60))) + 1
+    wide = inner + 60  # its padding and border, and the padding of the badge
+    cards = [{k: v if _text_w(v, *type_of[k]) <= inner else _glue(v) for k, v in c.items()} for c in cards]
+    tall = max(sum(len(_wrap(v, *type_of[k], inner) or [""]) * line[k] + 7 for k, v in c.items()) + (8 if "badge" in c else 0) + 34 for c in cards)
+    radius = min(0.26 * st.w, st.w / 2 - wide / 2)
+    tilt = min(0.22, (st.h / 2 - 0.53 * tall) / max(radius, 1))
+    if radius < 0 or tilt < 0.02:
+        return None
+    return {"id": "orb0", "type": "orbit_cards", "layer": "both", "w": math.ceil(wide), "h": math.ceil(tall), "radius": max(1, math.floor(radius)), "tilt": round(tilt, 3), "cards": cards}
+
+
+def _turn(deck: dict) -> None:
+    """Bring every card to the front once, in its order, while the deck is on the screen."""
+    n = len(deck["cards"])
+    # The first card starts at the front and the last one stays there until the end; one card stands still.
+    deck["speed"] = -round(math.tau * (n - 0.5) / n / (deck["t_out"] - deck["t_in"]), 4) if n > 1 else 0.0001
+
+
 def _realtor_3d(
     words: list[dict],
     duration: float,
@@ -2070,151 +2083,100 @@ def _realtor_3d(
     lim_y0: float,
     lim_y1: float,
     direction: dict,
+    notes: list[str],
 ) -> list[dict]:
-    """Spatial 3D property showcase: frosted orbital ribbon + data-driven orbit cards + room pills."""
-    elements: list[dict] = []
-    x_mid = round(w / 2)
-    face_end = person["face_rows"][1]
-    rib_r = max(48, min(round(0.28 * w), round(max_w / (2.35 * 1.12) - 6)))
-    rib_h = min(460, max(120, round((lim_y1 - lim_y0) * 0.40)))
-    rib_y = round(max(lim_y0 + rib_h * 0.52 + 12, min(lim_y1 - rib_h * 0.52 - 20, face_end + 190)))
-    rib_words = " ".join(_bare(x["w"]) for x in words[:6]) if words else ""
-    rib_text = (direction.get("headline") or rib_words or "ARCHITECTURAL TOUR").upper()[:36]
-    elements.append({
-        "id": "rib0",
-        "type": "ribbon3d",
-        "layer": "both",
-        "text": rib_text,
-        "x": x_mid,
-        "y": rib_y,
-        "radius": rib_r,
-        "h": rib_h,
-        "turns": 1.15,
-        "speed": 0.25,
-        "tint": "rgba(56,189,248,0.28)",
-        "t_in": 0.0,
-        "t_out": round(duration, 3),
-        "preset": "draw",
-        "dur_in": 0.25,
-    })
+    """Property tour: a 3D headline, the facts on turning cards inside a ribbon, the contact at the end, and room names above."""
+    tr = _in_turkish(direction, words)
+    rooms, unit = direction.get("callouts") or [], min(w, h) / 1080
+    lane = max(72.0, 92 * unit) if rooms else 0.0
+    captions, st = _captioned(words, duration, person, w, h, max_w, lim_y0, lim_y1, 2, lim_y0 + lane)
+    headline = str(direction.get("headline") or "").strip()
+    closing = _closing(st, direction)
+    panels = [_Panel(_key_name(direction, "headline"), _title(st, headline), main=True)] if headline else []
 
-    t_ring_end = round(min(duration, 1.45 if duration >= 2.2 else max(0.65, duration * 0.45)), 3)
-    ring_words: list[dict] = []
-    if words:
-        ring_words = [{"text": _bare(wd["w"]).upper(), "t": wd["t0"]} for wd in words[:4]]
-    elif direction.get("headline"):
-        tokens = [tok.upper() for tok in str(direction["headline"]).split()[:4] if tok.strip()]
-        ring_words = [{"text": tok, "t": round(min(0.4, k * 0.12), 3)} for k, tok in enumerate(tokens)]
+    facts = _facts(direction, tr)
+    facts += _spoken_facts(words, {f[0] for f in facts} | ({"price", "area", "rooms"} if direction.get("cards") else set()), tr)
+    if not (facts or panels or closing or rooms or words):
+        facts = [("", "Emlak", "Tur"), ("", "Mekan", "Gezinti")] if tr else [("", "Property", "Tour"), ("", "Spaces", "Walkthrough")]
+        notes.append("There is no brief and no speech, so the cards say only that this is a tour. Add lines such as: Headline: Sea-view flat, Price: $420,000, Area: 145 m², Phone: +90 555 000 0000")
+    badges = {str(c["title"]): str(c["badge"]) for c in direction.get("cards") or [] if c.get("badge")}
+    left = duration - sum(_shown_s(p)[0] + 0.04 for p in (*panels, closing) if p and p.el)
+    decks = [facts[:n] for n in range(min(4, len(facts), max(1, int(left / CARD_S))), 0, -1)]
+    on_cards, deck = next(((part, el) for part in decks if (el := _deck(st, part, badges))), ([], None))
+    if deck:
+        panels.append(_Panel(", ".join(dict.fromkeys(_key_name(direction, f[0]) for f in on_cards if f[0])), deck, main=True))
+    panels += _fact_rows(st, direction, facts[len(on_cards) :])
+    elements = _sequence(panels, closing, st, duration, words, notes)
+    _stretch(elements, {"orbit_cards"}, duration)
+
+    deck = next((e for e in elements if e["type"] == "orbit_cards"), None)
+    if deck:
+        _turn(deck)
+        a, b = deck["t_in"], deck["t_out"]
     else:
-        ring_words = [{"text": tok, "t": round(k * 0.12, 3)} for k, tok in enumerate(["PROPERTY", "TOUR"])]
-
-    emit_ring = bool(ring_words and duration >= 1.8 and t_ring_end >= 0.5)
-    if emit_ring:
-        ring_el: dict = {
-            "id": "t3d_ring",
-            "type": "text3d",
-            "layer": "both",
-            "mode": "ring",
-            "x": round(person["cx"]),
-            "y": round(max(lim_y0 + 56, min(lim_y1 - 80, face_end + 25))),
-            "radius": max(56, min(round(0.28 * w), round(max_w / (2.3 * 1.12) - 8))),
-            "tilt": 16,
-            "spin": 0.65,
-            "size": max(18, min(40, round(w * 0.042))),
-            "extrude": 6,
-            "front_below": face_end,
-            "words": ring_words,
-            "t_in": 0.0,
-            "t_out": t_ring_end,
-            "preset": "slideUp",
-        }
-        if words:
-            ring_el["sync"] = 0
-        elements.append(ring_el)
-
-    cw = min(220, round(max_w * 0.30))
-    orb_h = min(188, max(88, round((lim_y1 - lim_y0) * 0.24)))
-    orb_r = max(48, min(round(0.24 * w), round((max_w / 1.12 - cw) / 2 - 12)))
-    orb_pad_y = round(orb_r * 0.22 + orb_h * 0.56)
-    orb_y = round(max(lim_y0 + orb_pad_y, min(lim_y1 - orb_pad_y - (52 if words else 0), max(face_end + round(0.08 * h), rib_y + round(0.04 * h)))))
-    cards = _extract_property_cards(words, direction)
-    orb_in = round(min(t_ring_end, max(0.2, duration - 0.6)), 3) if emit_ring else 0.0
-    if duration - orb_in >= 0.25:
-        elements.append({
-            "id": "orb0",
-            "type": "orbit_cards",
-            "layer": "both",
-            "x": x_mid,
-            "y": orb_y,
-            "w": cw,
-            "h": orb_h,
-            "radius": orb_r,
-            "tilt": 0.22,
-            "speed": 0.55,
-            "cards": cards,
-            "t_in": orb_in,
-            "t_out": round(duration, 3),
-            "preset": "popIn",
+        a = max((e["t_out"] for e in elements if e["type"] == "text3d"), default=0.0)
+        b = min((e["t_in"] - 0.04 for e in elements if e["type"] != "text3d"), default=duration)
+    if b - a >= 0.6:
+        # The ribbon has 26 places for letters. A name that does not fit is not cut, dots take its place.
+        name = next((t for t in (_caps(str(direction.get(k) or "").strip(), tr) for k in ("headline", "location")) if 0 < len(t) <= 26), "•")
+        text = "   •   ".join([name] * ((26 + 7) // (len(name) + 7))).ljust(26)
+        elements.insert(0, {
+            "id": "rib0",
+            "type": "ribbon3d",
+            "layer": "back",
+            "text": text,
+            "x": st.x,
+            "y": st.y,
+            "radius": max(48, min(round(0.28 * w), round(st.w / 2.3))),
+            "h": round(min(460 * unit + 60, st.h)),
+            "turns": 1.15,
+            "speed": 0.25,
+            "tint": "rgba(56,189,248,0.28)",
+            "t_in": round(a, 3),
+            "t_out": round(b, 3),
+            "preset": "draw",
+            "dur_in": 0.25,
         })
 
-    cta_parts = [str(p).strip() for p in (direction.get("cta"), direction.get("agent"), direction.get("phone")) if p and str(p).strip()]
-    cta_in = round(max(orb_in, duration - min(1.6, duration * 0.28)), 3) if (cta_parts and duration >= 2.2) else round(duration, 3)
-
-    # Place one pill at a time in the top safe band so max concurrent graphics stays <= 4.
-    pill_y = round(lim_y0 + 46)
-    callouts = [c for c in (direction.get("callouts") or []) if isinstance(c, dict) and str(c.get("label", "")).strip()]
-    for idx, co in enumerate(callouts):
-        t_start = max(orb_in, float(co["t"]))
-        if t_start >= cta_in - 0.45:
-            break
-        next_t = float(callouts[idx + 1]["t"]) if idx + 1 < len(callouts) else cta_in
-        t_end = round(min(cta_in - 0.05, next_t - 0.05, t_start + 2.2), 3)
-        if t_end - t_start < 0.45:
+    above, missed = st._replace(y=round(lim_y0 + lane / 2), h=lane), []
+    for k, room in enumerate(rooms):
+        start, label = float(room["t"]), str(room["label"]).strip()
+        until = min(float(rooms[k + 1]["t"]) - 0.05 if k + 1 < len(rooms) else duration, duration)
+        el = _rows(above, [(label, "home")], [("sans", 44, "#ffffff")])
+        if not el or until - start < 0.45:
+            missed.append(f"{start:g}={label}")
             continue
-        elements.append({
-            "id": f"room_{idx}",
-            "type": "pill",
-            "layer": "front",
-            "text": str(co["label"]).strip()[:36],
-            "icon": "home",
-            "x": x_mid,
-            "y": pill_y,
-            "t_in": round(t_start, 3),
-            "t_out": t_end,
-            "preset": "slideUp",
-        })
+        elements.append(_timed(_Panel("", {"id": f"room_{k}", **el, "preset": "slideUp"}), above, k, start, min(until, start + max(2.2, 0.5 + len(label) / 15)), False))
+    if missed:
+        notes.append(f"These room names are not in the video: {', '.join(missed)}. A name needs half a second before the next one or the end of the clip, and has to fit the width of the picture.")
+    return elements + captions
 
-    if cta_parts and duration >= 2.2 and round(duration, 3) - cta_in >= 0.45:
-        phone_val = str(direction.get("phone") or "").strip()
-        head_parts = [str(p).strip() for p in (direction.get("cta"), direction.get("agent")) if p and str(p).strip()]
-        if phone_val:
-            head_txt = " · ".join(head_parts)
-            if head_txt and len(head_txt) + 3 + len(phone_val) <= 58:
-                cta_text = f"{head_txt} · {phone_val}"
-            elif head_txt and (58 - len(phone_val) - 3) >= 6:
-                avail = 58 - len(phone_val) - 3
-                cta_text = f"{head_txt[:avail].rstrip()} · {phone_val}"
-            else:
-                cta_text = phone_val[:58]
-        else:
-            cta_text = " · ".join(cta_parts)[:58]
-        elements.append({
-            "id": "cta_pill",
-            "type": "pill",
-            "layer": "front",
-            "text": cta_text,
-            "icon": "phone" if direction.get("phone") else "spark",
-            "x": x_mid,
-            "y": pill_y,
-            "t_in": cta_in,
-            "t_out": round(duration, 3),
-            "preset": "popIn",
-        })
 
-    for c in _basic_captions(words, duration, person, w, h, max_w, lim_y0, lim_y1, 2):
-        c["y"] = round(lim_y1 - c["size"] * 1.1)
-        elements.append(c)
-    return elements
+def _collage(st: _Stage, layer: str, headline: str, accent: str, strips: list[dict]) -> dict | None:
+    """A paper collage as high as its text needs. Its letters have one size, so it only goes where they can be read."""
+    if st.small > 32 or not strips or len(strips) > 4:
+        return None
+    wide = min(740.0, st.w)
+    column = (wide - 48 - 12) / 2 - 28
+    head = _wrap(_glue(headline), "black", 44, wide - 48)
+    mark = _wrap(_glue(accent), "serif", 38, wide - 68) if accent else []
+    papers = [(_wrap(_glue(s["label"]), "black", 32, column), _wrap(_glue(s["caption"]), "regular", 32, column) if s["caption"] else []) for s in strips]
+    if head is None or mark is None or any(label is None or caption is None for label, caption in papers):
+        return None
+    heights = [24 + 34 * len(label or []) + 48 * len(caption or []) for label, caption in papers]
+    tall = 40 + 44 * len(head) + (12 + 52 * len(mark) if mark else 0) + sum(max(heights[k : k + 2]) + 24 for k in range(0, len(heights), 2)) + 8
+    if tall > st.h:
+        return None
+    strips = [{"label": _glue(s["label"]), "caption": _glue(s["caption"])} for s in strips]
+    return {"id": "col0", "type": "collage_scene", "layer": layer, "w": round(wide), "h": round(max(tall, min(260.0, st.h))), "headline": _glue(headline), "accent": _glue(accent), "strips": strips}
+
+
+def _opening_words(words: list[dict], limit: int) -> str:
+    """The first sentence as it was said. A longer one ends in an ellipsis, so that nobody takes a part for the whole."""
+    sentence = next((s for s in _sentences(words) if not any(words[i].get("unsure") for i in s)), [])
+    texts = [words[i]["w"] for i in sentence]
+    n = next((n for n in range(len(texts), 0, -1) if len(" ".join(texts[:n])) <= limit), min(1, len(texts)))
+    return " ".join(texts) if n == len(texts) else " ".join(texts[:n]).rstrip(",;:–—- ") + "…"
 
 
 def _vox_collage(
@@ -2227,40 +2189,70 @@ def _vox_collage(
     lim_y0: float,
     lim_y1: float,
     direction: dict,
+    notes: list[str],
 ) -> list[dict]:
-    """Editorial paper collage scene (`back`) behind subject cutout + readable captions."""
-    x_mid = round(w / 2)
-    col_w = round(min(740, max_w / 1.12 - 12))
-    col_h = round(min(310, max(260, (lim_y1 - lim_y0) * 0.30)))
-    col_y = round(max(person["face_rows"][1] + col_h * 0.56 + 16, min(lim_y1 - col_h * 0.56 - 95, lim_y1 - 310)))
-    toks = [_bare(wd["w"]) for wd in words]
-    headline = direction.get("headline") or (" ".join(toks[:3]).upper() if toks else "WHY THIS HAPPENS")
-    accent = " ".join(toks[3:6]) if len(toks) > 3 else "Evidence first"
-    strips = [
-        {"label": toks[0].upper() if toks else "FACT 01", "caption": "Primary record"},
-        {"label": toks[min(2, len(toks) - 1)].upper() if toks else "FRAME", "caption": "Verified source"},
-    ]
-    elements: list[dict] = [
-        {
-            "id": "col0",
-            "type": "collage_scene",
-            "layer": "back",
-            "x": x_mid,
-            "y": col_y,
-            "w": col_w,
-            "h": col_h,
-            "headline": headline[:28],
-            "accent": accent[:24],
-            "strips": strips,
-            "t_in": 0.0,
-            "t_out": round(duration, 3),
-            "preset": "popIn",
-        }
-    ]
-    for c in _basic_captions(words, duration, person, w, h, max_w, lim_y0, lim_y1, 3):
-        c["y"] = round(lim_y1 - 48)
-        elements.append(c)
-    return elements
+    """Paper collage: a headline, one highlighted figure and strips of paper with the facts, over captions."""
+    tr = _in_turkish(direction, words)
+    captions, st = _captioned(words, duration, person, w, h, max_w, lim_y0, lim_y1, 3)
+    # A body that fills the frame would hide a collage behind it. Without a speaker both layers look the same.
+    layer = "front" if person.get("head_w") else "back"
+    marked = next((k for k in ("price", "target") if direction.get(k)), "")
+    accent = str(direction[marked]).strip() if marked else next((a.text for a in _amounts([str(x["w"]) for x in words]) if not any(x.get("unsure") for x in words[a.first : a.last + 1])), "")
+    facts = _facts(direction, tr, skip={marked})
+    if marked == "price" and direction.get("target"):
+        facts.insert(0, ("target", _caps(_key_name(direction, "target")[:1], tr) + _key_name(direction, "target")[1:], str(direction["target"]).strip()))
+    given = str(direction.get("headline") or "").strip()
+    headline = given or _opening_words(words, 60)
+    strips = [{"label": title, "caption": value} if field == "cards" or not value else {"label": value, "caption": title} for field, title, value in facts]
+    if words and not facts:
+        first = {core.fold_key(_clean(t)) for t in headline.split()}
+        keys = pick_keywords(words, 1.0) or [max(range(len(words)), key=lambda i: len(_clean(words[i]["w"])))]
+        keys = [i for i in keys if core.fold_key(_clean(words[i]["w"])) not in first and not re.search(r"\d", words[i]["w"]) and not words[i].get("unsure")][:4] or keys[:1]
+        strips = [{"label": _caps(_bare(words[i]["w"]), tr), "caption": ""} for i in keys]
+    if not headline and strips:
+        headline = " ".join(filter(None, strips.pop(0).values()))
+    names = [f[0] for f in facts]
+    panels: list[_Panel] = []
+    if headline and strips and _collage(st, layer, headline, accent, strips[:1]):
+        done = 0
+        for scene in _pages(strips, lambda page: _collage(st, layer, headline, accent, page)):
+            count = len(scene["strips"]) if scene else 1
+            fields = [*(["headline"] if given and not done else []), *([marked] if marked and not done else []), *names[done : done + count]]
+            panels.append(_Panel(", ".join(dict.fromkeys(_key_name(direction, k) for k in fields)), scene and {**scene, "id": f"col{len(panels)}"}, main=not done))
+            done += count
+    elif headline or accent:
+        if headline:
+            panels.append(_Panel(_key_name(direction, "headline") if given else "", _title(st, headline), main=True))
+        if marked:
+            label = _LABELS["price"][tr] if marked == "price" else _key_name(direction, marked)
+            panels.append(_Panel(_key_name(direction, marked), _fact(st, label, accent), main=True))
+        panels += _fact_rows(st, direction, facts)
+        if not strips:
+            notes.append("The collage needs something to write on its strips of paper, so only the headline is in the video. Add a line such as: Cards: 1912 = The first tram | 1961 = The last one")
+    elements = _sequence(panels, _closing(st, direction), st, duration, words, notes)
+    _stretch(elements, {"collage_scene"}, duration)
+    if not elements and not words:
+        notes.append("There is no speech and no brief, so there is nothing to show. Add lines such as: Headline: The last tram, Cards: 1912 = The first tram | 1961 = The last one")
+    return elements + captions
+
+
+def _name_bar(st: _Stage, tag: str, speaker: str, role: str, quote: str) -> dict | None:
+    """The bar with the speaker on the left and a sentence on the right, as high as its text needs."""
+    if st.small > 32:
+        return None
+    wide = min(1680.0, st.w)
+    bars = 12 if wide >= 1000 else 5
+    left = 0.34 * (wide - 67) - 25
+    right = wide - 67 - 0.34 * (wide - 67) - 56 - (16 * bars - 6)
+    parts = [_wrap(_glue(t), face, px, room) if t else [] for t, face, px, room in ((tag, "sans", 32, left), (speaker, "black", 40, left), (role, "regular", 32, left), (f"“{quote}”", "serif", 44, right))]
+    if any(p is None for p in parts):
+        return None
+    a, b, c, d = (len(p or []) for p in parts)
+    tall = 51 + max(48 * a + 44 * b + 48 * c, 51 * d, 68)
+    if tall > st.h:
+        return None
+    bar = {"id": "pod0", "type": "podcast_frame", "w": round(wide), "h": tall, "speaker": _glue(speaker), "quote": _glue(quote), "bars": bars}
+    return {**bar, **({"tag": _glue(tag)} if tag else {}), **({"role": _glue(role)} if role else {})}
 
 
 def _podcast_16x9(
@@ -2273,40 +2265,61 @@ def _podcast_16x9(
     lim_y0: float,
     lim_y1: float,
     direction: dict,
+    notes: list[str],
     card: dict | None = None,
 ) -> list[dict]:
-    """16:9 wide editorial podcast/interview preset inside 16:9 safe margins."""
-    x_mid = round(w / 2)
-    bar_w = round(min(1680, max_w / 1.12 - 12))
-    bar_h = 152
-    bar_y = round(lim_y1 - bar_h / 2 - 18)
-    speaker = direction.get("speaker") or (card.get("name") if isinstance(card, dict) else None) or "Featured Speaker"
-    role = direction.get("role") or (card.get("handle") if isinstance(card, dict) else None) or "Studio Session"
-    quote = direction.get("headline") or (" ".join(_bare(wd["w"]) for wd in words[:7]) if words else "Keep every claim tied to evidence.")
-    elements: list[dict] = [
-        {
-            "id": "pod0",
-            "type": "podcast_frame",
-            "layer": "front",
-            "x": x_mid,
-            "y": bar_y,
-            "w": bar_w,
-            "h": bar_h,
-            "tag": "ON AIR",
-            "speaker": speaker[:36],
-            "role": role[:36],
-            "quote": quote[:64],
-            "bars": 12,
-            "t_in": 0.0,
-            "t_out": round(duration, 3),
-            "preset": "popIn",
-        }
-    ]
-    cap_lim_y1 = max(lim_y0 + 120, bar_y - bar_h / 2 - 16)
-    for c in _basic_captions(words, duration, person, w, h, max_w, lim_y0, cap_lim_y1, 4, cap_font_px=42):
-        c["y"] = round(min(c["y"], cap_lim_y1 - 32))
-        elements.append(c)
-    return elements
+    """Interview in a wide frame: a bar with the name of the speaker and the first sentence, under the captions."""
+    tr = _in_turkish(direction, words)
+    card = card if isinstance(card, dict) else {}
+    cap_px = max(42, math.ceil(core.min_text_px(w, h) * 1.4))
+    st = _stage(person, w, h, max_w, person["face_rows"][1] + 4.0, lim_y1 - (2.2 * cap_px if words else 0))
+    st = st._replace(w=max_w / 1.12 - 12)
+    headline, speaker, role = (str(v or "").strip() for v in (direction.get("headline"), direction.get("speaker") or card.get("name"), direction.get("role") or card.get("handle")))
+    names = [_key_name(direction, k) for k in ("speaker", "role", "headline") if direction.get(k)]
+    panels: list[_Panel] = []
+    if speaker or headline:
+        # Without a name the headline takes its place. Without speech it stands where the sentence would be.
+        tag = _caps(headline, tr) if speaker and words else ""
+        quotes = dict.fromkeys(_opening_words(words, n) for n in (90, 60, 40, 24)) if words else [headline] if speaker and headline else []
+        bar = next((el for q in quotes if q and (el := _name_bar(st, tag, speaker or headline, role, q))), None)
+        rows = [(speaker or headline, "black", 72, "#ffffff"), *([(role, "sans", 40, "#e2e8f0")] if role else []), *([(headline, "sans", 40, "#e2e8f0")] if speaker and headline else [])]
+        panels.append(_Panel(", ".join(names), bar or _block(st, rows), main=True))
+    else:
+        notes.append("The brief names no speaker, so the bar with the name is not in the video. Add lines such as: Speaker: Ada Demir, Role: Architect")
+    elements = _sequence(panels, _closing(st, direction), st, duration, words, notes)
+    _stretch(elements, {"podcast_frame", "combo"}, duration)
+    top = lim_y1
+    for e in elements:
+        tall = float(e.get("h") or 0)
+        e["y"] = round(lim_y1 - 0.52 * tall - 12)
+        top = min(top, e["y"] - 0.52 * tall)
+    captions = _basic_captions(words, duration, person, w, h, max_w, lim_y0, top - 12, 4, cap_font_px=cap_px)
+    for c in captions:
+        c["y"] = round(min(c["y"], top - 12 - 0.8 * cap_px))
+    return elements + captions
+
+
+_CONTACT = {"cta", "agent", "phone"}
+_PROPERTY = {"headline", "price", "area", "rooms", "location", "floor", "features", "cards", *_CONTACT}
+_USES = {
+    "ad_pro": {*_PROPERTY, "target", "widgets", *(field for field, _ in _WIDGETS.values())},
+    "realtor_3d": {*_PROPERTY, "callouts"},
+    "vox_collage": {*_PROPERTY, "target"},
+    "podcast_16x9": {"headline", "speaker", "role", *_CONTACT},
+}
+
+
+def _unused(direction: dict, preset: str) -> list[str]:
+    """One sentence about the lines of the brief that this preset has no place for."""
+    given = {k for k, v in direction.items() if v}
+    if not set(direction.get("widgets") or []) & {*_WIDGETS}:
+        given.discard("widgets")
+    fields = [k for k in dict.fromkeys(k for uses in _USES.values() for k in sorted(uses)) if k in given - _USES.get(preset, set())]
+    if not fields:
+        return []
+    names = ", ".join(_key_name(direction, k) for k in fields)
+    others = [name for name, uses in _USES.items() if set(fields) <= uses]
+    return [f"The preset {preset} does not show these lines of the brief: {names}." + (f" These presets do: {', '.join(others)}." if others else "")]
 
 
 def make_plan(
@@ -2412,11 +2425,11 @@ def make_plan(
     elif look == "ad_pro":
         elements = _ad_pro(words, duration, person, w, h, max_w, lim_y0, lim_y1, dir_cfg, warnings)
     elif look == "realtor_3d":
-        elements = _realtor_3d(words, duration, person, w, h, max_w, lim_y0, lim_y1, dir_cfg)
+        elements = _realtor_3d(words, duration, person, w, h, max_w, lim_y0, lim_y1, dir_cfg, warnings)
     elif look == "vox_collage":
-        elements = _vox_collage(words, duration, person, w, h, max_w, lim_y0, lim_y1, dir_cfg)
+        elements = _vox_collage(words, duration, person, w, h, max_w, lim_y0, lim_y1, dir_cfg, warnings)
     elif look == "podcast_16x9":
-        elements = _podcast_16x9(words, duration, person, w, h, max_w, lim_y0, lim_y1, dir_cfg, profile.get("person_card"))
+        elements = _podcast_16x9(words, duration, person, w, h, max_w, lim_y0, lim_y1, dir_cfg, warnings, profile.get("person_card"))
     elif kinetic:
         elements = _kinetic(words, duration, person, (w, h), room, fmt, profile, warnings)
     else:
@@ -2429,6 +2442,8 @@ def make_plan(
             # The captions show the word anyway, so one that cannot be large, or not be seen, is left to them.
             if y is not None and ln["size"] >= 0.06 * min(w, h):
                 elements.append({"id": f"kw{idx}", "type": "word", "layer": "back", "text": ln["text"], "x": round((box[0] + box[2]) / 2), "y": y, "size": ln["size"], "maxWidth": round(box[2] - box[0]), "gradient": PALETTE[idx % len(PALETTE)], "t_in": t, "t_out": t_out, "preset": "popIn", "sync": wi})
+            else:
+                sfx.remove({"kind": "pop", "t": t})
         elements.extend(_basic_captions(words, duration, person, w, h, max_w, lim_y0, lim_y1, words_max))
 
     if faces and look != "luxe":
@@ -2444,6 +2459,9 @@ def make_plan(
                     if abs(c["y"] - p["y"]) < (c_h + p_h):
                         c["y"] = round(min(lim_y1 - c_h, p["y"] + p_h + c_h + 10))
 
+    warnings += _unused(dir_cfg, fmt_name)
+    if not words and not elements:
+        warnings.append(f"The clip has no words and the preset {fmt_name} shows what is said, so the plan has no graphics. For a clip without speech use {', '.join(_USES)} with a brief.")
     _fit_counts(elements, n_frames, fps)
     trans_choice = dir_cfg.get("transition") or profile.get("transition") or fmt.get("transition")
     transitions = []

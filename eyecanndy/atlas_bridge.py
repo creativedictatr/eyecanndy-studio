@@ -343,47 +343,95 @@ def suggest_for_format(fmt: str, path: Path | None = None) -> list[dict]:
     return [by_id[i] for i in ids if i in by_id]
 
 
+_LANGUAGES = {"tr": "tr", "turkish": "tr", "turkce": "tr", "en": "en", "english": "en", "ingilizce": "en"}
+# Every field of the brief with its English spellings, then its Turkish ones. Letters are folded
+# before the look-up, so "Başlık", "BASLIK" and "baslik" are one key.
+_FIELDS: dict[str, tuple[str, str]] = {
+    "format": ("format template", "bicim"),
+    "transition": ("transition", "gecis"),
+    "widgets": ("widgets widget", "bilesenler"),
+    "music": ("music", "muzik"),
+    "language": ("language", "dil"),
+    "speaker": ("speaker", "konusmaci"),
+    "role": ("role", "unvan rol"),
+    "headline": ("headline", "baslik"),
+    "target": ("target revenue", "hedef"),
+    "price": ("price", "fiyat"),
+    "area": ("area m2 sqft", "metrekare alan"),
+    "rooms": ("rooms layout plan", "oda"),
+    "location": ("location district address", "konum semt ilce adres"),
+    "floor": ("floor", "kat"),
+    "features": ("features feature highlights", "ozellikler ozellik"),
+    "cta": ("cta", "iletisim"),
+    "agent": ("agent broker", "danisman"),
+    "phone": ("phone", "telefon"),
+    "cards": ("cards", "kartlar"),
+    "callouts": ("callouts rooms_timeline", "odalar"),
+    "search": ("search", "arama"),
+    "clock": ("clock", "saat"),
+    "chart": ("chart", "grafik"),
+    "chat": ("chat", "sohbet"),
+    "comments": ("comments", "yorumlar"),
+}
+_FIELD_OF = {key: (field, lang) for field, pair in _FIELDS.items() for lang, keys in zip(("en", "tr"), pair, strict=True) for key in keys.split()}
+_PLAIN_LETTERS = str.maketrans("çğöşü²", "cgosu2")
+# "Price: 5", also as a list item or a quote, with spaces before the colon and with bold marks.
+_LINE = re.compile(r"\s*(?:(?:[-+*•>]|\d+[.)])\s+|[-+•>])*(\*\*|__|[*_`])?([^\W_][\w² ]{0,31}?)\s*(?:\1)?\s*:\s*(?:\1)?\s*(.*?)\s*")
+_STAMP = r"(?:\d{1,3}:)?\d{1,4}(?:[.,]\d{1,3})?"
+_STAMP_END = r"\s*(?:s|sn|sec|saniye)?\s*[=:]"
+_CALLOUT = re.compile(rf"(?:^|[,;|])\s*({_STAMP}){_STAMP_END}\s*([^;|]+?)\s*(?=[;|]|,\s*{_STAMP}{_STAMP_END}|$)", re.IGNORECASE)
+
+
+def _field_of(key: str) -> tuple[str, str] | None:
+    return _FIELD_OF.get(core.fold_key(key).translate(_PLAIN_LETTERS).strip("_ ").replace(" ", "_"))
+
+
+def _pair(text: str) -> tuple[str, str]:
+    """"Label = value" or "Label: value"; the colon of 10:30 is part of the value."""
+    m = re.fullmatch(r"(.*?)\s*(?:=|(?<!\d):|:(?!\d))\s*(.*)", text.strip())
+    return (m.group(1), m.group(2)) if m else ("", text.strip())
+
+
+def _split_list(val: str) -> list[str]:
+    """Items between commas, semicolons or bars. The comma inside 3,5 or 1,250 belongs to the number."""
+    return [x for x in re.split(r"\s*(?:[|;]|,(?!\d)|(?<!\d),)\s*", val.strip()) if x]
+
+
 def _parse_cards_spec(val: str) -> list[dict]:
     cards: list[dict] = []
-    for chunk in re.split(r"\s*[|;]\s*", val):
-        part = chunk.strip()
-        if not part:
-            continue
-        badge = ""
-        m_badge = re.search(r"\s*\[([^\]]+)\]\s*$", part)
-        if m_badge:
-            badge = m_badge.group(1).strip()[:18]
-            part = part[: m_badge.start()].strip()
-        if ":" in part:
-            title, value = part.split(":", 1)
-        elif "=" in part:
-            title, value = part.split("=", 1)
-        else:
-            title, value = part, ""
-        title_s = title.strip()[:28]
-        val_s = value.strip()[:24]
-        if not title_s:
-            continue
-        card: dict = {"title": title_s}
-        if val_s:
-            card["value"] = val_s
-        if badge:
-            card["badge"] = badge
-        cards.append(card)
+    for part in filter(None, re.split(r"\s*[|;]\s*", val.strip())):
+        m = re.fullmatch(r"(.*?)\s*\[([^\]]+)\]", part)
+        text, badge = (m.group(1), m.group(2).strip()) if m else (part, "")
+        title, value = _pair(text)
+        if not title:
+            title, value = value, ""
+        if title:
+            cards.append({"title": title} | ({"value": value} if value else {}) | ({"badge": badge} if badge else {}))
     return cards
 
 
-def _parse_callouts_spec(val: str) -> list[dict]:
-    items: list[dict] = []
-    for chunk in re.split(r"\s*[,;|]\s*", val):
-        part = chunk.strip()
-        if not part:
-            continue
-        m_c = re.match(r"^\s*(\d+(?:\.\d+)?)\s*(?:s|sn)?\s*[:=]\s*(.+?)\s*$", part, re.IGNORECASE)
-        if not m_c:
-            continue
-        items.append({"t": round(float(m_c.group(1)), 3), "label": m_c.group(2).strip()[:36]})
-    return sorted(items, key=lambda x: x["t"])
+def _parse_callouts_spec(val: str) -> tuple[list[dict], str]:
+    """Labels with their time in seconds, and the part of the line that has no time."""
+    items = []
+    for m in _CALLOUT.finditer(val):
+        minutes, _, seconds = m.group(1).rpartition(":")
+        items.append({"t": round(int(minutes or 0) * 60 + float(seconds.replace(",", ".")), 3), "label": m.group(2)})
+    return items, _CALLOUT.sub("", val).strip(" ,;|")
+
+
+def _parse_chart_spec(val: str) -> dict | None:
+    parts = _split_list(val)
+    pairs = [_pair(p) for p in parts]
+    bars = [{"label": label, "value": value} for label, value in pairs if label and value]
+    return {"headline": parts[0] if not pairs[0][0] else "", "bars": bars} if bars else None
+
+
+def _parse_messages(field: str, val: str) -> list[dict]:
+    texts = [x for x in re.split(r"\s*\|\s*", val.strip()) if x]
+    if field == "chat":
+        return [{"from": "out" if k % 2 else "in", "text": x} for k, x in enumerate(texts)]
+    pairs = [_pair(x) for x in texts]
+    return [{"user": user, "text": said} if said and len(user.split()) <= 3 else {"user": "", "text": x} for x, (user, said) in zip(texts, pairs, strict=True)]
 
 
 def _all_cues(text: str, aliases: list[tuple[str, str]]) -> list[str]:
@@ -401,84 +449,87 @@ def _first_cue(text: str, aliases: list[tuple[str, str]]) -> str | None:
     return next(iter(_all_cues(text, aliases)), None)
 
 
+def _read_value(field: str, key: str, val: str) -> tuple[object, str]:
+    """The value of one field, empty when it cannot be read, and what was left over of the line."""
+    if field == "format":
+        return _first_cue(val, _FORMAT_ALIASES), ""
+    if field == "transition":
+        return _first_cue(val, _TRANSITION_ALIASES), ""
+    if field == "language":
+        return _LANGUAGES.get(core.fold_key(val).translate(_PLAIN_LETTERS)), ""
+    if field == "widgets":
+        return _all_cues(val, _WIDGET_ALIASES), ", ".join(x for x in _split_list(val) if not _all_cues(x, _WIDGET_ALIASES))
+    if field == "features":
+        return _split_list(val), ""
+    if field == "cards":
+        return _parse_cards_spec(val), ""
+    if field == "callouts":
+        return _parse_callouts_spec(val)
+    if field == "clock":
+        label, value = _pair(val)
+        return {"headline": label or key, "value": value} if value else None, ""
+    if field == "chart":
+        return _parse_chart_spec(val), ""
+    if field in ("chat", "comments"):
+        return _parse_messages(field, val), ""
+    return val, ""
+
+
+def _read_brief(path: Path) -> str:
+    try:
+        return path.read_bytes().decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise UserError(f"{path.name} is not plain text in UTF-8. Save it again from a text editor with the encoding UTF-8.") from None
+    except OSError as exc:
+        raise UserError(f"cannot read the brief {path}: {exc.strerror}") from None
+
+
 def parse_direction(source: str | Path) -> dict:
     """Parse a director brief (`yon.md` path or inline text) into studio overrides.
 
     Only `Key: value` lines count. A preset, transition or widget is never guessed from other
-    words, so "Spring sale" cannot turn into the `ring` preset. Lines whose key or value is not
-    understood come back in `unread`.
+    words, so "Spring sale" cannot turn into the `ring` preset. Lines that are not used come back
+    in `unread`; `keys` holds each field's key as the person wrote it.
     """
-    if isinstance(source, Path) or (isinstance(source, str) and "\n" not in source and len(source) < 260 and Path(source).is_file()):
-        text = Path(source).read_text(encoding="utf-8")
-    else:
-        text = str(source)
+    is_file = isinstance(source, Path) or ("\n" not in source and len(source) < 260 and Path(source).is_file())
+    text = _read_brief(Path(source)) if is_file else str(source).removeprefix("\ufeff")
     text = unicodedata.normalize("NFC", text)  # macOS can store "İ" as two characters
     out: dict = {"notes": [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("#")]}
     unread: list[str] = []
-    for line in text.splitlines():
-        m = re.match(r"^\s*[-*]?\s*([A-Za-z0-9ÇĞİÖŞÜçğıöşü_ ]{2,32}):\s*(.+?)\s*$", line)
+    keys: dict[str, str] = {}
+    used: dict[str, str] = {}
+    langs: set[str] = set()
+    for line in out["notes"]:
+        m = _LINE.fullmatch(line)
         if not m:
+            first = re.search(r"[^\W_][\w²]*", line)
+            if first and _field_of(first.group()):
+                unread.append(line)  # "Price $5": the key is there, the colon is not
             continue
-        key = core.fold_key(m.group(1)).replace(" ", "_")
-        val = m.group(2).strip()
-        if key in ("format", "bicim", "biçim", "template"):
-            fmt = _first_cue(val, _FORMAT_ALIASES)
-            if fmt:
-                out["format"] = fmt
-            else:
-                unread.append(line.strip())
-        elif key in ("transition", "gecis", "geçiş"):
-            tr = _first_cue(val, _TRANSITION_ALIASES)
-            if tr:
-                out["transition"] = tr
-            else:
-                unread.append(line.strip())
-        elif key in ("widgets", "widget", "bilesenler", "bileşenler"):
-            widgets = _all_cues(val, _WIDGET_ALIASES)
-            if widgets:
-                out["widgets"] = widgets
-            else:
-                unread.append(line.strip())
-        elif key in ("music", "muzik", "müzik"):
-            out["music"] = val
-        elif key in ("speaker", "konusmaci", "konuşmaci", "konuşmacı"):
-            out["speaker"] = val
-        elif key in ("role", "unvan", "ünvan", "rol"):
-            out["role"] = val
-        elif key in ("headline", "baslik", "başlik", "başlık"):
-            out["headline"] = val
-        elif key in ("target", "hedef", "revenue"):
-            out["target"] = val
-        elif key in ("price", "fiyat"):
-            out["price"] = val
-        elif key in ("area", "metrekare", "m2", "alan", "sqft"):
-            out["area"] = val
-        elif key in ("rooms", "oda", "layout", "plan"):
-            out["rooms"] = val
-        elif key in ("location", "konum", "district", "semt", "ilce", "ilçe"):
-            out["location"] = val
-        elif key in ("floor", "kat"):
-            out["floor"] = val
-        elif key in ("feature", "features", "ozellik", "özellik", "ozellikler", "özellikler", "highlights"):
-            feats = [x.strip() for x in re.split(r"\s*[,|;]\s*", val) if x.strip()]
-            if feats:
-                out["features"] = feats
-        elif key in ("cta", "iletisim", "iletişim"):
-            out["cta"] = val
-        elif key in ("agent", "danisman", "danişman", "danışman", "broker"):
-            out["agent"] = val
-        elif key in ("phone", "telefon"):
-            out["phone"] = val
-        elif key in ("cards", "kartlar"):
-            cards = _parse_cards_spec(val)
-            if cards:
-                out["cards"] = cards
-        elif key in ("callouts", "odalar", "rooms_timeline"):
-            callouts = _parse_callouts_spec(val)
-            if callouts:
-                out["callouts"] = callouts
-        else:
-            unread.append(line.strip())
+        mark, key, val = m.group(1) or "", m.group(2).strip("_ "), m.group(3)
+        val = re.sub(r"^(\*\*|__|`)(.+)\1$", r"\2", val)
+        if mark and val.count(mark) % 2:  # "**Price: $5**" closes its mark after the value
+            val = val.removesuffix(mark)
+        if not val:
+            continue
+        field, lang = _field_of(key) or ("", "")
+        got, rest = _read_value(field, key, val) if field else (None, "")
+        if not got:
+            unread.append(line)
+            continue
+        if rest:
+            unread.append(f"{key}: {rest}")
+        if isinstance(got, list) and field in out:
+            got = out[field] + got
+        elif field in out:
+            unread.append(used[field])
+        out[field] = sorted(got, key=lambda c: c["t"]) if field == "callouts" else got
+        keys[field], used[field] = key, line
+        langs.add(lang)
+    if keys:
+        out["keys"] = keys
+    if "tr" in langs:
+        out.setdefault("language", "tr")
     if unread:
         out["unread"] = unread
     return out

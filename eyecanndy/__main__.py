@@ -126,7 +126,10 @@ def _cmd_stills(argv: list[str]) -> int:
     ap.add_argument("out", type=Path)
     ap.add_argument("--times", default="0.2", help="comma-separated seconds (renders contact batch if >1)")
     a = ap.parse_args(argv)
-    ts = [float(x) for x in a.times.split(",") if x.strip()]
+    try:
+        ts = [float(x) for x in a.times.split(",") if x.strip()]
+    except ValueError:
+        raise UserError(f"--times takes seconds separated by commas, for example 0.5,1.2, not {a.times}") from None
     if len(ts) == 1:
         print(still.still(a.work, a.plan, ts[0], a.out))
     else:

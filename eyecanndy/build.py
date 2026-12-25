@@ -16,7 +16,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops
 
-from eyecanndy import core, music, station
+from eyecanndy import core, media, music, station
 
 HERE = Path(__file__).resolve().parent
 FLASH_SCREEN = HERE / "flash_screen.py"
@@ -477,15 +477,7 @@ def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | No
     no_audio = not rec["has_speech"] and bed is None and not plan.get("sfx")
     if no_audio:
         rec["loudnorm_passes"], rec["loudness_mode"] = 0, "silent_no_audio"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
-            [
-                "ffmpeg", "-v", "error", "-y", "-framerate", str(fps), "-i", str(outd / "%05d.png"),
-                "-c:v", "libx264", "-crf", "16", "-preset", "slow", "-pix_fmt", "yuv420p", "-an",
-                str(out),
-            ],
-            check=True,
-        )
+        sound_in, sound_out = [], ["-an"]
     else:
         if rec["has_speech"] and bed is not None:
             audio_in = ["-i", str(speech), "-i", str(sfx_wav), "-i", str(bed)]
@@ -510,16 +502,17 @@ def build(work: Path, plan_path: Path, out: Path, *, require_approval: Path | No
             mix = "[1:a]anull"
 
         norm, rec["loudnorm_passes"], rec["loudness_mode"] = normalize(audio_in, mix, plan["duration"])
-        out.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
-            [
-                "ffmpeg", "-v", "error", "-y", "-framerate", str(fps), "-i", str(outd / "%05d.png"), *audio_in,
-                "-filter_complex", f"{mix},{norm}[a]", "-map", "0:v", "-map", "[a]", "-c:v", "libx264",
-                "-crf", "16", "-preset", "slow", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-                "-shortest", str(out),
-            ],
-            check=True,
-        )
+        sound_in = [*audio_in, "-filter_complex", f"{mix},{norm}[a]", "-map", "0:v", "-map", "[a]"]
+        sound_out = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest"]
+    out.parent.mkdir(parents=True, exist_ok=True)
+    media.run_ok(
+        [
+            "ffmpeg", "-v", "error", "-y", "-framerate", str(fps), "-i", core.numbered(outd), *sound_in,
+            "-vf", f"scale=out_color_matrix=bt709:out_range=tv:{core.EXACT_COLOURS},format=yuv420p", "-c:v", "libx264", "-crf", "16", "-preset", "slow",
+            *media.H264_COMPAT, *media.BT709_TAGS, *sound_out, media.arg(out),
+        ],
+        f"writing {out.name}",
+    )
 
     probe_out = _run(
         ["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(out)]

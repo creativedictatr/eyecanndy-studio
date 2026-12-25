@@ -306,6 +306,16 @@ def composite(base: Image.Image, back: Image.Image, front: Image.Image, matte: I
     return Image.alpha_composite(cur, front.convert("RGBA")).convert("RGB")
 
 
+# FFmpeg's quick colour conversion rounds down, and footage goes through three conversions on its way to the finished
+# video: together they darken it by three to four levels. With these flags it stays below one.
+EXACT_COLOURS = "flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp"
+
+
+def numbered(folder: Path) -> str:
+    """The frames 00001.png, 00002.png ... of a folder, as FFmpeg names them. A percent sign in the folder's own name stays a percent sign."""
+    return str(Path(folder).absolute()).replace("%", "%%") + "/%05d.png"
+
+
 def _mask(img: Image.Image, thr: int = 127) -> Image.Image:
     return img.convert("L").point(lambda v: 255 if v > thr else 0)
 

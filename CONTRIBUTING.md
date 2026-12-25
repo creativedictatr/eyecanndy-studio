@@ -36,7 +36,7 @@ If Chromium is not installed locally, you can run the core/QC test subset first:
 pytest -q \
   tests/test_atlas_and_studio.py \
   tests/test_autoplan_formats.py \
-  tests/test_frameops_contract.py \
+  tests/test_atlas_contract.py \
   tests/test_public_hygiene.py \
   tests/test_qc_cli.py \
   tests/test_rea_and_parity.py \

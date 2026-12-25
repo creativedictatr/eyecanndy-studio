@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import math
+import os
 import time
 import urllib.request
 from pathlib import Path
@@ -13,6 +15,7 @@ from pathlib import Path
 from PIL import Image
 
 from eyecanndy import station
+from eyecanndy.errors import UserError
 
 MODEL = "face_detection_yunet_2023mar.onnx"
 MODEL_SHA256 = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
@@ -42,25 +45,33 @@ def model_state() -> str:
 
 
 def fetch(urlopen=None) -> dict:
-    """Download pinned YuNet weights if not already present and verified."""
+    """Download the pinned YuNet weights unless a verified copy is there. Nothing but the expected file is ever saved."""
     if model_state() == "ok":
         return {"state": "ok", "fetched": False, "model": MODEL, "path": str(model_path())}
+    again = "Run `eyecanndy fetch-faces` again. Until then captions work, but cannot keep off faces."
     try:
         with (urlopen or urllib.request.urlopen)(MODEL_URL, timeout=60) as answer:
+            announced = int(answer.headers.get("Content-Length") or 0)
             data = answer.read(MODEL_MAX_BYTES + 1)
-    except OSError as err:
-        return {"state": model_state(), "fetched": False, "reason": f"not fetched: {err}"}
-    if len(data) > MODEL_MAX_BYTES or hashlib.sha256(data).hexdigest() != MODEL_SHA256:
-        return {
-            "state": model_state(),
-            "fetched": False,
-            "reason": "offered bytes do not match pinned sha256; nothing written",
-        }
+    except (OSError, ValueError, http.client.HTTPException) as err:
+        why = str(err) if isinstance(err, OSError) else f"{type(err).__name__}: {err}"
+        why = " ".join("".join(c if c.isprintable() else " " for c in why).split())  # a garbled answer is quoted by http.client
+        raise UserError(f"the face finder could not be downloaded: {why}. {again}") from err
+    if len(data) < announced <= MODEL_MAX_BYTES:
+        raise UserError(f"the download stopped after {len(data)} of {announced} bytes. {again}")
+    if hashlib.sha256(data).hexdigest() != MODEL_SHA256:
+        raise UserError(
+            f"the answer is not the expected file (its SHA-256 differs), so nothing was saved. The sign-in page of a hotel or company network can cause this. {again}"
+        )
     p = station.CONFIG.parent / "models" / MODEL
-    p.parent.mkdir(parents=True, exist_ok=True)
-    part = p.with_name(p.name + ".part")
-    part.write_bytes(data)
-    part.replace(p)
+    part = p.with_name(f"{p.name}.{os.getpid()}.part")
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        part.write_bytes(data)
+        part.replace(p)
+    except OSError as err:
+        part.unlink(missing_ok=True)
+        raise UserError(f"the face finder cannot be saved to {p}: {err.strerror or err}") from err
     return {"state": "ok", "fetched": True, "model": MODEL, "path": str(p)}
 
 
@@ -146,10 +157,10 @@ def measure(work: Path) -> dict:
     target.unlink(missing_ok=True)
     p = model_path()
     if not p.is_file():
-        return {"measured": False, "reason": f"no face detector weights ({MODEL}); run fetch"}
+        return {"measured": False, "reason": "the face finder is not installed; run `eyecanndy fetch-faces`"}
     data = p.read_bytes()
     if hashlib.sha256(data).hexdigest() != MODEL_SHA256:
-        return {"measured": False, "reason": "weights sha256 mismatch; not loaded"}
+        return {"measured": False, "reason": "the face finder file is damaged; run `eyecanndy fetch-faces`"}
     files = sorted((work / "frames").glob("*.png"))
     if not files:
         return {"measured": False, "reason": "no frames to read"}
@@ -200,7 +211,13 @@ def ensure(work: Path) -> dict:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("fetch", help="download pinned YuNet model weights")
+    sub.add_parser(
+        "fetch",
+        prog="eyecanndy fetch-faces",
+        help="download pinned YuNet model weights",
+        description=f"Download the face finder (233 KB, checked against its SHA-256) to {station.CONFIG.parent / 'models'}. "
+        "It lets captions and overlays keep off faces.".replace("%", "%%"),
+    )
     f = sub.add_parser("find", help="WORKDIR/frames/*.png -> WORKDIR/faces.json")
     f.add_argument("work", type=Path)
     a = ap.parse_args(argv)

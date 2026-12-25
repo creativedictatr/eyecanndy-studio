@@ -136,6 +136,7 @@ TYPE = {
     "serif": ("PlayfairDisplay-Italic.ttf", -0.01),
     "word": ("Poppins-Black.ttf", 0.0),
     "caption": ("Poppins-Light.ttf", 0.0),
+    "regular": ("Poppins-Regular.ttf", 0.0),
     "plain": ("Poppins-ExtraBold.ttf", 0.0),
 }
 
@@ -751,6 +752,16 @@ def _font(name: str) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(str(FONT_DIR / TYPE[name][0]), 1000, layout_engine=ImageFont.Layout.BASIC)
 
 
+@functools.lru_cache(maxsize=4096)
+def _borrowed(c: str, font: str) -> float:
+    """What a letter the font does not have is wider than its empty box, in thousandths of the type size.
+    Another font of the machine draws it, so the widest usual form is taken."""
+    face = _font(font)
+    if (face.getbbox(c), face.getlength(c)) != (face.getbbox("\uffff"), face.getlength("\uffff")):
+        return 0.0
+    return (1250 if unicodedata.east_asian_width(c) in "WF" else 900) - face.getlength(c)
+
+
 @functools.cache
 def _ink(text: str, font: str) -> tuple[float, float, float]:
     """How the page draws a line, per pixel of type size: its width, and its reach above and below the middle of its row."""
@@ -759,9 +770,7 @@ def _ink(text: str, font: str) -> tuple[float, float, float]:
     ascent, descent = face.getmetrics()
     base = (ascent - descent) / 2
     left, top, right, bottom = face.getbbox(text, anchor="ls")
-    absent = face.getbbox("\uffff"), face.getlength("\uffff")
-    # A letter the font does not have is drawn by another font of the machine: take its widest usual form.
-    other = sum((1250 if unicodedata.east_asian_width(c) in "WF" else 900) - absent[1] for c in text if (face.getbbox(c), face.getlength(c)) == absent)
+    other = sum(_borrowed(c, font) for c in text)
     half = (face.getlength(text) + len(text) * spacing + other) / 2
     reach = max(half - left, right + other + (len(text) - 1) * spacing - half)
     return 2 * reach / 1000, (-top - base) / 1000, (bottom + base) / 1000
@@ -1556,25 +1565,11 @@ def _amounts(texts: list[str]) -> list[_Amount]:
     return out
 
 
-_FACES = {"black": "Poppins-Black", "sans": "Poppins-ExtraBold", "regular": "Poppins-Regular", "light": "Poppins-Light", "serif": "PlayfairDisplay-Italic"}
-
-
-@functools.cache
-def _typeface(face: str) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype(str(Path(__file__).with_name("fonts") / f"{_FACES[face]}.ttf"), 200)
-
-
 @functools.lru_cache(maxsize=4096)
-def _borrowed(c: str, face: str) -> bool:
-    """Whether the bundled font has no such letter, so that the browser takes it from another font."""
-    return not c.isspace() and bytes(_typeface(face).getmask(c)) == bytes(_typeface(face).getmask("\uffff"))
-
-
-@functools.lru_cache(maxsize=4096)
-def _text_w(text: str, face: str, size: float) -> float:
-    """Width of one line in px, with 3 % to spare because the browser sets letters a little differently."""
-    own = "".join(c for c in text if not _borrowed(c, face))
-    return (_typeface(face).getlength(own) / 200 + 1.25 * (len(text) - len(own))) * size * 1.03
+def _text_w(text: str, font: str, size: float) -> float:
+    """Room that one line of plain text takes in a box, with 3 % to spare because browsers set letters a little differently."""
+    text = unicodedata.normalize("NFC", text)
+    return (_font(font).getlength(text) + sum(_borrowed(c, font) for c in text)) / 1000 * size * 1.03
 
 
 def _glue(text: str) -> str:
@@ -1692,7 +1687,7 @@ def _rows(st: _Stage, rows: list[tuple[str, str]], sizes: list[tuple[str, float,
         return None
     tall = 82 * len(rows) - 14
     if st.small > 34 or tall > st.h or any(_text_w(text, "sans", 34) + 97 > st.w for text, _ in rows):
-        return _block(st, [(text if cta else f"• {text}", *size) for (text, _), size in zip(rows, sizes, strict=True)])
+        return _block(st, [(text if cta or len(rows) == 1 else f"• {text}", *size) for (text, _), size in zip(rows, sizes, strict=True)])
     if len(rows) == 1:
         return {"type": "pill", "text": rows[0][0], "icon": rows[0][1], "h": tall}
     return {"type": "pills", "items": [{"text": text, "icon": icon, **({"cta": True} if cta and not k else {})} for k, (text, icon) in enumerate(rows)], "h": tall}

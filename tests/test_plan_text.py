@@ -1,0 +1,186 @@
+"""Text presets: what a viewer can read, measured on real stills of the graphics page."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+from PIL import Image, ImageChops, ImageDraw
+
+from eyecanndy import autoplan, core, station
+
+HERE = Path(autoplan.__file__).resolve().parent
+PROFILE = json.loads((HERE / "styles" / "profile.json").read_text(encoding="utf-8"))
+PRESETS = ("fast", "story", "tutorial", "news", "kinetic", "glow", "ring", "luxe")
+SIZES = [(1080, 1920), (1080, 1350), (1080, 1080), (1920, 1080)]
+SPEECH = {
+    "en": (
+        "Congratulations, you found the best kitchen in Brooklyn. We never charge extra for installation. "
+        "It opens March 12th at 9 AM. Internationalization brought us 1,299 customers. Call us today."
+    ),
+    "tr": (
+        "Merhaba, sürdürülebilirlik bizim için çok önemli. Bu daire gerçekten muhteşem görünüyor bugün. "
+        "Fiyatı 4.250.000 TL. Açılış 12 Mart günü. Çekoslovakyalılaştıramadıklarımızdan mısınız?"
+    ),
+}
+TIMES = {"t", "t0", "t_in", "t_out", "t_mark", "outline_at", "strike_at", "click_at"}
+
+
+def said(text: str, start: float = 0.15, pace: float = 1.0) -> list[dict]:
+    """The words with natural times: long words take longer, and a pause follows a sentence."""
+    out, t = [], start
+    for token in text.split():
+        length = pace * max(0.14, 0.055 * len(token) + 0.06)
+        out.append({"w": token, "t0": round(t, 3), "t1": round(t + length, 3)})
+        t += length + 0.02 + (0.28 if token[-1] in ".!?" else 0.12 if token[-1] in ",;:" else 0.0)
+    return out
+
+
+def speaker(size: tuple[int, int]) -> dict:
+    w, h = size
+    return {"head_top": round(0.18 * h), "bottom": round(0.95 * h), "cx": round(0.5 * w), "face_rows": [round(0.2 * h), round(0.42 * h)], "probe": round(0.28 * h)}
+
+
+def outline(size: tuple[int, int]) -> Image.Image:
+    """A head and shoulders where speaker() says they are."""
+    who, half = speaker(size), 0.125 * min(size)
+    chin, cx = who["face_rows"][1], who["cx"]
+    m = Image.new("L", size, 0)
+    d = ImageDraw.Draw(m)
+    d.ellipse([cx - half, who["head_top"], cx + half, chin], fill=255)
+    d.rounded_rectangle([cx - 2.2 * half, chin, cx + 2.2 * half, size[1]], radius=60, fill=255)
+    return m
+
+
+def plan(preset: str, words: list[dict], size: tuple[int, int] = (1080, 1920), fps: float = 30.0, tail: float = 0.4, person: dict | None = None, profile: dict | None = None, **kw) -> dict:
+    n = round((words[-1]["t1"] + tail) * fps)
+    return autoplan.make_plan(words, n, fps, size, person or speaker(size), {**PROFILE, "format": preset, "year": 2026, **(profile or {})}, **kw)
+
+
+def rows(e: dict) -> list[tuple[str, float, float]]:
+    """(text, type size, time) of everything written in an element."""
+    if e["type"] == "lead":
+        return [(" ".join(x["w"] for x in e["words"]), e["size"], max(x["t0"] for x in e["words"]))]
+    if e["type"] == "ring":
+        return [(x["text"], e["size"], x["t"]) for x in e["words"]]
+    if e["type"] in ("word", "pill"):
+        return [(e["text"], e.get("size", 34), e["t_in"])]
+    return [(x["text"], x.get("size", 34), x["t"]) for x in e.get("lines", []) + e.get("items", [])]
+
+
+def moments(p: dict) -> list[float]:
+    """When every large text and the widest caption are fully on screen, and the largest one while it leaves."""
+    texts = sorted((e for e in p["elements"] if rows(e)), key=lambda e: -max(len(t) * s for t, s, _ in rows(e)))
+    texts = [e for e in texts if e["type"] != "lead"] + [e for e in texts if e["type"] == "lead"][:1]
+    at = [min(max(t for _, _, t in rows(e)) + 0.14, e["t_out"] - 0.02) for e in texts if e["type"] != "ring"]
+    at += [e["t_out"] - 0.12 for e in texts[:1]]
+    at += [e["t_in"] + q * (e["t_out"] - e["t_in"]) for e in texts if e["type"] == "ring" for q in (0.2, 0.4, 0.6, 0.8)]
+    return sorted({round(max(0.0, t), 3) for t in at})
+
+
+def later(node, dt: float):
+    """The same element, moved in time."""
+    if isinstance(node, list):
+        return [later(x, dt) for x in node]
+    if isinstance(node, dict):
+        return {k: round(v + dt, 4) if k in TIMES and isinstance(v, (int, float)) else later(v, dt) for k, v in node.items()}
+    return node
+
+
+def draw(jobs: list[tuple[dict, list[float]]], out: Path) -> Iterator[tuple[dict, float, Image.Image, Image.Image]]:
+    """(plan, time, back layer, front layer) for several plans of one size, drawn in one run of the browser."""
+    elements, times, at = [], [], 0.0
+    for n, (p, ts) in enumerate(jobs):
+        elements += [{**later(e, at), "id": f"p{n}_{e['id']}"} for e in p["elements"]]
+        times += [round(at + t, 4) for t in ts]
+        at += p["duration"] + 1.0
+    first = jobs[0][0]
+    out.mkdir(parents=True, exist_ok=True)
+    page = {**first, "elements": elements, "duration": at, "n_frames": round(at * first["fps"]), "track": []}
+    (out / "plan.json").write_text(json.dumps(page), encoding="utf-8")
+    cmd = ["node", str(HERE / "render.js"), str(out / "plan.json"), str(out), "back,front", "--times=" + ",".join(map(str, times))]
+    r = subprocess.run(cmd, check=False, capture_output=True, text=True, cwd=HERE, env=station.node_env(HERE))
+    assert r.returncode == 0, r.stderr[-1500:]
+    for k, (p, t) in enumerate(((p, t) for p, ts in jobs for t in ts), 1):
+        yield p, t, Image.open(out / "back" / f"{k:05d}.png").convert("RGBA"), Image.open(out / "front" / f"{k:05d}.png").convert("RGBA")
+
+
+def ink(alpha: Image.Image) -> int:
+    return core._count(core._mask(alpha))
+
+
+def bands(e: dict) -> Iterator[tuple[str, int, int]]:
+    """(text, top, bottom) of every row of an element."""
+    if e["type"] == "word":
+        yield e["text"], round(e["y"] - e["size"] / 2), round(e["y"] + e["size"] / 2)
+        return
+    tall = [0.96 * ln["size"] + 4 for ln in e["lines"]]
+    y = e["y"] - (sum(tall) + 4 * (len(tall) - 1)) / 2
+    for ln, one in zip(e["lines"], tall, strict=True):
+        yield ln["text"], round(y), round(y + one)
+        y += one + 4
+
+
+def measure(size: tuple[int, int], out: Path) -> dict:
+    """Everything the tests below ask about one frame size: numbers only, so the pictures need not stay in memory."""
+    who = outline(size)
+    found: dict = {"outside": [], "hidden": []}
+    jobs = [(p, moments(p)) for preset in PRESETS for text in SPEECH.values() for p in [plan(preset, said(text), size)]]
+    for p, t, back, front in draw(jobs, out):
+        back, front = back.getchannel("A"), front.getchannel("A")
+        on = [e for e in p["elements"] if e["t_in"] <= t < e["t_out"]]
+        px = core.outside_safe(core.camera_alpha(ImageChops.lighter(back, front), p["camera"], t), tuple(p["qa"]["safe"]))
+        if px:
+            found["outside"].append((p["format"], t, px, [r[0] for e in on for r in rows(e)]))
+        seen = ImageChops.subtract(back, who)
+        for e in (e for e in on if e["layer"] == "back" and e["type"] in ("word", "combo")):
+            for text, top, bottom in bands(e):
+                box = (0, max(0, top), size[0], min(size[1], bottom))
+                whole = ink(back.crop(box))
+                if whole and ink(seen.crop(box)) < 0.4 * whole:
+                    found["hidden"].append((p["format"], t, text))
+    return found
+
+
+@pytest.fixture(scope="module")
+def shots(tmp_path_factory) -> dict:
+    root = tmp_path_factory.mktemp("stills")
+    with ThreadPoolExecutor(len(SIZES)) as pool:
+        return dict(zip(SIZES, pool.map(lambda s: measure(s, root / f"{s[0]}x{s[1]}"), SIZES), strict=True))
+
+
+by_size = pytest.mark.parametrize("size", SIZES, ids=lambda s: f"{s[0]}x{s[1]}")
+
+
+@by_size
+def test_no_letter_leaves_the_safe_area(shots, size) -> None:
+    assert shots[size]["outside"] == []
+
+
+@by_size
+def test_what_stands_behind_the_speaker_can_still_be_read(shots, size) -> None:
+    """Of every line behind the speaker, at least two fifths are seen beside the head."""
+    assert shots[size]["hidden"] == []
+
+
+def test_the_repair_step_only_makes_things_smaller() -> None:
+    """Text that leaves the safe area is not helped by larger type, not even when it is already below the readable size."""
+    p = {
+        "size": [1080, 1920],
+        "elements": [
+            {"id": "a", "type": "lead", "size": 28, "y": 900, "words": []},
+            {"id": "b", "type": "word", "size": 26, "maxWidth": 400, "y": 400},
+            {"id": "c", "type": "combo", "maxWidth": 900, "lines": [{"size": 24}, {"size": 200}]},
+            {"id": "d", "type": "ring", "radius": 100},
+            {"id": "e", "type": "ad_widget", "w": 200, "h": 100},
+        ],
+    }
+    new = autoplan.repair(p, {"gates": {"inside_safe": "FAIL"}, "text": {"required_px": 30.0}})
+    for was, now in zip(p["elements"], new["elements"], strict=True):
+        for key in ("size", "maxWidth", "radius", "w", "h"):
+            assert now.get(key, 0) <= was.get(key, 0), (was["id"], key)
+    assert [ln["size"] for ln in new["elements"][2]["lines"]] == [24, 176]

@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from PIL import ImageFont
+
 from eyecanndy import atlas_bridge, autocut, autoplan, core
 
+POPPINS_BLACK = Path(autoplan.__file__).resolve().parent / "fonts" / "Poppins-Black.ttf"
 SAMPLE_WORDS = [
     {"w": "Welcome", "t0": 0.1, "t1": 0.35},
     {"w": "to", "t0": 0.36, "t1": 0.45},
@@ -160,7 +165,7 @@ def test_story_long_keyword_fits_safe_width_and_repair_shrinks_word_size() -> No
     assert kws
     for kw in kws:
         assert kw["size"] < round(0.16 * min(size))
-        assert len(kw["text"]) * kw["size"] * 0.84 <= kw["maxWidth"] + 16
+        assert ImageFont.truetype(str(POPPINS_BLACK), kw["size"]).getlength(kw["text"]) <= kw["maxWidth"]
         half_h = kw["size"] * 0.62 + 12.0
         assert not (pip_box[1] < kw["y"] + half_h and kw["y"] - half_h < pip_box[3]), f"{kw['id']} overlaps PIP face"
 

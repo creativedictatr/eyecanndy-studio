@@ -335,5 +335,5 @@ def test_realtor_silence_phone_cta_mixed_resolutions_and_manifest_hygiene(tmp_pa
     )
     plan_phone = autoplan.make_plan([], 150, 30.0, (1080, 1920), person, {"format": "realtor_3d"}, direction=long_dir)
     cta_pill = next(e for e in plan_phone["elements"] if e["id"] == "cta_pill")
-    assert cta_pill["text"].endswith(phone), cta_pill["text"]
-    assert len(cta_pill["text"]) <= 58
+    assert cta_pill["items"][-1]["text"] == phone, "the phone has a row of its own and is never cut"
+    assert "Aegean Estates Group" in " ".join(i["text"] for i in cta_pill["items"])

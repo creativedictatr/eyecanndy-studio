@@ -10,6 +10,8 @@ import re
 from pathlib import Path
 
 import pytest
+from PIL import ImageChops
+from test_plan_text import draw
 
 from eyecanndy import atlas_bridge, autoplan, core
 from eyecanndy.errors import UserError
@@ -315,3 +317,207 @@ def test_the_first_words_are_set_in_turkish_capitals_and_never_cut() -> None:
     words = [{**w, "t0": w["t0"] + 1.5, "t1": w["t1"] + 1.5} for w in spoken("Hello there my friends")]
     late = autoplan.make_plan(words, 270, 30.0, (1080, 1920), {"head_top": 346, "bottom": 1824, "cx": 540, "face_rows": [384, 806], "probe": 538}, {}, explicit={"format": "ad_pro"})
     assert [r for r in core.sync_table(late["elements"], words, 30.0) if not r["ok"]] == [], "a clip that starts with silence is in time too"
+
+
+# --- realtor_3d -----------------------------------------------------------------------------
+
+LISTING = {
+    "en": "Headline: Sea-view terrace residence in the old harbour district\nPrice: $1,250,000 (negotiable)\nArea: 145 m²\nRooms: 3+1\nLocation: Urla, close to the marina\nFloor: Garden duplex\nFeatures: Smart home, Terrace\nCTA: Book a private viewing\nAgent: Harbour Homes\nPhone: +90 555 000 0000",
+    "tr": "Başlık: Deniz manzaralı yenilenmiş 3+1 daire Kadıköy\nFiyat: 12.500.000 TL (pazarlık payı vardır)\nMetrekare: 145 m²\nOda: 3+1\nKonum: Kadıköy, İstanbul\nKat: Bahçe dubleksi\nÖzellikler: Akıllı ev, Teras\nCTA: Hemen randevu alın\nDanışman: Moda Emlak\nTelefon: +90 555 000 0000",
+}
+WANTED = {
+    "en": ["Sea-view terrace residence in the old harbour district", "$1,250,000 (negotiable)", "145 m²", "3+1", "Urla, close to the marina", "Garden duplex", "Smart home", "Terrace", "Book a private viewing", "Harbour Homes", "+90 555 000 0000"],
+    "tr": ["Deniz manzaralı yenilenmiş 3+1 daire Kadıköy", "12.500.000 TL (pazarlık payı vardır)", "145 m²", "3+1", "Kadıköy, İstanbul", "Bahçe dubleksi", "Akıllı ev", "Teras", "Hemen randevu alın", "Moda Emlak", "+90 555 000 0000"],
+}
+TOUR = {"en": "This bright home has a terrace with a sea view. Come and see it with your own eyes.", "tr": "Bu aydınlık evin denize bakan bir terası var. Gelin ve kendi gözünüzle görün."}
+BUILT = {"rib0", "orb0", "col0", "col1", "pod0"}
+
+
+def flat(plan: dict) -> str:
+    return re.sub(r"[ |]+", " ", shown(plan))
+
+
+def in_turn(plan: dict) -> None:
+    """The panels share one place, so they follow each other. Room names have a lane of their own above them."""
+    for lane in ([e for e in panels(plan) if e["id"].startswith("room_")], [e for e in panels(plan) if not e["id"].startswith("room_")]):
+        for a, b in itertools.pairwise(lane):
+            assert a["t_out"] <= b["t_in"], (a["id"], b["id"])
+
+
+@pytest.mark.parametrize("size", SIZES)
+@pytest.mark.parametrize("language", ["en", "tr"])
+@pytest.mark.parametrize("talk", [False, True])
+def test_realtor_shows_the_whole_listing(size, language, talk) -> None:
+    plan = plan_for("realtor_3d", LISTING[language], TOUR[language] if talk else "", seconds=24, size=size)
+    for want in WANTED[language]:
+        assert want in flat(plan), (want, shown(plan))
+    assert "warnings" not in plan
+    in_turn(plan)
+
+
+def test_realtor_uses_the_language_of_the_listing_and_adds_no_claims() -> None:
+    deck = next(e for e in plan_for("realtor_3d", LISTING["tr"], seconds=24)["elements"] if e["type"] == "orbit_cards")
+    assert [c["title"] for c in deck["cards"]] == ["Fiyat", "Alan", "Oda", "Konum"]
+    assert not any("badge" in c or "sub" in c for c in deck["cards"])
+    forced = plan_for("realtor_3d", "Language: tr\nPrice: $5\nArea: 90 m²", seconds=8)
+    assert "Fiyat" in shown(forced) and "Price" not in shown(forced)
+    own = plan_for("realtor_3d", "Cards: Price = $5 [Reduced] | Lot = 500 m²", seconds=8)
+    assert "Reduced" in shown(own) and [c["title"] for c in next(e for e in own["elements"] if e["type"] == "orbit_cards")["cards"]] == ["Price", "Lot"]
+
+
+def test_every_card_comes_to_the_front_once() -> None:
+    deck = next(e for e in plan_for("realtor_3d", LISTING["en"], seconds=24)["elements"] if e["type"] == "orbit_cards")
+    n, seconds = len(deck["cards"]), deck["t_out"] - deck["t_in"]
+    for k in range(n):
+        turned = -deck["speed"] * seconds
+        assert 0 <= 2 * 3.14159 * k / n <= turned < 2 * 3.1416, (k, turned)
+    assert seconds >= 0.9 * n
+
+
+def test_realtor_names_what_does_not_fit_and_keeps_the_phone() -> None:
+    plan = plan_for("realtor_3d", LISTING["en"], seconds=5)
+    assert "+90 555 000 0000" in flat(plan)
+    lost = [name for name, probe in (("Location", "Urla"), ("Floor", "duplex"), ("Features", "Smart home")) if probe not in flat(plan)]
+    assert lost and all(name in notes(plan) for name in lost), notes(plan)
+    many = LISTING["en"].replace("Smart home, Terrace", "Smart home, Terrace, Parking")
+    assert [notes(plan_for("realtor_3d", many, seconds=s)).count("Features") for s in (5, 6, 7)] == [1, 1, 1], "a line is named once"
+
+
+def test_realtor_room_names_are_whole_and_late_ones_are_named() -> None:
+    long = "Living room with the open kitchen and the terrace"
+    plan = plan_for("realtor_3d", f"Headline: Two homes\nCallouts: 0.4=Hall; 1.5={long}; 4=Bath; 4.2=Garden; 60=Roof", seconds=8)
+    rooms = {e["id"]: flat({"elements": [e]}) for e in plan["elements"] if e["id"].startswith("room_")}
+    assert rooms["room_0"] == "Hall" and rooms["room_1"] == long and rooms["room_3"] == "Garden"
+    assert "4=Bath" in notes(plan) and "60=Roof" in notes(plan) and "room_4" not in rooms
+    in_turn(plan)
+
+
+def test_realtor_without_anything_claims_nothing_and_says_what_to_add() -> None:
+    plan = plan_for("realtor_3d", seconds=4)
+    assert not re.search(r"\d", shown(plan)) and "Price:" in notes(plan) and "Phone:" in notes(plan)
+
+
+def test_realtor_cards_take_what_was_said() -> None:
+    plan = plan_for("realtor_3d", said="Bu daire 145 m² ve 3+1 fiyatı 4.250.000 TL olarak belirlendi. Bizi hemen arayın.")
+    deck = next(e for e in plan["elements"] if e["type"] == "orbit_cards")
+    assert {c["title"]: c["value"].replace("\u00a0", " ") for c in deck["cards"]} == {"Fiyat": "4.250.000 TL", "Alan": "145 m²", "Oda": "3+1"}
+
+
+# --- vox_collage ----------------------------------------------------------------------------
+
+HISTORY = "Headline: The last tram of the city\nPrice: $4.50\nCards: 1912 = The first tram | 1961 = The last one | Fare = 25 kuruş | Line 34 = Beşiktaş to Fatih | Depot = Closed\nCTA: Read the story"
+
+
+@pytest.mark.parametrize("size", SIZES)
+@pytest.mark.parametrize("said", ["", "We found the old city records in a basement. Nobody had opened them since then."])
+def test_the_collage_shows_the_whole_brief(size, said) -> None:
+    plan = plan_for("vox_collage", HISTORY, said, seconds=20, size=size)
+    for want in ("The last tram of the city", "$4.50", "1912", "The first tram", "25 kuruş", "Beşiktaş to Fatih", "Depot", "Closed", "Read the story"):
+        assert want in flat(plan), (want, shown(plan))
+    assert "warnings" not in plan
+    in_turn(plan)
+
+
+@pytest.mark.parametrize("said", ["We found the old city records in a basement. Nobody had opened them.", "Şehrin eski kayıtlarını bir bodrumda bulduk. Kimse onları açmamıştı."])
+def test_the_collage_writes_only_what_was_said(said) -> None:
+    plan = plan_for("vox_collage", said=said)
+    heard = {core.fold_key(w).strip(".") for w in said.split()}
+    assert any(e["type"] == "collage_scene" for e in plan["elements"])
+    assert all(core.fold_key(w).strip(".…") in heard for w in flat(plan).split()), shown(plan)
+
+
+def test_a_long_first_sentence_ends_in_an_ellipsis_in_the_collage() -> None:
+    said = "We found the old city records in a basement that nobody had opened since the last tram left the depot in winter."
+    scene = next(e for e in plan_for("vox_collage", said=said)["elements"] if e["type"] == "collage_scene")
+    head = scene["headline"].replace("\u00a0", " ")
+    assert head.endswith("…") and said.startswith(head[:-1]) and said[len(head) - 1] == " "
+
+
+def test_the_collage_is_in_front_of_a_speaker() -> None:
+    words, who = spoken("We found the old city records in a basement."), {"head_top": 346, "bottom": 1824, "cx": 540, "face_rows": [384, 806], "probe": 538}
+    for extra, layer in (({"head_w": 345}, "front"), ({}, "back")):
+        plan = autoplan.make_plan(words, 120, 30.0, (1080, 1920), {**who, **extra}, {}, explicit={"format": "vox_collage"})
+        assert {e["layer"] for e in plan["elements"] if e["type"] == "collage_scene"} == {layer}
+
+
+def test_a_collage_without_facts_or_speech_says_what_to_add() -> None:
+    assert plan_for("vox_collage")["elements"] == [] and "Cards:" in notes(plan_for("vox_collage"))
+    only = plan_for("vox_collage", "Headline: The last tram")
+    assert "The last tram" in flat(only) and "Cards:" in notes(only)
+
+
+# --- podcast_16x9 ---------------------------------------------------------------------------
+
+TALK = "We found the old city records in a basement. Nobody had opened them since nineteen sixty one and it changed our work."
+GUEST = "Speaker: Prof. Dr. Ayşe Yılmaz\nRole: Historian and author\nHeadline: İstanbul'un arşivi\nCTA: Listen to the whole talk\nPhone: 0555 000 00 00"
+
+
+@pytest.mark.parametrize("size", [(1920, 1080), (1280, 720), (1080, 1080), (960, 540)])
+def test_the_podcast_bar_shows_the_speaker_and_the_first_sentence(size) -> None:
+    plan = plan_for("podcast_16x9", GUEST, TALK, seconds=10, size=size)
+    text = flat(plan)
+    for want in ("Prof. Dr. Ayşe Yılmaz", "Historian and author", "Listen to the whole talk", "0555 000 00 00"):
+        assert want in text, (want, text)
+    assert "İSTANBUL'UN ARŞİVİ" in text or "İstanbul'un arşivi" in text
+    assert "warnings" not in plan
+    in_turn(plan)
+
+
+def test_the_podcast_bar_is_left_out_without_a_name() -> None:
+    plan = plan_for("podcast_16x9", said=TALK, size=(1920, 1080))
+    assert shown(plan) == "" and "Speaker:" in notes(plan)
+    words = spoken(TALK)
+    who = {"head_top": 194, "bottom": 1026, "cx": 960, "face_rows": [216, 454], "probe": 302}
+    named = autoplan.make_plan(words, 240, 30.0, (1920, 1080), who, {"person_card": {"name": "Ada Demir", "handle": "@ada"}}, explicit={"format": "podcast_16x9"})
+    assert "Ada Demir" in flat(named) and "@ada" in flat(named), "the name of the profile is a name the person gave"
+
+
+def test_podcast_captions_stay_clear_of_the_bar() -> None:
+    plan = plan_for("podcast_16x9", GUEST, TALK, size=(1920, 1080))
+    bar = next(e for e in plan["elements"] if e["type"] == "podcast_frame")
+    for c in (e for e in plan["elements"] if e["type"] == "lead"):
+        assert c["y"] + 0.75 * c["size"] <= bar["y"] - bar["h"] / 2, c["id"]
+
+
+# --- all four -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("preset", ["ad_pro", "realtor_3d", "vox_collage", "podcast_16x9"])
+def test_no_preset_invents_a_fact(preset) -> None:
+    size = (1920, 1080) if preset == "podcast_16x9" else (1080, 1920)
+    for said in ("", "We walked along the shore and talked about nothing special."):
+        text = shown(plan_for(preset, said=said, size=size))
+        assert not re.search(r"\d|verified|included|on air|studio|featured|source", text, re.IGNORECASE), text
+
+
+@pytest.mark.parametrize("preset", sorted(autoplan.FORMATS))
+def test_a_line_the_preset_has_no_place_for_is_named(preset) -> None:
+    brief = "Headline: Big day\nPrice: $5\nSpeaker: Ada\nCallouts: 1=Hall\nTarget: 900 orders\nClock: Delivery = 30 min"
+    plan = plan_for(preset, brief, "We open the doors today.", seconds=16, size=(1920, 1080) if preset == "podcast_16x9" else (1080, 1920))
+    for name, probe in (("Headline", "big day"), ("Price", "$5"), ("Speaker", "ada"), ("Callouts", "hall"), ("Target", "900 orders"), ("Clock", "30 min")):
+        assert probe in flat(plan).lower() or name in notes(plan), (preset, name, notes(plan))
+
+
+def test_the_transition_on_the_command_line_wins_over_the_brief() -> None:
+    brief = "Transition: slide"
+    cuts = {"cuts": [2.0]}
+    assert plan_for("story", brief, TALK, **cuts)["transitions"], "the brief is used when nothing else is said"
+    for none in ("none", "fade", "cut"):
+        assert not plan_for("story", brief, TALK, explicit={"transition": none}, **cuts).get("transitions"), none
+
+
+@pytest.mark.parametrize("size", [(360, 640), (540, 960), (1080, 1920), (1920, 1080)], ids=lambda s: f"{s[0]}x{s[1]}")
+def test_no_panel_leaves_the_safe_area_while_it_comes_stays_or_goes(size, tmp_path) -> None:
+    jobs = []
+    for language, talk in (("en", ""), ("tr", TOUR["tr"])):
+        rooms = "\nCallouts: 0.4=Hall; 2.5=Living room with the open kitchen and the terrace; 9=Garden"
+        made = [plan_for("realtor_3d", LISTING[language] + rooms, talk, seconds=24, size=size, cuts=[8.0])]
+        made += [plan_for("vox_collage", HISTORY, talk, seconds=20, size=size), plan_for("ad_pro", BAKERY, talk, seconds=16, size=size)]
+        made += [plan_for("podcast_16x9", GUEST, talk or TALK, seconds=10, size=size)] if size[0] > size[1] else []
+        for p in made:
+            at = {round(t, 3) for e in panels(p) for t in (e["t_in"] + 0.1, (e["t_in"] + e["t_out"]) / 2, e["t_out"] - 0.12, e["t_out"] - 0.05)}
+            jobs.append((p, sorted(t for t in at if 0 <= t < p["duration"])))
+    for p, t, back, front in draw(jobs, tmp_path):
+        both = ImageChops.lighter(back.getchannel("A"), front.getchannel("A"))
+        px = core.outside_safe(core.camera_alpha(both, p["camera"], t), tuple(p["qa"]["safe"]))
+        assert px == 0, (p["format"], t, px, [e["id"] for e in p["elements"] if e["t_in"] <= t < e["t_out"]])

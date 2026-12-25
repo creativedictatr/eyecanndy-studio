@@ -362,7 +362,7 @@ def test_autoedit_stills_only_snapshots_external_yon_and_builds_with_approval(tm
         ],
     )
 
-    def _fake_prep(src_video: str, work: Path, start: float, end: float, size: str, *_args, fps: float = 30.0) -> None:
+    def _fake_prep(src_video: str, work: Path, start: float, end: float, size: str, *_args, fps: float = 30.0, words: list | None = None) -> None:
         (work / "frames").mkdir(parents=True, exist_ok=True)
         (work / "matte").mkdir(parents=True, exist_ok=True)
         w_s, h_s = (int(x) for x in size.split("x"))

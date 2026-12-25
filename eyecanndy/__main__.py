@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
+import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
 from eyecanndy import (
+    __version__,
     atlas_bridge,
     autocut,
     autoedit,
@@ -28,6 +33,7 @@ from eyecanndy import (
     still,
     studio,
 )
+from eyecanndy.errors import UserError
 
 
 def _cmd_atlas(argv: list[str]) -> int:
@@ -121,39 +127,73 @@ def _cmd_stills(argv: list[str]) -> int:
     return 0
 
 
+class Command(NamedTuple):
+    run: Callable[[list[str]], int]
+    help: str
+
+
+COMMANDS: dict[str, Command] = {
+    "qc": Command(qc.main, "check a finished video: loudness, black or frozen parts, flashing"),
+    "flash-scan": Command(flash_screen.main, "run only the flashing check on a video"),
+    "atlas": Command(_cmd_atlas, "search and read the 227 film techniques, or plan shots from a sentence"),
+    "effect": Command(effects.main, "apply one of 83 ready effects to a clip"),
+    "realtor": Command(realtor.main, "join room clips into a property tour"),
+    "autoedit": Command(autoedit.main, "cut and caption a clip, or add graphics to B-roll"),
+    "autocut": Command(autocut.main, "remove pauses and false starts with word timings"),
+    "inbox": Command(inbox.main, "run autoedit on every new recording in a folder"),
+    "plan": Command(_cmd_plan, "write the motion plan for word timings"),
+    "stills": Command(_cmd_stills, "draw single frames of a plan"),
+    "build": Command(build.main, "render a plan to a video and check it"),
+    "review": Command(review.main, "make a review page, or apply review notes"),
+    "resolve": Command(resolve_handoff.main, "export the layers for DaVinci Resolve"),
+    "studio": Command(studio.main, "open the preset library, or run saved choices"),
+    "compare": Command(parity.main, "compare two renders frame by frame"),
+    "analyze": Command(rea_bridge.main, "turn a video breakdown into a plan (needs the separate rea-video program)"),
+    "skills": Command(skills_cli.main, "install the three agent skills"),
+    "doctor": Command(lambda rest: station.main(["doctor", *rest]), "show what is installed and what is missing"),
+    "fetch-faces": Command(lambda rest: faces.main(["fetch", *rest]), "download the face finder model"),
+}
+
+
+def _usage() -> str:
+    width = max(map(len, COMMANDS)) + 2
+    rows = "\n".join(f"  {name:<{width}}{c.help}" for name, c in COMMANDS.items())
+    return (
+        f"Eyecanndy Studio {__version__}\n\nUsage: eyecanndy COMMAND [options]\n\n{rows}\n\n"
+        "Options of one command: eyecanndy COMMAND --help\n"
+        "Exit codes: 0 done, 1 a check failed, 2 could not run (the message says why)."
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    commands = {
-        "analyze": rea_bridge.main,
-        "doctor": lambda rest: station.main(["doctor", *rest]),
-        "atlas": _cmd_atlas,
-        "compare": parity.main,
-        "effect": effects.main,
-        "studio": studio.main,
-        "autoedit": autoedit.main,
-        "autocut": autocut.main,
-        "plan": _cmd_plan,
-        "qc": qc.main,
-        "realtor": realtor.main,
-        "stills": _cmd_stills,
-        "build": build.main,
-        "review": review.main,
-        "inbox": inbox.main,
-        "resolve": resolve_handoff.main,
-        "skills": skills_cli.main,
-        "flash-scan": flash_screen.main,
-        "fetch-faces": lambda rest: faces.main(["fetch", *rest]),
-    }
-    if not args or args[0] in ("-h", "--help"):
-        print("Eyecanndy Studio CLI\n\nSubcommands:")
-        for k in sorted(commands):
-            print(f"  {k}")
+    if not args or args[0] in ("-h", "--help", "help"):
+        print(_usage())
         return 0
-    cmd, rest = args[0], args[1:]
-    if cmd not in commands:
-        print(f"Unknown command: {cmd}. Available: {', '.join(sorted(commands))}", file=sys.stderr)
+    if args[0] in ("-V", "--version"):
+        print(f"eyecanndy {__version__}")
+        return 0
+    name, rest = args[0], args[1:]
+    if name not in COMMANDS:
+        near = difflib.get_close_matches(name, COMMANDS, n=1)
+        hint = f"Did you mean {near[0]}? " if near else ""
+        print(f"Unknown command: {name}. {hint}Available: {', '.join(sorted(COMMANDS))}", file=sys.stderr)
         return 2
-    return commands[cmd](rest)
+    try:
+        return COMMANDS[name].run(rest)
+    except UserError as exc:
+        print(f"eyecanndy {name}: {exc}", file=sys.stderr)
+    except BrokenPipeError:  # the reader stopped early, for example `| head`
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 0
+    except KeyboardInterrupt:
+        print(f"eyecanndy {name}: stopped", file=sys.stderr)
+        return 130
+    except Exception as exc:
+        if os.environ.get("EYECANNDY_DEBUG"):
+            raise
+        print(f"eyecanndy {name}: {type(exc).__name__}: {exc} (set EYECANNDY_DEBUG=1 for the full trace)", file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":

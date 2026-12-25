@@ -8,6 +8,7 @@ import re
 import site
 import sys
 import sysconfig
+import unicodedata
 from pathlib import Path
 
 from eyecanndy import core
@@ -76,6 +77,13 @@ _TRANSITION_ALIASES: list[tuple[str, str]] = [
     ("fleş", "flash"),
     ("silme", "wipe"),
     ("döndür", "spin"),
+    # The two below draw nothing: a tour already carries its own fade or hard cut.
+    ("fade", "fade"),
+    ("solma", "fade"),
+    ("none", "none"),
+    ("yok", "none"),
+    ("cut", "none"),
+    ("kesme", "none"),
 ]
 
 _WIDGET_ALIASES: list[tuple[str, str]] = [
@@ -220,14 +228,35 @@ def _parse_callouts_spec(val: str) -> list[dict]:
     return sorted(items, key=lambda x: x["t"])
 
 
+def _all_cues(text: str, aliases: list[tuple[str, str]]) -> list[str]:
+    """Every choice named in the text, as whole words, in the order they appear."""
+    low = core.fold_key(text)
+    found: dict[str, int] = {}
+    for cue, choice in aliases:
+        m = re.search(r"(?<!\w)" + re.escape(core.fold_key(cue)) + r"(?!\w)", low)
+        if m and (choice not in found or m.start() < found[choice]):
+            found[choice] = m.start()
+    return sorted(found, key=found.__getitem__)
+
+
+def _first_cue(text: str, aliases: list[tuple[str, str]]) -> str | None:
+    return next(iter(_all_cues(text, aliases)), None)
+
+
 def parse_direction(source: str | Path) -> dict:
-    """Parse a director brief (`yon.md` path or inline text) into studio overrides."""
+    """Parse a director brief (`yon.md` path or inline text) into studio overrides.
+
+    Only `Key: value` lines count. A preset, transition or widget is never guessed from other
+    words, so "Spring sale" cannot turn into the `ring` preset. Lines whose key or value is not
+    understood come back in `unread`.
+    """
     if isinstance(source, Path) or (isinstance(source, str) and "\n" not in source and len(source) < 260 and Path(source).is_file()):
         text = Path(source).read_text(encoding="utf-8")
     else:
         text = str(source)
-    low = core.fold_key(text)
+    text = unicodedata.normalize("NFC", text)  # macOS can store "İ" as two characters
     out: dict = {"notes": [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("#")]}
+    unread: list[str] = []
     for line in text.splitlines():
         m = re.match(r"^\s*[-*]?\s*([A-Za-z0-9ÇĞİÖŞÜçğıöşü_ ]{2,32}):\s*(.+?)\s*$", line)
         if not m:
@@ -235,17 +264,23 @@ def parse_direction(source: str | Path) -> dict:
         key = core.fold_key(m.group(1)).replace(" ", "_")
         val = m.group(2).strip()
         if key in ("format", "bicim", "biçim", "template"):
-            vlow = core.fold_key(val)
-            for cue, fmt in _FORMAT_ALIASES:
-                if core.fold_key(cue) in vlow:
-                    out["format"] = fmt
-                    break
+            fmt = _first_cue(val, _FORMAT_ALIASES)
+            if fmt:
+                out["format"] = fmt
+            else:
+                unread.append(line.strip())
         elif key in ("transition", "gecis", "geçiş"):
-            vlow = core.fold_key(val)
-            for cue, tr in _TRANSITION_ALIASES:
-                if core.fold_key(cue) in vlow:
-                    out["transition"] = tr
-                    break
+            tr = _first_cue(val, _TRANSITION_ALIASES)
+            if tr:
+                out["transition"] = tr
+            else:
+                unread.append(line.strip())
+        elif key in ("widgets", "widget", "bilesenler", "bileşenler"):
+            widgets = _all_cues(val, _WIDGET_ALIASES)
+            if widgets:
+                out["widgets"] = widgets
+            else:
+                unread.append(line.strip())
         elif key in ("music", "muzik", "müzik"):
             out["music"] = val
         elif key in ("speaker", "konusmaci", "konuşmaci", "konuşmacı"):
@@ -284,29 +319,28 @@ def parse_direction(source: str | Path) -> dict:
             callouts = _parse_callouts_spec(val)
             if callouts:
                 out["callouts"] = callouts
+        else:
+            unread.append(line.strip())
+    if unread:
+        out["unread"] = unread
+    return out
 
-    if "format" not in out:
-        for cue, fmt in _FORMAT_ALIASES:
-            if core.fold_key(cue) in low:
-                out["format"] = fmt
-                break
-    if "transition" not in out:
-        for cue, tr in _TRANSITION_ALIASES:
-            if re.search(r"\b" + re.escape(core.fold_key(cue)) + r"\b", low):
-                out["transition"] = tr
-                break
-    widgets: list[str] = []
-    for cue, wk in _WIDGET_ALIASES:
-        if core.fold_key(cue) in low and wk not in widgets:
-            widgets.append(wk)
-    if widgets:
+
+def guess_direction(brief: str) -> dict:
+    """Read preset, transition and widgets out of a free sentence. For suggestions only, never for a render."""
+    out: dict = {}
+    if fmt := _first_cue(brief, _FORMAT_ALIASES):
+        out["format"] = fmt
+    if tr := _first_cue(brief, _TRANSITION_ALIASES):
+        out["transition"] = tr
+    if widgets := _all_cues(brief, _WIDGET_ALIASES):
         out["widgets"] = widgets
     return out
 
 
 def shot_plan(brief: str, path: Path | None = None) -> dict:
     """Turn a short editing prompt into a format choice, atlas techniques, and overlays."""
-    direction = parse_direction(brief)
+    direction = {**guess_direction(brief), **parse_direction(brief)}
     fmt = direction.get("format", "story")
     techniques = suggest_for_format(fmt, path=path)
     extra = search(brief, limit=5, path=path)

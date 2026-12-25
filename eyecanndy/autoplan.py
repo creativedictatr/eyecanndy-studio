@@ -1786,10 +1786,17 @@ def make_plan(
     cuts: list[float] | None = None,
     faces: list | None = None,
     direction: dict | None = None,
+    explicit: dict | None = None,
 ) -> dict:
+    """Build the full motion plan for one clip.
+
+    `explicit` holds choices given as command flags (`format`, `transition`). They win over the
+    brief (`direction`), which wins over the profile.
+    """
     w, h = size
     cx, cy = w / 2, h / 2
-    dir_cfg = dict(direction or profile.get("direction") or {})
+    explicit = {k: v for k, v in (explicit or {}).items() if v}
+    dir_cfg = {**(direction or profile.get("direction") or {}), **explicit}
     fmt_name = dir_cfg.get("format") or profile.get("format", "story")
     if fmt_name not in FORMATS:
         fmt_name = "story"
@@ -1909,7 +1916,7 @@ def make_plan(
     _fit_counts(elements, n_frames, fps)
     trans_choice = dir_cfg.get("transition") or profile.get("transition") or fmt.get("transition")
     transitions = []
-    for k, ct in enumerate(cuts or []):
+    for k, ct in enumerate([] if trans_choice in ("none", "fade", "cut") else cuts or []):
         kind = TRANSITION_MIX[k % len(TRANSITION_MIX)] if trans_choice == "mix" else (trans_choice or "zoom_blur")
         transitions.append({"kind": kind, "t": round(ct, 3), "dur": TRANSITION_S.get(kind, 0.24)})
         peak_s = core.sfx_peak_s("whoosh")

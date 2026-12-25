@@ -775,7 +775,9 @@
         ]
       }
     ],
-    "risk_notes": []
+    "risk_notes": [
+      "The arm carries a counterweight and can swing into people or power lines. A trained operator, a marked-off area and a wind limit are part of the shot."
+    ]
   },
   {
     "id": "snorricam",
@@ -880,7 +882,9 @@
         "example_titles": []
       }
     ],
-    "risk_notes": []
+    "risk_notes": [
+      "A camera that comes off a moving car or bike can injure people. Use two independent mounts and a safety line, test at low speed first, and film on a closed road with a grip who does this for a living."
+    ]
   },
   {
     "id": "locked-on",
@@ -1099,7 +1103,9 @@
         "root_scenario": "a photograph taken from high above"
       }
     ],
-    "risk_notes": []
+    "risk_notes": [
+      "Drones may not fly everywhere or over people. Check the airspace rules, the pilot's licence, the permit and the insurance before the day."
+    ]
   },
   {
     "id": "hyperlapse",
@@ -1350,7 +1356,8 @@
       }
     ],
     "risk_notes": [
-      "Falling motion causes vection."
+      "Falling motion causes vection.",
+      "Falls, wires and skydives are stunts. They need a stunt coordinator and rated equipment; a performer never tries one alone."
     ]
   },
   {
@@ -5518,7 +5525,9 @@
         "example_titles": []
       }
     ],
-    "risk_notes": []
+    "risk_notes": [
+      "Hanging a person from a wire is a stunt. It needs a rated harness and a rigger; a hidden stand or a jump is the safe choice."
+    ]
   },
   {
     "id": "void",
@@ -6572,8 +6581,8 @@
     "family": "practical/in-camera",
     "kind": "technique",
     "definition": "Light flickers on and off quickly (often 5-15 times a second), so movement is seen in separate frozen slices, like in a club.",
-    "how_to_shoot": "Strobe light set to the frame rate or a fraction of it (for example 12 Hz at 24 fps) to avoid rolling-shutter banding.",
-    "how_to_edit": "Keep the strobe rate below 3 flashes per second in the final cut.",
+    "how_to_shoot": "On set, lock the flash rate to the frame rate or a fraction of it (for example 12 Hz at 24 fps) to avoid banding. Tell cast and crew before the first flash, and let anyone sensitive to flashing leave.",
+    "how_to_edit": "The set and the finished video are two different limits. In the finished video keep at most 3 flashes in any second: cut the passage, slow it down or lower its contrast, then check the file with eyecanndy flash-scan.",
     "ffmpeg": null,
     "web_mechanism": null,
     "web_null_reason": "Flicker on a web page is a WCAG photosensitivity failure; do not build it.",
@@ -8173,8 +8182,8 @@
     "family": "grade/texture",
     "kind": "technique",
     "definition": "A scene shot in daylight is darkened and tinted blue in the grade so it reads as moonlit night, as in Mad Max: Fury Road (2015). Cheaper than real night shooting, but the sky must be kept out or darkened.",
-    "how_to_shoot": "Shoot with the sun behind or beside the subject (backlight), underexpose 1.5-2 stops, avoid the sky and visible light sources.",
-    "how_to_edit": "Drop exposure 1.5-2 stops, pull saturation to about 40%, push shadows and midtones toward blue (about 5600K to 3500K), and crush the sky with a gradient mask.",
+    "how_to_shoot": "Keep the sun behind or beside the subject, and keep the sky and visible lamps out of frame. Choose one route. In camera: expose 1.5-2 stops under. In the grade: expose normally, which leaves more to work with.",
+    "how_to_edit": "Route in camera: the picture is dark already, so only cut saturation to about 40% and push shadows and midtones toward blue. Route in the grade: do the same and also darken by 1.5-2 stops. The ffmpeg route is the second one, so use it on a normally exposed clip.",
     "ffmpeg": "ffmpeg -i in.mp4 -vf \"eq=brightness=-0.18:saturation=0.45:contrast=1.1,colorbalance=bs=0.25:bm=0.15\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A CSS filter on the media: brightness(0.5) saturate(0.45) plus a blue multiply overlay.",
     "web_null_reason": null,
@@ -8443,7 +8452,9 @@
         "note": "title and link only"
       }
     ],
-    "risk_notes": []
+    "risk_notes": [
+      "Sparklers and burning steel wool start fires and burn skin. Use an LED stick where you can; otherwise wear gloves and goggles, stay clear of dry ground and keep water at hand."
+    ]
   },
   {
     "id": "zoom-burst",

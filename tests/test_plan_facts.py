@@ -10,6 +10,8 @@ import re
 from pathlib import Path
 
 import pytest
+from PIL import ImageChops
+from test_plan_text import draw
 
 from eyecanndy import atlas_bridge, autoplan, core
 from eyecanndy.errors import UserError
@@ -500,3 +502,20 @@ def test_the_transition_on_the_command_line_wins_over_the_brief() -> None:
     assert plan_for("story", brief, TALK, **cuts)["transitions"], "the brief is used when nothing else is said"
     for none in ("none", "fade", "cut"):
         assert not plan_for("story", brief, TALK, explicit={"transition": none}, **cuts).get("transitions"), none
+
+
+@pytest.mark.parametrize("size", [(360, 640), (540, 960), (1080, 1920), (1920, 1080)], ids=lambda s: f"{s[0]}x{s[1]}")
+def test_no_panel_leaves_the_safe_area_while_it_comes_stays_or_goes(size, tmp_path) -> None:
+    jobs = []
+    for language, talk in (("en", ""), ("tr", TOUR["tr"])):
+        rooms = "\nCallouts: 0.4=Hall; 2.5=Living room with the open kitchen and the terrace; 9=Garden"
+        made = [plan_for("realtor_3d", LISTING[language] + rooms, talk, seconds=24, size=size, cuts=[8.0])]
+        made += [plan_for("vox_collage", HISTORY, talk, seconds=20, size=size), plan_for("ad_pro", BAKERY, talk, seconds=16, size=size)]
+        made += [plan_for("podcast_16x9", GUEST, talk or TALK, seconds=10, size=size)] if size[0] > size[1] else []
+        for p in made:
+            at = {round(t, 3) for e in panels(p) for t in (e["t_in"] + 0.1, (e["t_in"] + e["t_out"]) / 2, e["t_out"] - 0.12, e["t_out"] - 0.05)}
+            jobs.append((p, sorted(t for t in at if 0 <= t < p["duration"])))
+    for p, t, back, front in draw(jobs, tmp_path):
+        both = ImageChops.lighter(back.getchannel("A"), front.getchannel("A"))
+        px = core.outside_safe(core.camera_alpha(both, p["camera"], t), tuple(p["qa"]["safe"]))
+        assert px == 0, (p["format"], t, px, [e["id"] for e in p["elements"] if e["t_in"] <= t < e["t_out"]])

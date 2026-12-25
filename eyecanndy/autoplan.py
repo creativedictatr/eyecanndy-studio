@@ -2083,7 +2083,8 @@ def _realtor_3d(
     """Property tour: a 3D headline, the facts on turning cards inside a ribbon, the contact at the end, and room names above."""
     tr = _in_turkish(direction, words)
     rooms, unit = direction.get("callouts") or [], min(w, h) / 1080
-    lane = max(72.0, 92 * unit) if rooms else 0.0
+    # A room name rises a little while it fades out and needs that room as well.
+    lane = max(72.0, 92 * unit) + SLIDE if rooms else 0.0
     captions, st = _captioned(words, duration, person, w, h, max_w, lim_y0, lim_y1, 2, lim_y0 + lane)
     headline = str(direction.get("headline") or "").strip()
     closing = _closing(st, direction)
@@ -2133,7 +2134,7 @@ def _realtor_3d(
             "dur_in": 0.25,
         })
 
-    above, missed = st._replace(y=round(lim_y0 + lane / 2), h=lane), []
+    above, missed = st._replace(y=round(lim_y0 + (lane + SLIDE) / 2), h=lane - SLIDE), []
     for k, room in enumerate(rooms):
         start, label = float(room["t"]), str(room["label"]).strip()
         until = min(float(rooms[k + 1]["t"]) - 0.05 if k + 1 < len(rooms) else duration, duration)

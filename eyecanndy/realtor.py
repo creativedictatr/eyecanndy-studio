@@ -7,121 +7,161 @@ import json
 import math
 import os
 import re
-import subprocess
 import sys
 import tempfile
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from eyecanndy import atlas_bridge, autoedit, build, qc
+from eyecanndy import atlas_bridge, autoedit, build, core, media, preflight, qc
 from eyecanndy import music as music_mod
+from eyecanndy.errors import UserError
 
 VALID_TRANSITIONS = {"whip": "slideleft", "wipe": "wipeleft", "fade": "fade", "cut": None}
-URL_PREFIX_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
-
-
-class RealtorError(ValueError):
-    """Validation or rendering error in real-estate tour assembly."""
-
-
-def _reject_url(raw: str | Path, label: str) -> Path:
-    text = str(raw).strip()
-    if not text:
-        raise RealtorError(f"{label} path cannot be empty")
-    if URL_PREFIX_RE.match(text) or "://" in text:
-        raise RealtorError(f"{label} URLs are not permitted: {text}")
-    return Path(text)
-
-
-def _derive_room_label(clip_path: Path) -> str:
-    stem = re.sub(r"^[0-9]+[-_.\s]*", "", clip_path.stem)
-    words = re.sub(r"[-_]+", " ", stem).strip()
-    if not words:
-        return "Space"
-    return " ".join(w.capitalize() for w in words.split())[:36]
-
-
-def init_listing(out_path: str | Path, *, force: bool = False) -> Path:
-    """Write a clean bilingual EN/TR property brief (`listing.md`) template."""
-    out = _reject_url(out_path, "listing output")
-    template = """# Property Listing Brief (EN / TR supported keys)
-# Uncomment and replace ONLY verified property details before rendering.
-# Omitted fields fall back to neutral overview labels instead of sample values.
+VIDEO_FILES = (".mp4", ".mov", ".m4v", ".mkv")
+MIN_CLIP_S = 0.4
+# What a listing says on the screen. Only the version with graphics draws it.
+TEXT_FIELDS = ("headline", "price", "area", "rooms", "location", "floor", "features", "cards", "callouts", "cta", "agent", "phone")
+LISTING = """# Property listing. English and Turkish keys work, for example Price or Fiyat.
+# Remove the "#" in front of a key and write your own facts. Use only facts you have checked.
+# The text is drawn in the version with graphics: eyecanndy realtor assemble ... --yon listing.md --studio-out FOLDER
 Format: realtor_3d
+# Between the rooms: whip, wipe, fade or cut
 Transition: whip
 # Headline: Sea-View Terrace Residence
+# The cards hold four facts, taken in this order: Price, Area, Rooms, Location, Floor, Features.
 # Price: $420,000
 # Area: 145 m²
 # Rooms: 3+1
 # Location: Urla
 # Floor: Garden Duplex
 # Features: Smart Home, Private Terrace, Parking
+# Room names with the second they appear. Without this line the names of the clip files are used.
 # Callouts: 0.3=Exterior, 2.5=Living Room, 5.0=Kitchen, 7.5=Terrace
+# The contact line closes a tour of at least 2.2 seconds.
 # CTA: Book Private Viewing
 # Agent: Studio Advisors
 # Phone: +90 555 000 0000
+# synth, none, or an audio file next to this listing
 # Music: synth
 """
-    out.parent.mkdir(parents=True, exist_ok=True)
-    if not force:
-        try:
-            with out.open("x", encoding="utf-8") as fh:
-                fh.write(template)
-        except (FileExistsError, IsADirectoryError) as exc:
-            raise RealtorError(f"listing file already exists: {out.name}; pass --force to overwrite") from exc
-        return out
 
-    if out.exists() and not out.is_symlink() and out.is_dir():
-        raise RealtorError(f"listing path is a directory: {out.name}")
-    fd, tmp_s = tempfile.mkstemp(prefix=f".tmp_{out.name}_", dir=str(out.parent))
-    tmp_p = Path(tmp_s)
+
+class RealtorError(UserError):
+    """A tour cannot be made from what was given."""
+
+
+def _local(raw: str | Path, label: str) -> Path:
+    text = str(raw).strip()
+    if not text:
+        raise RealtorError(f"the path of the {label} is empty")
+    if media.is_url(text):
+        raise RealtorError(f"the {label} must be a local file, not a web address: {text}")
+    return Path(text)
+
+
+def _make_folder(folder: Path) -> None:
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(template)
-        tmp_p.replace(out)
-    except Exception:
-        tmp_p.unlink(missing_ok=True)
-        raise
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise RealtorError(f"cannot use the folder {folder}: {exc.strerror}") from exc
+
+
+def _derive_room_label(clip_path: Path) -> str:
+    stem = re.sub(r"^[0-9]+[-_.\s]*", "", clip_path.stem)
+    words = re.sub(r"[-_,;|=]+", " ", stem).split()  # the last four separate the entries of a Callouts line
+    return " ".join(w.capitalize() for w in words)[:36] or "Space"
+
+
+def init_listing(out_path: str | Path, *, force: bool = False) -> Path:
+    """Write a clean bilingual EN/TR property brief (`listing.md`) template."""
+    out = _local(out_path, "listing")
+    if out.is_dir():
+        raise RealtorError(f"this is a folder, not a listing file: {out}")
+    _make_folder(out.parent)
+    try:
+        if not force:
+            with out.open("x", encoding="utf-8") as fh:
+                fh.write(LISTING)
+            return out
+        fd, tmp = tempfile.mkstemp(prefix=f".tmp_{out.name}_", dir=str(out.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(LISTING)
+            Path(tmp).replace(out)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+    except FileExistsError as exc:
+        raise RealtorError(f"listing file already exists: {out}. Pass --force to overwrite it") from exc
+    except OSError as exc:
+        raise RealtorError(f"cannot write the listing {out}: {exc.strerror}") from exc
     return out
 
 
-def _parse_size(size: str) -> tuple[int, int]:
-    m = re.match(r"^\s*(\d+)x(\d+)\s*$", size)
-    if not m:
-        raise RealtorError(f"size must be WxH, got {size!r}")
-    w, h = int(m.group(1)), int(m.group(2))
-    if w < 128 or h < 128 or w % 2 or h % 2:
-        raise RealtorError(f"size dimensions must be even integers >= 128, got {size!r}")
-    return w, h
+def _rate(fps: float) -> Fraction:
+    """29.97 means 30000/1001, the rate cameras write."""
+    return next((r for r in media.STANDARD_RATES if abs(float(r) - fps) < 0.005), Fraction(fps).limit_denominator(1001))
 
 
-def _run_ffmpeg(argv: list[str]) -> None:
-    proc = subprocess.run(argv, capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        msg = (proc.stderr or proc.stdout or f"ffmpeg exited {proc.returncode}").strip()
-        raise RealtorError(msg[-1200:])
-
-
-def _merge_direction(yon: Path | None, timeline: list[dict[str, Any]], music_val: str | None, dst: Path, *, strip_music: bool = False) -> Path:
-    lines: list[str] = []
-    parsed: dict[str, Any] = {}
-    if yon is not None:
-        raw_text = yon.read_text(encoding="utf-8")
-        parsed = atlas_bridge.parse_direction(raw_text)
-        for ln in raw_text.rstrip().splitlines():
-            if strip_music and re.match(r"^\s*[-*]?\s*(music|muzik|müzik)\s*:", ln, re.IGNORECASE):
-                continue
-            lines.append(ln)
-    if "format" not in parsed:
+def _write_brief(listing: str, direction: dict, timeline: list[dict[str, Any]], dst: Path) -> Path:
+    """The listing plus what the clips tell: the preset, and room names with their times."""
+    lines = [listing.rstrip()] if listing.strip() else []
+    if "format" not in direction:
         lines.append("Format: realtor_3d")
-    if "callouts" not in parsed and timeline:
-        spec = ", ".join(f"{row['t_in']}={row['label']}" for row in timeline)
-        lines.append(f"Callouts: {spec}")
-    if not strip_music and "music" not in parsed and music_val:
-        lines.append(f"Music: {music_val}")
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    if "callouts" not in direction:
+        lines.append("Callouts: " + ", ".join(f"{row['t_in']}={row['label']}" for row in timeline))
+    dst.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return dst
+
+
+def _encode(inputs: list[Path], graph: str, dst: Path, what: str, *, frames: int | None = None) -> None:
+    media.run_ok(
+        [
+            "ffmpeg", "-v", "error", "-y", *(x for p in inputs for x in ("-i", media.arg(p))),
+            "-filter_complex", f"{graph},{media.BT709}[v]", "-map", "[v]", *(["-frames:v", str(frames)] if frames else []),
+            "-c:v", "libx264", "-crf", "15", "-preset", "medium", *media.H264_COMPAT, "-an", dst,
+        ],
+        what,
+    )
+
+
+def _stitch(clips: list[Path], counts: list[int], rate: Fraction, xfade: str | None, overlap: int, dst: Path) -> None:
+    if xfade is None:
+        _encode(clips, "".join(f"[{k}:v]" for k in range(len(clips))) + f"concat=n={len(clips)}:v=1:a=0", dst, "Joining the clips")
+        return
+    parts, prev, start = [], "[0:v]", 0
+    for k in range(1, len(clips)):
+        start += counts[k - 1] - overlap
+        parts.append(f"{prev}[{k}:v]xfade=transition={xfade}:duration={float(overlap / rate):.6f}:offset={float(start / rate):.6f}")
+        prev = f"[x{k}]"
+    _encode(clips, "".join(f"{part}[x{k}];" for k, part in enumerate(parts[:-1], start=1)) + parts[-1], dst, "Joining the clips")
+
+
+def _music_bed(src: str, cuts: list[float], seconds: float, dst: Path) -> None:
+    if src == "synth":
+        grid = music_mod.fit_grid(cuts, seconds)
+        music_mod.write_wav(dst, music_mod.synth_bed(seconds + 0.1, grid["bpm"], grid["phase"]))
+        return
+    media.run_ok(
+        ["ffmpeg", "-v", "error", "-y", "-stream_loop", "-1", "-i", media.arg(src), "-map", "0:a:0", "-t", f"{seconds + 0.1:.3f}", "-ac", "2", "-ar", "48000", dst],
+        f"Reading the music track {Path(src).name}",
+    )
+
+
+def _write_tour(video: Path, bed: Path | None, seconds: float, out: Path) -> None:
+    """Write next to the target and move it there, so a run that fails leaves an older tour as it was."""
+    part = out.with_name(f".{out.stem}.part{out.suffix}")
+    sound: list[str | Path] = []
+    if bed:
+        level, _, _ = build.normalize(["-i", str(bed)], "[1:a]anull", seconds)
+        sound = ["-i", bed, "-filter_complex", f"[1:a]{level}[a]", "-map", "0:v", "-map", "[a]", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest"]
+    try:
+        media.run_ok(["ffmpeg", "-v", "error", "-y", "-i", video, *sound, "-c:v", "copy", "-movflags", "+faststart", part], f"Writing {out.name}")
+        part.replace(out)
+    except OSError as exc:
+        raise RealtorError(f"cannot write {out}: {exc.strerror}") from exc
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def assemble_tour(
@@ -131,7 +171,7 @@ def assemble_tour(
     size: str = "1080x1920",
     fps: float = 30.0,
     clip_dur: float | None = 2.5,
-    transition: str = "whip",
+    transition: str | None = None,
     trans_dur: float = 0.3,
     music: str | None = None,
     yon: str | Path | None = None,
@@ -140,165 +180,112 @@ def assemble_tour(
     run_qc: bool = False,
     allow_silent: bool = False,
 ) -> dict[str, Any]:
-    """Normalize and stitch multi-room B-roll clips into a tour video and optional Studio edit."""
+    """Normalize and stitch multi-room B-roll clips into a tour video and optional Studio edit.
+
+    `transition` and `music` are explicit choices and win over the listing (`yon`).
+    """
     if not clips:
         raise RealtorError("at least one input clip is required")
-    w, h = _parse_size(size)
+    w, h = autoedit.parse_size(size)
     if isinstance(fps, bool) or not isinstance(fps, (int, float)) or not math.isfinite(fps) or not (1.0 <= fps <= 120.0):
-        raise RealtorError(f"fps must be between 1 and 120, got {fps!r}")
+        raise RealtorError(f"--fps must be between 1 and 120, got {fps!r}")
     if clip_dur is not None and (isinstance(clip_dur, bool) or not math.isfinite(clip_dur) or clip_dur < 0.5):
-        raise RealtorError(f"clip_dur must be >= 0.5s, got {clip_dur!r}")
-    tr_key = atlas_bridge.core.fold_key(transition.strip())
-    if tr_key not in VALID_TRANSITIONS:
-        raise RealtorError(f"transition must be one of {sorted(VALID_TRANSITIONS)}, got {transition!r}")
+        raise RealtorError(f"--clip-dur must be at least 0.5 seconds, or 0 for whole clips, got {clip_dur!r}")
     if isinstance(trans_dur, bool) or not math.isfinite(trans_dur) or not (0.1 <= trans_dur <= 1.0):
-        raise RealtorError(f"trans_dur must be between 0.1 and 1.0s, got {trans_dur!r}")
+        raise RealtorError(f"--trans-dur must be between 0.1 and 1 second, got {trans_dur!r}")
+    media.require("ffmpeg", "ffprobe")
 
-    out_p = _reject_url(out_video, "output video").resolve()
-    clip_paths: list[Path] = []
-    clip_metas: list[dict[str, Any]] = []
-    for idx, raw in enumerate(clips):
-        cp = _reject_url(raw, f"clip[{idx}]")
-        if not cp.is_file():
-            raise RealtorError(f"clip[{idx}] not found: {cp}")
-        if qc._same_file_target(cp, out_p):
-            raise RealtorError(f"out_video must not overwrite input clip[{idx}]")
-        meta = qc._probe_video(cp)
-        if not meta or not meta.get("duration_s") or float(meta["duration_s"]) < 0.4:
-            raise RealtorError(f"clip[{idx}] is unreadable or shorter than 0.4s: {cp.name}")
-        clip_paths.append(cp.resolve())
-        clip_metas.append(meta)
+    out_p = _local(out_video, "output video").resolve()
+    if out_p.suffix.lower() not in VIDEO_FILES or out_p.is_dir():
+        raise RealtorError(f"--out must name a video file that ends in {', '.join(VIDEO_FILES)}, got {out_p.name}")
+    manifest_path = out_p.with_name(f"{out_p.stem}_manifest.json")
+    clip_paths = [_local(raw, "clip") for raw in clips]
+    infos = [media.probe(cp) for cp in clip_paths]
+    for info in infos:
+        if (info.duration_s or 0.0) < MIN_CLIP_S:
+            raise RealtorError(f"this clip is shorter than {MIN_CLIP_S} s: {info.path}")
 
-    yon_p: Path | None = None
-    if yon is not None:
-        yon_p = _reject_url(yon, "yon")
-        if not yon_p.is_file():
-            raise RealtorError(f"listing/direction file not found: {yon_p}")
-        yon_p = yon_p.resolve()
+    yon_p = _local(yon, "listing") if yon is not None else None
+    listing = autoedit.read_brief(yon_p) if yon_p else ""
+    direction = atlas_bridge.parse_direction(listing) if yon_p else {}
+    warnings = [w for info in infos for w in autoedit.hdr_warning(info)] + autoedit.unread_lines(direction)
 
-    explicit_silent = music is not None and str(music).strip().lower() in ("", "none")
-    yon_silent = (
-        music is None
-        and yon_p is not None
-        and str(atlas_bridge.parse_direction(yon_p).get("music") or "").strip().lower() == "none"
-    )
-    music_mode: str | None = None
-    music_file: Path | None = None
-    if music is not None and not explicit_silent:
-        m_str = str(music).strip()
-        if m_str.lower() == "synth":
-            music_mode = "synth"
-        else:
-            mp = _reject_url(m_str, "music")
-            if not mp.is_file():
-                raise RealtorError(f"music track not found: {mp}")
-            music_mode = "file"
-            music_file = mp.resolve()
+    wanted = core.fold_key(transition.strip()) if transition else direction.get("transition") or "whip"
+    wanted = "cut" if wanted == "none" else wanted
+    if transition and wanted not in VALID_TRANSITIONS:
+        raise RealtorError(f"--transition must be one of {', '.join(sorted(VALID_TRANSITIONS))}, got {transition!r}")
+    # The clips slide, wipe or fade into each other here. The graphics step adds the blur of a whip, and what only it can draw.
+    in_tour = wanted if wanted in VALID_TRANSITIONS else "cut"
+    in_graphics = wanted if wanted == "whip" or wanted not in VALID_TRANSITIONS else "none"
+    if in_tour != wanted and studio_out is None and len(infos) > 1:
+        warnings.append(f"The transition {wanted} is drawn only in the version with graphics, so {out_p.name} has hard cuts. Add --studio-out FOLDER, or choose whip, wipe, fade or cut.")
 
-    studio_dir = _reject_url(studio_out, "studio_out").resolve() if studio_out is not None else None
+    if music is not None or not yon_p:
+        track = music_mod.measure(music_mod.resolve(music))
+    else:
+        track = music_mod.measure(music_mod.resolve(direction.get("music"), yon_p.resolve().parent, Path.cwd()))
+    music_chosen = music is not None or "music" in direction
+    warnings += music_mod.quiet_warning(track)
+    if not track and (with_sound := [info.path.name for info in infos if info.has_audio]):
+        warnings.append(f"A tour does not use the sound of the clips ({', '.join(with_sound[:5])}{' and more' if len(with_sound) > 5 else ''}), so {out_p.name} is silent. For music pass --music synth or --music FILE.")
 
-    eff_durs = [
-        round(min(float(meta["duration_s"]), float(clip_dur)) if clip_dur is not None else float(meta["duration_s"]), 3)
-        for meta in clip_metas
-    ]
-    xf_name = VALID_TRANSITIONS[tr_key]
-    eff_trans = 0.0
-    if len(clip_paths) > 1 and xf_name is not None:
-        eff_trans = round(min(trans_dur, min(eff_durs) * 0.4), 3)
-        eff_trans = max(0.1, eff_trans)
+    inputs = {"clip": clip_paths, "music track": [Path(track["src"])] if track and track["src"] != "synth" else [], "listing": [yon_p] if yon_p else []}
+    for what, files in inputs.items():
+        for f in files:
+            if any(qc._same_file_target(f, made) for made in (out_p, manifest_path)):
+                raise RealtorError(f"--out would overwrite the {what} {f}. Choose another name.")
 
-    out_p.parent.mkdir(parents=True, exist_ok=True)
+    studio_dir = _local(studio_out, "output folder").resolve() if studio_out is not None else None
+    if studio_dir is not None:
+        preflight.require_renderer()
+        if not stills_only:
+            autoedit.approved(studio_dir)
+        if yon_p and yon_p.resolve() == studio_dir / "yon_resolved.md":
+            raise RealtorError(f"{yon_p} is written by this command and would lose your text. Give the listing another name.")
+        autoedit.claim_folder(studio_dir, out_p, *clip_paths, *inputs["music track"])
+    elif not_drawn := [k for k in TEXT_FIELDS if direction.get(k)]:
+        warnings.append(f"The text of {yon_p.name} is not in {out_p.name} ({', '.join(not_drawn)}). Add --studio-out FOLDER to make the version with graphics.")
+
+    rate = _rate(fps)
+    counts = [max(1, int(min(info.duration_s, clip_dur or math.inf) * rate + 1e-6)) for info in infos]
+    xfade = VALID_TRANSITIONS[in_tour] if len(infos) > 1 else None
+    overlap = max(1, min(round(trans_dur * rate), int(min(counts) * 0.4))) if xfade else 0
+
     timeline: list[dict[str, Any]] = []
-    cur_start = 0.0
-    for idx, (cp, eff_d) in enumerate(zip(clip_paths, eff_durs, strict=True)):
+    start = 0
+    for idx, (cp, count) in enumerate(zip(clip_paths, counts, strict=True)):
         timeline.append(
             {
                 "index": idx,
                 "file": cp.name,
                 "label": _derive_room_label(cp),
-                "t_in": round(cur_start, 3),
-                "t_out": round(cur_start + eff_d, 3),
-                "clip_duration_s": eff_d,
+                "t_in": round(float(start / rate), 3),
+                "t_out": round(float((start + count) / rate), 3),
+                "clip_duration_s": round(float(count / rate), 3),
             }
         )
-        cur_start += eff_d - eff_trans if idx + 1 < len(clip_paths) else eff_d
-    total_dur = round(sum(eff_durs) - max(0, len(clip_paths) - 1) * eff_trans, 3)
+        start += count - overlap
+    total_dur = timeline[-1]["t_out"]
+    cuts = [row["t_in"] for row in timeline[1:]]
 
+    _make_folder(out_p.parent)
     with tempfile.TemporaryDirectory(prefix="eyecanndy_realtor_") as tmp_s:
         tmp = Path(tmp_s)
-        norm_clips: list[Path] = []
-        vf_norm = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps={fps:g},setsar=1,format=yuv420p"
-        for idx, (cp, eff_d) in enumerate(zip(clip_paths, eff_durs, strict=True)):
-            dst = tmp / f"norm_{idx:03d}.mp4"
-            _run_ffmpeg(
-                [
-                    "ffmpeg", "-v", "error", "-y", "-t", f"{eff_d:g}", "-i", str(cp),
-                    "-vf", vf_norm, "-c:v", "libx264", "-crf", "15", "-preset", "medium", "-pix_fmt", "yuv420p", "-an",
-                    str(dst),
-                ]
-            )
-            norm_clips.append(dst)
-
-        stitched_video = tmp / "stitched_video.mp4"
-        if len(norm_clips) == 1:
-            stitched_video = norm_clips[0]
-        elif xf_name is None:
-            cmd = ["ffmpeg", "-v", "error", "-y"]
-            for nc in norm_clips:
-                cmd.extend(["-i", str(nc)])
-            refs = "".join(f"[{k}:v]" for k in range(len(norm_clips)))
-            cmd.extend(
-                [
-                    "-filter_complex", f"{refs}concat=n={len(norm_clips)}:v=1:a=0[v]",
-                    "-map", "[v]", "-c:v", "libx264", "-crf", "15", "-preset", "medium", "-pix_fmt", "yuv420p", "-an",
-                    str(stitched_video),
-                ]
-            )
-            _run_ffmpeg(cmd)
-        else:
-            cmd = ["ffmpeg", "-v", "error", "-y"]
-            for nc in norm_clips:
-                cmd.extend(["-i", str(nc)])
-            parts: list[str] = []
-            prev = "[0:v]"
-            for k in range(1, len(norm_clips)):
-                off = timeline[k]["t_in"]
-                out_lbl = "[v]" if k == len(norm_clips) - 1 else f"[vx{k}]"
-                parts.append(f"{prev}[{k}:v]xfade=transition={xf_name}:duration={eff_trans:g}:offset={off:g}{out_lbl}")
-                prev = out_lbl
-            _run_ffmpeg(
-                [
-                    *cmd,
-                    "-filter_complex", ";".join(parts),
-                    "-map", "[v]", "-c:v", "libx264", "-crf", "15", "-preset", "medium", "-pix_fmt", "yuv420p", "-an",
-                    str(stitched_video),
-                ]
-            )
-
-        if music_mode is None:
-            _run_ffmpeg(["ffmpeg", "-v", "error", "-y", "-i", str(stitched_video), "-c", "copy", str(out_p)])
-        else:
-            bed_wav = tmp / "bed.wav"
-            if music_mode == "synth":
-                cuts = [row["t_in"] for row in timeline[1:]]
-                grid = music_mod.fit_grid(cuts, total_dur)
-                music_mod.write_wav(bed_wav, music_mod.synth_bed(total_dur + 0.1, grid["bpm"], grid["phase"]))
-            else:
-                _run_ffmpeg(
-                    [
-                        "ffmpeg", "-v", "error", "-y", "-stream_loop", "-1", "-t", f"{total_dur + 0.1:g}",
-                        "-i", str(music_file), "-ac", "2", "-ar", "48000", str(bed_wav),
-                    ]
-                )
-            norm_flt, _, _ = build.normalize(["-i", str(bed_wav)], "[1:a]anull", total_dur)
-            _run_ffmpeg(
-                [
-                    "ffmpeg", "-v", "error", "-y", "-i", str(stitched_video), "-i", str(bed_wav),
-                    "-filter_complex", f"[1:a]{norm_flt}[a]",
-                    "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-                    "-shortest", str(out_p),
-                ]
-            )
+        parts: list[Path] = []
+        for idx, (info, count) in enumerate(zip(infos, counts, strict=True)):
+            # tpad holds the last picture when a clip has fewer pictures than its length promises.
+            fit = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,setpts=PTS-STARTPTS,fps={rate},tpad=stop_mode=clone:stop=-1"
+            parts.append(tmp / f"part_{idx:03d}.mp4")
+            _encode([info.path], f"[0:V:0]{autoedit.picture_filter(info)},{fit}", parts[-1], f"Reading {info.path.name}", frames=count)
+        joined = parts[0]
+        if len(parts) > 1:
+            joined = tmp / "joined.mp4"
+            _stitch(parts, counts, rate, xfade, overlap, joined)
+        bed = None
+        if track:
+            bed = tmp / "bed.wav"
+            _music_bed(track["src"], cuts, total_dur, bed)
+        _write_tour(joined, bed, total_dur, out_p)
 
     manifest: dict[str, Any] = {
         "status": "ASSEMBLED",
@@ -306,132 +293,123 @@ def assemble_tour(
         "size": [w, h],
         "fps": fps,
         "duration_s": total_dur,
-        "transition": tr_key,
-        "transition_duration_s": eff_trans,
-        "music": music_file.name if music_file else ("none" if (explicit_silent or yon_silent) else music_mode),
+        "transition": in_tour,
+        "transition_duration_s": round(float(overlap / rate), 3),
+        "music": Path(track["src"]).name if track else ("none" if music_chosen else None),
         "timeline": timeline,
     }
-    manifest_path = out_p.parent / "tour_manifest.json"
 
-    studio_res: dict[str, Any] | None = None
     studio_failed = False
     target_for_qc = out_p
     if studio_dir is not None:
-        already_has_music = music_mode is not None
-        strip_music = already_has_music or explicit_silent or yon_silent
-        studio_music = None if strip_music else ("synth" if not stills_only else None)
-        yon_resolved = _merge_direction(
-            yon_p,
-            timeline,
-            studio_music,
-            studio_dir / "yon_resolved.md",
-            strip_music=strip_music,
-        )
-        prof_path = Path(autoedit.__file__).resolve().parent / "styles" / "profile.json"
-        cuts = [row["t_in"] for row in timeline[1:]]
+        if not music_chosen:
+            warnings.append("No music was chosen, so the version with graphics gets the built-in music. To decide yourself pass --music synth, none or FILE.")
         studio_res = autoedit.run(
             out_p,
             studio_dir,
             0.0,
             None,
             f"{w}x{h}",
-            prof_path,
+            Path(autoedit.__file__).resolve().parent / "styles" / "profile.json",
             3,
-            "realtor_3d",
+            direction.get("format") or "realtor_3d",
             None,
-            studio_music,
-            None if tr_key == "cut" else tr_key,
-            yon_resolved,
+            "none" if music_chosen else "synth",  # chosen music is in the tour already
+            in_graphics,
+            _write_brief(listing, direction, timeline, studio_dir / "yon_resolved.md"),
             stills_only=stills_only,
             broll=True,
-            cuts_override=cuts,
+            cuts_override=[round(c + float(overlap / rate) / 2, 4) for c in cuts],
             allow_silent=allow_silent,
         )
         studio_out_path = Path(studio_res["output"]) if studio_res.get("output") else None
         studio_status = studio_res.get("status")
-        valid_full = ("OFFLINE_VERIFIED", "OFFLINE_VERIFIED_WITH_SKIPS")
         studio_ok = (
             studio_status == "STILLS_READY"
             if stills_only
-            else (studio_status in valid_full and studio_out_path is not None and studio_out_path.is_file())
+            else (studio_status in autoedit.VERIFIED and studio_out_path is not None and studio_out_path.is_file())
         )
         manifest["studio"] = {
             "status": studio_status,
+            **({"plan_errors": studio_res["plan_errors"]} if studio_res.get("plan_errors") else {}),
             "output": studio_out_path.name if studio_out_path else None,
             "rounds": studio_res.get("rounds"),
             "warnings": studio_res.get("warnings"),
+            **({"approval": "approval.html"} if stills_only else {}),
         }
+        warnings += studio_res.get("warnings") or []
         if studio_ok:
             manifest["status"] = str(studio_status)
-            if studio_out_path and studio_out_path.is_file():
+            if studio_out_path:
                 target_for_qc = studio_out_path
         else:
             studio_failed = True
-            if studio_status in (*valid_full, "STILLS_READY"):
-                manifest["status"] = "STUDIO_OUTPUT_MISSING"
-            else:
-                manifest["status"] = str(studio_status or "STUDIO_FAILED")
-            manifest["exit_code"] = 1
+            missing = studio_status in (*autoedit.VERIFIED, "STILLS_READY")
+            manifest["status"] = "STUDIO_OUTPUT_MISSING" if missing else str(studio_status or "STUDIO_FAILED")
 
+    manifest["warnings"] = list(dict.fromkeys(warnings))
     if studio_failed:
         manifest["exit_code"] = 1
     elif run_qc:
-        qc_res = qc.audit_video(target_for_qc, allow_silent=allow_silent)
-        manifest["qc"] = qc_res
-        manifest["exit_code"] = int(qc_res["exit_code"])
+        manifest["qc"] = qc.audit_video(target_for_qc, allow_silent=allow_silent)
+        manifest["exit_code"] = int(manifest["qc"]["exit_code"])
     else:
         manifest["exit_code"] = 0
 
     manifest["manifest"] = manifest_path.name
-    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    try:
+        manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    except OSError as exc:
+        raise RealtorError(f"cannot write {manifest_path}: {exc.strerror}") from exc
     return manifest
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="eyecanndy realtor", description="Real-estate property tour assembler and 3D template workflow.")
+    ap = argparse.ArgumentParser(prog="eyecanndy realtor", description="Join room clips into a property tour and draw the facts of a listing on it.")
     sub = ap.add_subparsers(dest="sub", required=True)
 
-    ini = sub.add_parser("init", help="write a bilingual EN/TR listing.md template")
-    ini.add_argument("out", type=Path, help="output listing.md path")
-    ini.add_argument("--force", action="store_true", help="overwrite an existing listing file")
+    ini = sub.add_parser("init", help="write an empty listing to fill in (English and Turkish keys)")
+    ini.add_argument("out", type=Path, help="the listing file to write, for example listing.md")
+    ini.add_argument("--force", action="store_true", help="overwrite an existing file")
 
-    asm = sub.add_parser("assemble", help="normalize + stitch multi-room B-roll clips and optionally run Studio realtor_3d")
-    asm.add_argument("clips", nargs="+", type=Path, help="ordered room/exterior video clips")
-    asm.add_argument("--out", required=True, type=Path, help="stitched tour MP4 path")
-    asm.add_argument("--size", default="1080x1920", help="WxH output dimensions (default 1080x1920)")
-    asm.add_argument("--fps", type=float, default=30.0)
-    asm.add_argument("--clip-dur", type=float, default=2.5, help="trim each clip to at most N seconds (0 keeps full length)")
-    asm.add_argument("--transition", default="whip", choices=sorted(VALID_TRANSITIONS))
-    asm.add_argument("--trans-dur", type=float, default=0.3)
-    asm.add_argument("--music", default=None, help="'synth', audio file path, or 'none'")
-    asm.add_argument("--yon", type=Path, default=None, help="listing/direction markdown file (listing.md / yon.md)")
-    asm.add_argument("--studio-out", type=Path, default=None, help="run autoedit --broll --format realtor_3d into this directory")
-    asm.add_argument("--full", action="store_true", help="when --studio-out is set, encode full MP4 instead of stills-only gate")
-    asm.add_argument("--qc", action="store_true", help="run `eyecanndy qc` on the finished tour MP4")
-    asm.add_argument("--allow-silent", action="store_true", help="allow silent stream when running --qc without music")
+    asm = sub.add_parser("assemble", help="join clips into one tour, and with --studio-out draw the listing on it")
+    asm.add_argument("clips", nargs="+", type=Path, help="the clips in the order of the tour; their file names become room names")
+    asm.add_argument("--out", required=True, type=Path, help="the tour to write (.mp4, .mov, .m4v or .mkv); NAME_manifest.json is written next to it")
+    asm.add_argument("--size", default="1080x1920", help="WIDTHxHEIGHT; clips are scaled to fill it and cropped at the centre (default 1080x1920)")
+    asm.add_argument("--fps", type=float, default=30.0, help="pictures per second, 1 to 120 (default 30)")
+    asm.add_argument("--clip-dur", type=float, default=2.5, help="use at most this many seconds of each clip, 0 for whole clips (default 2.5)")
+    asm.add_argument("--transition", choices=sorted(VALID_TRANSITIONS), help="between the clips; without it the listing decides, then whip")
+    asm.add_argument("--trans-dur", type=float, default=0.3, help="length of a transition in seconds, 0.1 to 1; shorter for short clips (default 0.3)")
+    asm.add_argument("--music", help="'synth', 'none' or an audio file; without it the listing decides")
+    asm.add_argument("--yon", type=Path, metavar="LISTING", help="listing with the facts, the transition and the music (listing.md)")
+    asm.add_argument("--studio-out", type=Path, metavar="FOLDER", help="also make the version with graphics in this folder: first pictures and an approval page")
+    asm.add_argument("--full", action="store_true", help="with --studio-out: render the video with graphics, not only the pictures")
+    asm.add_argument("--qc", action="store_true", help="check the finished video: size, sound level, flashing, black pictures")
+    asm.add_argument("--allow-silent", action="store_true", help="accept a video without any sound in the checks")
 
     try:
         args = ap.parse_args(argv)
+        if args.sub == "assemble" and args.full and args.studio_out is None:
+            asm.error("--full needs --studio-out FOLDER")
     except SystemExit as exc:
         return 2 if exc.code else 0
 
     if args.sub == "init":
         try:
             p = init_listing(args.out, force=args.force)
-        except RealtorError as exc:
-            print(json.dumps({"status": "ERROR", "exit_code": 2, "error": str(exc)}), file=sys.stderr)
+        except UserError as exc:
+            print(json.dumps({"status": "ERROR", "exit_code": 2, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
             return 2
         print(p)
         return 0
 
-    clip_dur = None if args.clip_dur is not None and args.clip_dur <= 0 else args.clip_dur
     try:
         res = assemble_tour(
             args.clips,
             args.out,
             size=args.size,
             fps=args.fps,
-            clip_dur=clip_dur,
+            clip_dur=args.clip_dur or None,
             transition=args.transition,
             trans_dur=args.trans_dur,
             music=args.music,
@@ -441,14 +419,14 @@ def main(argv: list[str] | None = None) -> int:
             run_qc=args.qc,
             allow_silent=args.allow_silent,
         )
-    except (RealtorError, FileNotFoundError, RuntimeError, subprocess.SubprocessError) as exc:
+    except UserError as exc:
         print(json.dumps({"status": "ERROR", "exit_code": 2, "error": str(exc)}, ensure_ascii=False))
         return 2
 
+    for warning in res["warnings"]:
+        print(f"eyecanndy realtor: {warning}", file=sys.stderr)
     print(json.dumps(res, indent=2, ensure_ascii=False, allow_nan=False))
-    if args.studio_out and res.get("studio", {}).get("status") not in ("OFFLINE_VERIFIED", "OFFLINE_VERIFIED_WITH_SKIPS", "STILLS_READY"):
-        return 1
-    return int(res.get("exit_code", 0))
+    return int(res["exit_code"])
 
 
 if __name__ == "__main__":

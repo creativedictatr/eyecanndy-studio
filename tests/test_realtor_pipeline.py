@@ -8,8 +8,21 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
+from PIL import Image, ImageStat
+
 from eyecanndy import __main__ as cli
-from eyecanndy import atlas_bridge, autoedit, autoplan, build, core, qc, realtor
+from eyecanndy import (
+    atlas_bridge,
+    autoedit,
+    autoplan,
+    build,
+    core,
+    media,
+    preflight,
+    qc,
+    realtor,
+)
 
 
 def _make_broll_clip(path: Path, phase: float = 0.0, duration: float = 1.6, size: str = "360x640") -> None:
@@ -135,6 +148,7 @@ def test_realtor_assemble_tour_and_broll_no_ml(tmp_path: Path, monkeypatch) -> N
         return real_import(name, globals, locals, fromlist, level)
 
     monkeypatch.setattr(builtins, "__import__", guarded_import)
+    monkeypatch.setattr(preflight, "require_renderer", lambda: None)
 
     c1 = tmp_path / "01_exterior.mp4"
     c2 = tmp_path / "02_living_room.mp4"
@@ -227,6 +241,7 @@ def test_realtor_silence_phone_cta_mixed_resolutions_and_manifest_hygiene(tmp_pa
         shutil.copy2(Path(work) / "base.mp4", out_p)
         return {"status": "OFFLINE_VERIFIED", "gates": {"no_black_or_freeze": "PASS"}, "warnings": []}
 
+    monkeypatch.setattr(preflight, "require_renderer", lambda: None)
     monkeypatch.setattr(autoedit, "build", fake_build_copy_base)
     monkeypatch.setattr(autoedit, "extras", lambda *a, **k: {})
 
@@ -252,7 +267,7 @@ def test_realtor_silence_phone_cta_mixed_resolutions_and_manifest_hygiene(tmp_pa
     plan_silent = json.loads((silent_studio / "plan_r0.json").read_text(encoding="utf-8"))
     assert "music" not in plan_silent, "--music none must never silently revert to synth"
     assert build.music_track(silent_studio / "work", plan_silent, silent_studio) is None
-    raw_manifest = (tmp_path / "tour_manifest.json").read_text(encoding="utf-8")
+    raw_manifest = (tmp_path / "mixed_silent_manifest.json").read_text(encoding="utf-8")
     manifest = json.loads(raw_manifest)
     assert manifest["music"] == "none"
     assert "/" not in manifest["out_video"] and "/" not in manifest["manifest"]
@@ -308,7 +323,7 @@ def test_realtor_silence_phone_cta_mixed_resolutions_and_manifest_hygiene(tmp_pa
     assert res_fail["exit_code"] == 1
     assert res_fail["status"] == "FAIL"
     assert "qc" not in res_fail
-    assert json.loads((tmp_path / "tour_manifest.json").read_text(encoding="utf-8"))["exit_code"] == 1
+    assert json.loads((tmp_path / "mixed_studio_fail_manifest.json").read_text(encoding="utf-8"))["exit_code"] == 1
 
     monkeypatch.setattr(autoedit, "build", lambda work, plan_p, out_p, *args, **kwargs: {"status": "OFFLINE_VERIFIED", "gates": {}, "warnings": []})
     res_missing_out = realtor.assemble_tour(
@@ -324,7 +339,7 @@ def test_realtor_silence_phone_cta_mixed_resolutions_and_manifest_hygiene(tmp_pa
     assert res_missing_out["exit_code"] == 1
     assert res_missing_out["status"] == "STUDIO_OUTPUT_MISSING"
     assert "qc" not in res_missing_out
-    assert json.loads((tmp_path / "tour_manifest.json").read_text(encoding="utf-8"))["status"] == "STUDIO_OUTPUT_MISSING"
+    assert json.loads((tmp_path / "mixed_studio_missing_out_manifest.json").read_text(encoding="utf-8"))["status"] == "STUDIO_OUTPUT_MISSING"
 
     # 5. Long CTA + Agent + Phone (>42 chars) preserves complete phone number
     assert qc is not None
@@ -337,3 +352,245 @@ def test_realtor_silence_phone_cta_mixed_resolutions_and_manifest_hygiene(tmp_pa
     cta_pill = next(e for e in plan_phone["elements"] if e["id"] == "cta_pill")
     assert cta_pill["text"].endswith(phone), cta_pill["text"]
     assert len(cta_pill["text"]) <= 58
+
+
+# A tour from ordinary footage and an ordinary listing
+
+
+def _ff(*args: str) -> None:
+    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", *args], check=True)
+
+
+def _flat(path: Path, color: str = "0x506070", dur: float = 0.8, sound: bool = False) -> Path:
+    tone = ["-f", "lavfi", "-i", f"sine=f=440:r=48000:d={dur}", "-c:a", "aac", "-shortest"] if sound else []
+    _ff("-f", "lavfi", "-i", f"color=c={color}:s=180x320:r=30:d={dur}", *tone, "-pix_fmt", "yuv420p", str(path))
+    return path
+
+
+def _tone(path: Path, level: str = "0dB") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _ff("-f", "lavfi", "-i", "sine=f=330:r=48000:d=0.5", "-af", f"volume={level}", str(path))
+    return path
+
+
+def _color_at(video: Path, t: float, png: Path) -> list[float]:
+    _ff("-ss", str(t), "-i", str(video), "-frames:v", "1", str(png))
+    return ImageStat.Stat(Image.open(png).convert("RGB")).mean
+
+
+def _tour(clips: list[Path], out: Path, **kw) -> dict:
+    return realtor.assemble_tour(clips, out, **{"size": "180x320", "clip_dur": 0.8, **kw})
+
+
+@pytest.fixture
+def rooms(tmp_path: Path) -> list[Path]:
+    return [_flat(tmp_path / "01_exterior.mp4", "0x903020"), _flat(tmp_path / "02_living, room=2.mp4", "0x203090")]
+
+
+@pytest.fixture
+def studio(monkeypatch) -> list[dict]:
+    """Stands in for the version with graphics, which needs a browser. Holds the plan of every call."""
+    plans: list[dict] = []
+
+    def frames(work, plan_path, times, out_dir, prefix="still"):
+        plans.append(json.loads(Path(plan_path).read_text(encoding="utf-8")))
+        Path(out_dir).mkdir(parents=True, exist_ok=True)
+        return [Path(shutil.copy2(Path(work) / "frames" / "00001.png", Path(out_dir) / f"{prefix}_01.png"))]
+
+    def finished(work, plan_path, out, **_kw):
+        plans.append(json.loads(Path(plan_path).read_text(encoding="utf-8")))
+        shutil.copy2(Path(work) / "base.mp4", out)
+        return {"status": "OFFLINE_VERIFIED", "gates": {}, "warnings": []}
+
+    monkeypatch.setattr(preflight, "require_renderer", lambda: None)
+    monkeypatch.setattr(autoedit.still, "still_batch", frames)
+    monkeypatch.setattr(autoedit, "build", finished)
+    monkeypatch.setattr(autoedit, "extras", lambda *a, **k: {})
+    return plans
+
+
+def test_a_tour_follows_the_listing_and_flags_win(tmp_path: Path, rooms, capsys) -> None:
+    listing = tmp_path / "home" / "listing.md"
+    listing.parent.mkdir()
+    listing.write_text("Headline: Sea Villa\nPrice: $420,000\nTransition: fade\nMusic: audio/bed.wav\n", encoding="utf-8")
+    _tone(listing.parent / "audio" / "bed.wav")
+    argv = ["realtor", "assemble", *map(str, rooms), "--out", str(tmp_path / "a.mp4"), "--size", "180x320", "--clip-dur", "0.8", "--yon", str(listing)]
+
+    assert cli.main(argv) == 0
+    shown = capsys.readouterr()
+    res = json.loads(shown.out)
+    assert (res["transition"], res["music"]) == ("fade", "bed.wav")
+    said = [w for w in res["warnings"] if "--studio-out" in w]
+    assert len(said) == 1 and "headline" in said[0] and "price" in said[0] and "listing.md" in said[0]
+    assert said[0] in shown.err
+    assert res["warnings"] == json.loads((tmp_path / "a_manifest.json").read_text(encoding="utf-8"))["warnings"]
+    # Half way through a fade both rooms are visible.
+    r, _, b = _color_at(tmp_path / "a.mp4", res["timeline"][1]["t_in"] + res["transition_duration_s"] / 2, tmp_path / "a.png")
+    assert 60 < r < 120 and 60 < b < 120
+
+    assert cli.main([*argv, "--transition", "cut", "--music", "none"]) == 0
+    res = json.loads(capsys.readouterr().out)
+    assert (res["transition"], res["transition_duration_s"], res["music"]) == ("cut", 0.0, "none")
+    assert not media.probe(tmp_path / "a.mp4").has_audio
+
+    listing.write_text("Transition: spin\nMusic: gone.mp3\n", encoding="utf-8")
+    assert cli.main(argv) == 2
+    assert "music track not found: gone.mp3" in json.loads(capsys.readouterr().out)["error"]
+    assert cli.main([*argv, "--music", "synth"]) == 0
+    res = json.loads(capsys.readouterr().out)
+    assert res["transition"] == "cut" and [w for w in res["warnings"] if "spin" in w and "--studio-out" in w]
+
+
+def test_every_clip_keeps_its_length_shape_and_colour(tmp_path: Path) -> None:
+    """HDR, rotated and odd-rate clips, a clip with sound, and one whose picture ends early."""
+    hdr = tmp_path / "phone.mp4"
+    tags = "setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc"
+    _ff("-f", "lavfi", "-i", f"color=c=gray:s=180x320:r=30:d=0.8,format=yuv420p10le,geq=lum=721:cb=512:cr=512,{tags}", "-c:v", "libx264", str(hdr))
+    wide = tmp_path / "wide.mp4"
+    _ff("-f", "lavfi", "-i", "color=c=0x20a040:s=320x180:r=30000/1001:d=0.8,scale=out_color_matrix=bt601,format=yuv420p", str(wide))
+    turned = tmp_path / "turned.mp4"
+    _ff("-display_rotation", "90", "-i", str(wide), "-c", "copy", str(turned))
+    res = _tour([hdr, turned, _flat(tmp_path / "talk.mp4", "0x903020", sound=True)], tmp_path / "tour.mp4", transition="cut")
+
+    info = media.probe(tmp_path / "tour.mp4")
+    assert (info.color_transfer, info.color_space, info.pix_fmt, info.hdr) == ("bt709", "bt709", "yuv420p", None)
+    assert min(_color_at(info.path, 0.4, tmp_path / "1.png")) > 220, "white paper stays white"
+    got = _color_at(info.path, 1.2, tmp_path / "2.png")
+    assert max(abs(a - b) for a, b in zip(got, (0x20, 0xA0, 0x40), strict=True)) <= 6, got
+    got = _color_at(info.path, 2.0, tmp_path / "3.png")
+    assert max(abs(a - b) for a, b in zip(got, (0x90, 0x30, 0x20), strict=True)) <= 6, got
+    assert info.frames == round(res["duration_s"] * 30) == sum(round(row["clip_duration_s"] * 30) for row in res["timeline"])
+    assert [w for w in res["warnings"] if "phone.mp4" in w and "HDR" in w]
+    assert [w for w in res["warnings"] if "talk.mp4" in w and "--music" in w]
+
+
+def test_camera_rates_are_exact(tmp_path: Path, rooms) -> None:
+    res = _tour(rooms, tmp_path / "tour.mov", fps=29.97, transition="whip", music="synth")
+    info = media.probe(tmp_path / "tour.mov")
+    assert info.rate_arg == "30000/1001" and abs(info.duration_s - res["duration_s"]) < 0.002
+    assert not res["warnings"]
+
+
+def test_a_tour_never_overwrites_what_it_was_made_from(tmp_path: Path, rooms) -> None:
+    track = tmp_path / "bed.mp4"
+    _ff("-i", str(_tone(tmp_path / "bed.wav")), "-c:a", "aac", str(track))
+    listing = tmp_path / "listing.mp4"
+    listing.write_text("Headline: Sea Villa\n", encoding="utf-8")
+    own = tmp_path / "out" / "yon_resolved.md"
+    own.parent.mkdir()
+    own.write_text("Headline: Sea Villa\n", encoding="utf-8")
+    link = tmp_path / "link.mp4"
+    link.symlink_to(rooms[0])
+    before = {p: p.read_bytes() for p in (*rooms, track, listing, own)}
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(preflight, "require_renderer", lambda: None)
+        for out, kw in ((track, {"music": str(track)}), (listing, {"yon": listing}), (link, {}), (tmp_path / "t.mp4", {"yon": own, "studio_out": own.parent})):
+            with pytest.raises(realtor.RealtorError, match=r"overwrite|written by this command"):
+                _tour(rooms, out, **kw)
+    assert {p: p.read_bytes() for p in before} == before
+
+    _tour(rooms[:1], tmp_path / "one.mp4")
+    _tour(rooms[1:], tmp_path / "two.mp4")
+    names = {json.loads((tmp_path / f"{n}_manifest.json").read_text(encoding="utf-8"))["out_video"] for n in ("one", "two")}
+    assert names == {"one.mp4", "two.mp4"}
+
+
+def test_a_failed_tour_leaves_the_older_one(tmp_path: Path, rooms, monkeypatch) -> None:
+    out = tmp_path / "tour.mp4"
+    out.write_bytes(b"older tour")
+    monkeypatch.setattr(build, "normalize", lambda *a, **k: ("no_such_filter", 1, "x"))
+    with pytest.raises(media.UserError, match=r"Writing tour\.mp4 failed"):
+        _tour(rooms, out, music="synth")
+    assert out.read_bytes() == b"older tour" and not list(tmp_path.glob(".tour*"))
+
+
+def test_quiet_music_gives_a_warning(tmp_path: Path, rooms) -> None:
+    for name, level in (("quiet.wav", "-60dB"), ("nothing.wav", "-200dB")):
+        res = _tour(rooms[:1], tmp_path / "tour.mp4", music=str(_tone(tmp_path / name, level)))
+        assert [w for w in res["warnings"] if name in w and "LUFS" in w]
+    assert not _tour(rooms[:1], tmp_path / "tour.mp4", music=str(_tone(tmp_path / "good.wav")))["warnings"]
+
+
+def test_mistakes_in_a_tour_are_one_line(tmp_path: Path, rooms, capsys, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "text.mp4").write_text("no video", encoding="utf-8")
+    (tmp_path / "file").write_text("x", encoding="utf-8")
+    (tmp_path / "latin.md").write_bytes("Headline: Çeşme\n".encode("iso-8859-9"))
+    room = str(rooms[0])
+    cases = [
+        (["none.mp4", "--out", "t.mp4"], "file not found: none.mp4"),
+        (["text.mp4", "--out", "t.mp4"], "not a readable video: text.mp4"),
+        (["https://example.com/a.mp4", "--out", "t.mp4"], "web address"),
+        ([room, "--out", "tour"], "--out"),
+        ([room, "--out", "tour.gif"], ".mp4"),
+        ([room, "--out", "file/t.mp4"], "file"),
+        ([room, "--out", "t.mp4", "--size", "181x320"], "even"),
+        ([room, "--out", "t.mp4", "--fps", "nan"], "--fps"),
+        ([room, "--out", "t.mp4", "--clip-dur", "-1"], "--clip-dur"),
+        ([room, "--out", "t.mp4", "--trans-dur", "3"], "--trans-dur"),
+        ([room, "--out", "t.mp4", "--yon", "none.md"], "not found: none.md"),
+        ([room, "--out", "t.mp4", "--yon", "latin.md"], "UTF-8"),
+        ([room, "--out", "t.mp4", "--music", "none.mp3"], "music track not found: none.mp3"),
+    ]
+    for argv, says in cases:
+        assert cli.main(["realtor", "assemble", *argv]) == 2, argv
+        shown = capsys.readouterr()
+        assert says in json.loads(shown.out)["error"] and "\n" not in json.loads(shown.out)["error"], (argv, shown.out)
+    assert cli.main(["realtor", "assemble", room, "--out", "t.mp4", "--full"]) == 2
+    assert "--studio-out" in capsys.readouterr().err
+    assert not (tmp_path / "t.mp4").exists()
+    assert cli.main(["realtor", "init", "file/listing.md"]) == 2
+    assert "file" in json.loads(capsys.readouterr().err)["error"]
+
+
+def test_missing_parts_stop_a_tour_before_the_first_clip(tmp_path: Path, rooms, monkeypatch) -> None:
+    def no_browser() -> None:
+        raise media.UserError("Playwright is not installed")
+
+    monkeypatch.setattr(preflight, "require_renderer", no_browser)
+    with pytest.raises(media.UserError, match="Playwright"):
+        _tour(rooms, tmp_path / "tour.mp4", studio_out=tmp_path / "out")
+    assert not (tmp_path / "tour.mp4").exists()
+
+
+def test_the_graphics_step_adds_no_second_transition(tmp_path: Path, rooms, studio) -> None:
+    listing = tmp_path / "listing.md"
+    listing.write_text("Transition: whip\nHeadline: Sea Villa\n", encoding="utf-8")
+
+    def kinds(**kw) -> list[tuple[str, float]]:
+        _tour(rooms, tmp_path / "tour.mp4", studio_out=tmp_path / "out", music="none", yon=listing, trans_dur=0.2, **kw)
+        return [(t["kind"], t["t"]) for t in studio[-1]["transitions"]]
+
+    assert kinds(transition="cut") == kinds(transition="fade") == kinds(transition="wipe") == []
+    assert kinds() == [("whip", 0.7)], "the blur sits in the middle of the slide, from 0.6 to 0.8 s"
+    listing.write_text("Transition: zoom_blur\n", encoding="utf-8")
+    assert kinds() == [("zoom_blur", 0.8)], "what only the graphics can draw sits on a hard cut"
+
+
+def test_the_graphics_step_reads_the_whole_listing(tmp_path: Path, rooms, studio) -> None:
+    listing = tmp_path / "home" / "listing.md"
+    listing.parent.mkdir()
+    listing.write_text("Headline: Sea Villa\nPhone: +90 555 000 0000\nMusic: bed.wav\nGarden: 200 m²\n", encoding="utf-8")
+    _tone(listing.parent / "bed.wav")
+    res = _tour(rooms, tmp_path / "tour.mp4", studio_out=tmp_path / "out", yon=listing)
+    assert res["status"] == "STILLS_READY" and res["studio"]["approval"] == "approval.html"
+    assert "music" not in studio[-1], "the music is in the tour already"
+    assert media.probe(tmp_path / "tour.mp4").has_audio
+    assert not [w for w in res["warnings"] if "--studio-out" in w]
+    assert len([w for w in res["warnings"] if "Garden: 200 m²" in w]) == 1, "a line that was not understood is said once"
+    brief = (tmp_path / "out" / "yon_resolved.md").read_text(encoding="utf-8")
+    assert "Phone: +90 555 000 0000" in brief and "Callouts: 0.0=Exterior, 0.5=Living Room 2" in brief
+
+
+def test_a_tour_can_be_approved_and_rendered(tmp_path: Path, rooms, studio) -> None:
+    out = tmp_path / "out"
+    first = _tour(rooms, tmp_path / "tour.mp4", studio_out=out)
+    assert [w for w in first["warnings"] if "built-in music" in w]
+    (tmp_path / "tour.mp4").write_bytes(b"untouched")
+    with pytest.raises(media.UserError, match=r"approval\.html"):
+        _tour(rooms, tmp_path / "tour.mp4", studio_out=out, stills_only=False)
+    assert (tmp_path / "tour.mp4").read_bytes() == b"untouched"
+    approval = out / "stills_approval.json"
+    approval.write_text(approval.read_text(encoding="utf-8").replace('"pending"', '"approved"'), encoding="utf-8")
+    res = _tour(rooms, tmp_path / "tour.mp4", studio_out=out, stills_only=False)
+    assert res["status"] == "OFFLINE_VERIFIED" and studio[-1] == studio[0]

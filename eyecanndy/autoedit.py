@@ -527,7 +527,7 @@ def _approval_outdated(out: Path, why: str) -> UserError:
     )
 
 
-def _claim_folder(out: Path, *inputs: str | Path | None) -> None:
+def claim_folder(out: Path, *inputs: str | Path | None) -> None:
     """Make the output folder, and refuse to work on one of its own results."""
     for src in inputs:
         p = Path(src).resolve() if src else None
@@ -621,7 +621,7 @@ def run(
     preflight.require_renderer()
     out = out.resolve()
     by_approval = not stills_only and approved(out)
-    _claim_folder(out, raw, track and track["src"])
+    claim_folder(out, raw, track and track["src"])
 
     work = out / "work"
     source = {"file": raw.name, "sha256": _sha(raw), "window": [start, end]}

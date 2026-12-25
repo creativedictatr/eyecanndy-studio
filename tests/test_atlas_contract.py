@@ -201,6 +201,13 @@ def test_search_filters_ignore_case_and_reach_the_effect_list(capsys) -> None:
     assert "edit/transition" in capsys.readouterr().err
 
 
+def test_atlas_without_an_action_lists_the_actions(capsys) -> None:
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["atlas"])
+    assert stop.value.code == 2
+    assert "required: {search,show,plan}" in capsys.readouterr().err
+
+
 # --- show ---
 
 
@@ -344,6 +351,12 @@ def test_the_numbers_in_the_atlas_readme_are_those_of_the_atlas() -> None:
         (sum(bool(t["risk_notes"]) for t in atlas), "carry a safety note"),
     ):
         assert f"{n} {words}" in text
+    size = round(atlas_bridge.DEFAULT_ATLAS.stat().st_size / 1000, -1)
+    stated = re.search(r"list of (\d+) objects and about (\d+) KB", text)
+    assert stated and int(stated[1]) == len(atlas) and abs(int(stated[2]) - size) <= 20
+    old_pictures = sum(any("root_scenario" in s for s in t["sources"]) for t in atlas)
+    assert old_pictures == 10 and "Ten entries also link to an older picture" in text
+    assert f"{len(atlas)} film techniques" in cli.COMMANDS["atlas"].help
 
 
 def test_the_atlas_readme_explains_every_field_and_names_only_files_that_exist() -> None:

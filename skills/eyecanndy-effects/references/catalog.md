@@ -17,7 +17,7 @@ Use `eyecanndy atlas show <id>` for exact definitions, full shooting/editing not
 | slit-scan | Slit-scan | none | ffmpeg:single | Canvas drawing of an image column by column with per-column time offsets from… | yes |
 | kaleidoscope | Kaleidoscope | none | ffmpeg:single | Rotated mirrored copies of an image (scale(-1,1)) arranged around a centre; r… | yes |
 | droste | Droste Effect | loop | ffmpeg:single | Nested copies of a frame element, each scaled by the same factor. | yes |
-| photogrammetry | Photogrammetry | none | - | A WebGL viewer of the scan whose camera follows scroll (heavier than Kinetik'… | - |
+| photogrammetry | Photogrammetry | none | - | A WebGL viewer of the scan whose camera follows scroll; it needs a 3D library… | - |
 | scale-shift | Scale Shift | hook | - | One element scales out of proportion with its siblings on scroll. | - |
 | levitation | Levitation | hook | - | A gentle up-and-down float (translateY loop) with a shadow that scales. | - |
 | void | Void | none | - | A plain full-bleed background behind a single element. | - |
@@ -30,7 +30,7 @@ Use `eyecanndy atlas show <id>` for exact definitions, full shooting/editing not
 | distortion | Distortion | none | ffmpeg:single | SVG feTurbulence + feDisplacementMap whose scale follows pointer or scroll ve… | yes |
 | mixed-media | Mixed Media | none | - | Photos with hand-drawn SVG strokes that draw in on scroll. [kinetik:draw] | - |
 | animation-2d | 2D Animation | none | - | SVG/CSS animated illustrations; line drawing via stroke-dashoffset. [kinetik:draw] | - |
-| animation-3d | 3D Animation | none | - | WebGL scene (outside Kinetik's no-dependency rule) or pre-rendered sequence s… | - |
+| animation-3d | 3D Animation | none | - | A WebGL scene, which needs a 3D library such as Three.js, or a pre-rendered s… | - |
 | painterly | Painterly Animation | none | - | Paper and stroke textures layered over images with a slow reveal. | - |
 | scribble | Scribble / Doodle | none | - | SVG strokes that draw in on scroll (stroke-dashoffset) with a slight jitter. [kinetik:draw] | - |
 | rotoscope | Rotoscope | none | - | Frame-by-frame traced animation is footage; nothing to drive with input beyon… | - |

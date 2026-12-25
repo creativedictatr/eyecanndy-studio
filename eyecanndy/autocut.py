@@ -1,17 +1,18 @@
-"""Automatic jump-cut and retake removal from word timestamps."""
+"""Cut pauses, retakes and a spoken countdown out of a clip, from the times of its words."""
 
 from __future__ import annotations
 
 import argparse
-import difflib
 import itertools
 import json
 import math
 import re
-import subprocess
+from collections.abc import Iterator
+from fractions import Fraction
 from pathlib import Path
 
-from eyecanndy import core
+from eyecanndy import core, media
+from eyecanndy.errors import UserError
 
 DEFAULT_PROFILE = {
     "max_gap_s": 0.6,
@@ -19,24 +20,49 @@ DEFAULT_PROFILE = {
     "lead_pad_s": 0.08,
     "tail_pad_s": 0.2,
     "split_gap_s": 0.5,
-    "take_similarity": 0.75,
+    "remove_words": True,
 }
 COUNT = {"1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
 SLATE = set(COUNT) | {"action", "rolling", "speed", "and"}
+FILE_FORM = 'a list of words, each like {"w": "Hello", "t0": 0.2, "t1": 0.5} with times in seconds'
 
 
 def norm(w: str) -> str:
     return re.sub(r"[^\w']", "", core.fold_key(w))
 
 
-def _slate_end(words: list[dict]) -> int:
-    i = 0
-    while i < len(words) and norm(words[i]["w"]) in SLATE:
-        i += 1
-    run = [norm(w["w"]) for w in words[:i]]
-    counts = [COUNT[r] for r in run if r in COUNT]
-    countdown = len(counts) >= 2 and all(a > b for a, b in itertools.pairwise(counts))
-    return i if "action" in run or countdown else 0
+# Sounds and small words that change nothing about what a sentence says.
+_FILLERS = "um umm uh uhh uhm er erm eh ah hm hmm mm so ok okay ee eee ıı ııı şey yani işte hani"
+FILLERS = frozenset(map(norm, _FILLERS.split()))
+# No phrase ends on these, so saying it again after them is a new start.
+OPEN_ENDS = frozenset({"the", "a", "an", "your", "our", "their"})
+# What people say between two takes.
+_BETWEEN = (
+    "sorry again wait no oops cut stop let let's me start over restart redo take try that this it i i'll from the top "
+    "beginning one more time once hold on "
+    "pardon özür dilerim tekrar tekrardan baştan yeniden dur bir daha olmadı hayır kusura bakmayın kes kestik alalım alıyorum başlıyorum"
+)
+BETWEEN = frozenset(map(norm, _BETWEEN.split()))
+
+
+def _cut_off(raw: str) -> str:
+    """The letters of a word that was broken off, written like "hou-". Empty for a whole word."""
+    m = re.fullmatch(r"\W*([^\W\d_]+)[-–—]+", raw)
+    return norm(m.group(1)) if m else ""
+
+
+def _slate(words: list[dict], pause_s: float) -> int:
+    """How many words at the very start are a countdown or a call for action. A pause has to follow them."""
+    end = 0
+    for n in range(1, len(words)):
+        run = [norm(w["w"]) for w in words[:n]]
+        if run[-1] not in SLATE:
+            break
+        counts = [COUNT[r] for r in run if r in COUNT]
+        countdown = len(counts) >= 3 and counts[-1] == 1 and all(a - b == 1 for a, b in itertools.pairwise(counts))
+        if words[n]["t0"] - words[n - 1]["t1"] >= pause_s and ((run[-1] == "action" and n >= 2) or (countdown and run[-1] in COUNT)):
+            end = n
+    return end
 
 
 def _utterances(words: list[dict], idx: list[int], split_gap: float) -> list[list[int]]:
@@ -51,105 +77,163 @@ def _utterances(words: list[dict], idx: list[int], split_gap: float) -> list[lis
     return out
 
 
-def _false_starts(words: list[dict], idx: list[int]) -> set[int]:
-    drop: set[int] = set()
+def _takes(words: list[dict], utts: list[list[int]], pause_s: float) -> Iterator[tuple[list[int], str]]:
+    """Sentences that are said again later, and the talk between the takes. The last take stays.
+
+    Two takes say the same words. Only fillers may differ, or the earlier one breaks off. A sentence
+    that is complete both times may be meant as a repeat, so it also has to be long.
+    """
+    said = [[t for i in u if (t := norm(words[i]["w"])) and t not in FILLERS and not _cut_off(words[i]["w"])] for u in utts]
+    part = [_cut_off(words[u[-1]]["w"]) for u in utts]
+    talk = [all(norm(words[i]["w"]) in BETWEEN | FILLERS | SLATE for i in u) for u in utts]
+
+    def broke_off(u: int, v: int) -> bool:
+        a, b = said[u], said[v]
+        if len(b) <= len(a) or b[: len(a)] != a:
+            return False
+        return b[len(a)].startswith(part[u]) if part[u] else len(a) >= 2 and a[-1] in OPEN_ENDS
+
+    def same(first: range, second: range, paused: bool) -> bool:
+        if len(first) > 1 and said[first[0]] != said[second[0]]:
+            return False
+        *whole, last = zip(first, second, strict=True)
+        if any(said[u] != said[v] or part[u] for u, v in whole):
+            return False
+        if broke_off(*last):
+            return True
+        n = sum(len(said[u]) for u in first)
+        return said[last[0]] == said[last[1]] and not part[last[0]] and (n >= 8 or (n >= 6 and paused))
+
+    gone: set[int] = set()
+    for b in range(len(utts) - 1, 0, -1):
+        end = 0 if b in gone else b
+        while end:
+            a = end
+            while a and talk[a - 1]:
+                a -= 1
+            for k in sorted({a, end}):
+                paused = k < end or words[utts[end][0]]["t0"] - words[utts[end - 1][-1]]["t1"] >= pause_s
+                size = next((m for m in range(min(k, len(utts) - b), 0, -1) if same(range(k - m, k), range(b, b + m), paused)), 0)
+                if size:
+                    break
+            if not size:
+                break
+            if k < end:
+                yield [i for u in utts[k:end] for i in u], "between takes"
+            yield [i for u in utts[k - size : k] for i in u], "earlier take"
+            gone.update(range(k - size, end))
+            end = k - size
+
+
+def _false_starts(words: list[dict], idx: list[int]) -> Iterator[list[int]]:
+    """Words that broke off and are said again at once: "I want to I want to show", "a kit- a kitchen"."""
+    raw = [words[i]["w"] for i in idx]
+    tok = [norm(r) for r in raw]
     k = 0
-    while k < len(idx):
+    while k < len(tok):
+        part = _cut_off(raw[k])
+
+        def said_whole(n: int, k: int = k, part: str = part) -> bool:
+            again = tok[k + 1 : k + n + 2]
+            return len(again) == n + 1 and tok[k - n : k] == again[:-1] and again[-1].startswith(part) and (n > 0 or len(part) >= 3)
+
+        n = next((n for n in range(min(k, 12), -1, -1) if said_whole(n)), None) if part else None
+        if n is not None:
+            yield idx[k - n : k + 1]
+            k += 1
+            continue
         for n in (5, 4, 3, 2):
-            a = [norm(words[i]["w"]) for i in idx[k : k + n]]
-            b = [norm(words[i]["w"]) for i in idx[k + n : k + 2 * n]]
-            last = idx[k + 2 * n - 1] if k + 2 * n - 1 < len(idx) else None
-            goes_on = last is not None and k + 2 * n < len(idx) and not re.search(r"[.!?]$", words[last]["w"])
-            if len(a) == n and a == b and goes_on:
-                drop.update(idx[k : k + n])
-                k += n - 1
+            same = 0
+            while k + n + same < len(tok) and tok[k + same] == tok[k + n + same]:
+                same += 1
+            # "a rose is a rose is a rose" repeats too, but not in whole copies: that is a figure of speech.
+            whole = same and same % n == 0 and k + n + same < len(tok) and (k == 0 or tok[k - 1] != tok[k + n - 1])
+            last = raw[k + n - 1] if whole else ""
+            open_end = norm(last) in OPEN_ENDS or (n >= 3 and norm(last) == "to" and last[-1:].isalpha())
+            if open_end and len(set(tok[k : k + n])) == n:
+                yield idx[k : k + same]
+                k += same + n - 1
                 break
         k += 1
-    return drop
+
+
+_WHY = {
+    "slate": "the countdown before the start",
+    "earlier take": "the same words come again, and the last take stays",
+    "between takes": "said between two takes",
+    "false start": "the words start again right after it",
+}
+
+
+def _seconds(key: str, value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+        raise UserError(f'"{key}" in the cutting profile must be a number of seconds, 0 or more')
+    return float(value)
 
 
 def cut_plan(words: list[dict], duration: float, profile: dict | None = None, fps: float | None = None) -> dict:
     p = {**DEFAULT_PROFILE, **(profile or {})}
-    dropped: list[dict] = []
-
-    def drop(ids: list[int], why: str) -> None:
-        if ids:
-            dropped.append({"t0": words[ids[0]]["t0"], "t1": words[ids[-1]]["t1"], "why": why, "text": " ".join(words[i]["w"] for i in ids)})
-
-    s = _slate_end(words)
-    drop(list(range(s)), "slate")
-    idx = list(range(s, len(words)))
-    utts = _utterances(words, idx, p["split_gap_s"])
-    texts = [[norm(words[i]["w"]) for i in u] for u in utts]
-    earlier: dict[int, int] = {}
-    for a in range(len(utts)):
-        if len(texts[a]) < 3:
-            continue
-        for b in range(len(utts) - 1, a, -1):
-            if difflib.SequenceMatcher(None, texts[a], texts[b]).ratio() >= p["take_similarity"]:
-                earlier[a] = b
-                break
-    gone: dict[int, str] = {}
-    a = 0
-    while a < len(utts):
-        if a in earlier and a not in gone:
-            start = min(earlier[x] for x in earlier if a <= x < earlier[a])
-            block = [x for x in earlier if a <= x < start]
-            if len(block) >= 2 or len(texts[a]) >= 6:
-                last = max(block)
-                for u in range(a, start):
-                    gone[u] = "earlier take" if u <= last else "between takes"
-                a = start
-                continue
-        a += 1
-    keep_idx: list[int] = []
-    for u, ids in enumerate(utts):
-        if u in gone:
-            drop(ids, gone[u])
+    for key in DEFAULT_PROFILE:
+        if key == "remove_words":
+            if not isinstance(p[key], bool):
+                raise UserError('"remove_words" in the cutting profile must be true or false')
         else:
-            keep_idx.extend(ids)
-    fs = sorted(_false_starts(words, keep_idx))
-    run: list[int] = []
-    for i in fs:
-        if run and i != run[-1] + 1:
-            drop(run, "false start")
-            run = []
-        run.append(i)
-    drop(run, "false start")
-    keep_idx = [i for i in keep_idx if i not in fs]
-    if not keep_idx:
-        return {"keep": [], "words": [], "dropped": dropped, "duration": 0.0, "profile": p}
+            p[key] = _seconds(key, p[key])
+
+    gone: list[tuple[list[int], str]] = []
+    left = list(range(len(words)))
+    if p["remove_words"]:
+        s = _slate(words, p["split_gap_s"])
+        gone += [(left[:s], "slate")] if s else []
+        left = left[s:]
+        gone += _takes(words, _utterances(words, left, p["split_gap_s"]), p["split_gap_s"])
+        cut = {i for ids, _ in gone for i in ids}
+        left = [i for i in left if i not in cut]
+        gone += [(ids, "false start") for ids in _false_starts(words, left)]
+        cut = {i for ids, _ in gone for i in ids}
+        left = [i for i in left if i not in cut]
+    dropped = sorted(
+        ({"t0": words[ids[0]]["t0"], "t1": words[ids[-1]]["t1"], "why": why, "text": " ".join(words[i]["w"] for i in ids)} for ids, why in gone),
+        key=lambda d: d["t0"],
+    )
+    warnings = [f'Cut out {d["t0"]:.1f} to {d["t1"]:.1f} s, "{d["text"]}": {_WHY[d["why"]]}.' for d in dropped]
+    if not left:
+        return {"keep": [], "words": [], "dropped": dropped, "duration": 0.0, "profile": p, "warnings": warnings}
 
     half = p["target_gap_s"] / 2
     segs: list[list[float]] = []
     seg_words: list[list[int]] = []
-    for k, i in enumerate(keep_idx):
+    for k, i in enumerate(left):
         w = words[i]
-        if k == 0:
-            segs.append([max(0.0, w["t0"] - p["lead_pad_s"]), w["t1"]])
-            seg_words.append([i])
-            continue
-        prev = words[keep_idx[k - 1]]
-        gap = w["t0"] - prev["t1"]
-        adjacent = keep_idx[k - 1] == i - 1
-        if adjacent and gap <= p["max_gap_s"]:
-            segs[-1][1] = w["t1"]
+        gap = max(0.0, w["t0"] - (words[i - 1]["t1"] if i else 0.0))
+        joined = k > 0 and left[k - 1] == i - 1
+        if joined and gap <= p["max_gap_s"]:
+            segs[-1][1] = max(segs[-1][1], w["t1"])
             seg_words[-1].append(i)
-        else:
-            pad = min(half, max(gap, 0.0) / 2)
-            segs[-1][1] = prev["t1"] + pad
-            segs.append([w["t0"] - pad, w["t1"]])
-            seg_words.append([i])
+            continue
+        if k:  # the edge may reach up to a removed word, never into it
+            j = left[k - 1]
+            segs[-1][1] += min(half, gap / 2 if joined else max(0.0, words[j + 1]["t0"] - words[j]["t1"]))
+        segs.append([w["t0"] - min(half if k else p["lead_pad_s"], gap / 2 if joined else gap), w["t1"]])
+        seg_words.append([i])
     segs[-1][1] = min(duration, segs[-1][1] + p["tail_pad_s"])
     if fps:
-        segs = [[math.floor(a * fps) / fps, math.ceil(b * fps) / fps] for a, b in segs]
+        frames = [(math.floor(a * fps + 1e-6), min(round(duration * fps), math.ceil(b * fps - 1e-6))) for a, b in segs]
+        segs = [[a / fps, max(b, a + 1) / fps] for a, b in frames]
     out_words, t_out = [], 0.0
-    for (a, b), ids in zip(segs, seg_words):
+    for (a, b), ids in zip(segs, seg_words, strict=True):
         for i in ids:
             w = words[i]
-            out_words.append({"w": w["w"], "t0": round(t_out + w["t0"] - a, 4), "t1": round(t_out + w["t1"] - a, 4), "src_t0": w["t0"]})
+            out_words.append({"w": w["w"], "t0": round(t_out + w["t0"] - a, 4), "t1": round(t_out + min(w["t1"], b) - a, 4), "src_t0": w["t0"]})
         t_out += b - a
-    return {"keep": [[round(a, 4), round(b, 4)] for a, b in segs], "words": out_words, "dropped": sorted(dropped, key=lambda d: d["t0"]), "duration": round(t_out, 4), "profile": p}
+    return {
+        "keep": [[round(a, 4), round(b, 4)] for a, b in segs],
+        "words": out_words,
+        "dropped": dropped,
+        "duration": round(t_out, 4),
+        "profile": p,
+        "warnings": warnings,
+    }
 
 
 def iou(a: list[list[float]], b: list[list[float]]) -> float:
@@ -161,78 +245,134 @@ def iou(a: list[list[float]], b: list[list[float]]) -> float:
     return inter / union if union > 0 else 0.0
 
 
-def _has_audio(src: Path) -> bool:
-    out = subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", str(src)],
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stdout
-    return bool(out.strip())
-
-
 def render_cut(src: Path, keep: list[list[float]], out: Path, fps: float = 30) -> None:
-    audio = _has_audio(src)
-    parts, labels = [], []
-    for i, (a, b) in enumerate(keep):
-        parts.append(f"[0:v]trim=start={a}:end={b},setpts=PTS-STARTPTS,fps={fps}[v{i}]")
-        labels.append(f"[v{i}]")
-        if audio:
-            fade = max(0.0, b - a - 0.01)
-            parts.append(f"[0:a]atrim=start={a}:end={b},asetpts=PTS-STARTPTS,afade=t=in:d=0.01,afade=t=out:st={fade:.4f}:d=0.01[a{i}]")
-            labels.append(f"[a{i}]")
+    """Join the kept parts. Each part gets exactly the frames its times name, so later words stay on their sound."""
+    info = media.probe(src)
+    rate = Fraction(fps).limit_denominator(1001)
     n = len(keep)
-    graph = ";".join(parts) + ";" + "".join(labels) + f"concat=n={n}:v=1:a={int(audio)}[v]" + ("[a]" if audio else "")
-    cmd = ["ffmpeg", "-v", "error", "-y", "-i", str(src), "-filter_complex", graph, "-map", "[v]"]
-    if audio:
+    look = [f for f in (media.sdr_filter(info), "crop=trunc(iw/2)*2:trunc(ih/2)*2" if info.coded_width % 2 or info.coded_height % 2 else None) if f]
+    graph = [f"[0:v]{','.join([*look, f'fps={rate}:start_time=0'])},split={n}" + "".join(f"[v{i}]" for i in range(n))]
+    if info.has_audio:
+        graph.append(f"[0:a]aresample=async=1:first_pts=0,asplit={n}" + "".join(f"[a{i}]" for i in range(n)))
+    for i, (a, b) in enumerate(keep):
+        first = round(a * fps)
+        last = max(first + 1, round(b * fps))
+        graph.append(f"[v{i}]trim=start_frame={first}:end_frame={last},setpts=PTS-STARTPTS[p{i}]")
+        if info.has_audio:
+            fade = max(0.0, (last - first) / fps - 0.01)
+            graph.append(f"[a{i}]atrim=start={first / fps:.6f}:end={last / fps:.6f},asetpts=PTS-STARTPTS,afade=t=in:d=0.01,afade=t=out:st={fade:.4f}:d=0.01[q{i}]")
+    parts = "".join(f"[p{i}]" + (f"[q{i}]" if info.has_audio else "") for i in range(n))
+    graph.append(f"{parts}concat=n={n}:v=1:a={int(info.has_audio)}[v]" + ("[a]" if info.has_audio else ""))
+    cmd = ["ffmpeg", "-v", "error", "-y", "-i", media.arg(src), "-filter_complex", ";".join(graph), "-map", "[v]", "-r", str(rate)]
+    if info.has_audio:
         cmd += ["-map", "[a]", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
-    cmd += ["-c:v", "libx264", "-crf", "16", "-preset", "medium", "-pix_fmt", "yuv420p", str(out)]
-    subprocess.run(cmd, check=True)
+    cmd += ["-c:v", "libx264", "-crf", "16", "-preset", "medium", *media.H264_COMPAT, *(media.BT709_TAGS if info.hdr else [])]
+    media.run_ok([*cmd, media.arg(out)], f"Cutting {src.name}")
 
 
 def _probe(src: Path) -> tuple[float, float]:
-    out = subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate:format=duration", "-of", "json", str(src)],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    j = json.loads(out)
-    num, den = j["streams"][0]["r_frame_rate"].split("/")
-    return float(j["format"]["duration"]), float(num) / float(den)
+    info = media.probe(src)
+    if not info.duration_s:
+        raise UserError(f"this file does not say how long it is: {src}. Save it as .mp4 and try again")
+    return info.duration_s, info.fps
+
+
+def read_json(path: Path) -> object:
+    if not path.exists():
+        raise UserError(f"file not found: {path}")
+    if path.is_dir():
+        raise UserError(f"this is a folder, not a JSON file: {path}")
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except UnicodeDecodeError as exc:
+        raise UserError(f"not a UTF-8 text file: {path}") from exc
+    except ValueError as exc:
+        raise UserError(f"not valid JSON: {path} ({exc})") from exc
+
+
+def _word_problem(word: object, before: float, duration: float) -> str | None:
+    if not isinstance(word, dict) or not {"w", "t0", "t1"} <= word.keys():
+        found = f" It has {', '.join(map(str, word))}." if isinstance(word, dict) and word else ""
+        return f"a word needs \"w\", \"t0\" and \"t1\".{found} The file must be {FILE_FORM}"
+    text, t0, t1 = word["w"], word["t0"], word["t1"]
+    if not isinstance(text, str) or not text.strip():
+        return "it has no text. Remove it from the file"
+    if any(isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t) for t in (t0, t1)):
+        return f'"{text}" needs a number of seconds in "t0" and "t1"'
+    if t0 < 0:
+        return f'"{text}" starts {-t0:g} s before the clip'
+    if t1 < t0:
+        return f'"{text}" ends before it starts ({t0:g} to {t1:g} s)'
+    if t0 < before:
+        return f'"{text}" starts at {t0:g} s, before the word in front of it ({before:g} s). The words must be sorted by time'
+    if t0 >= duration or t1 > duration + 0.5:
+        return f'"{text}" is at {t0:g} to {t1:g} s, but the clip is only {duration:g} s long. Use the words and the length of the same clip'
+    return None
+
+
+def read_words(path: Path, duration: float) -> list[dict]:
+    """The words of a clip, checked: numbers, order, and inside the clip."""
+    data = read_json(path)
+    if isinstance(data, dict):
+        data = data.get("words")
+    if not isinstance(data, list):
+        raise UserError(f"{path} must be {FILE_FORM}")
+    before = 0.0
+    for n, word in enumerate(data, 1):
+        problem = _word_problem(word, before, duration)
+        if problem:
+            raise UserError(f"{path}, word {n}: {problem}")
+        before = word["t0"]
+    return [{**w, "t1": min(w["t1"], duration)} for w in data]
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Automatic cuts from word timings.")
-    ap.add_argument("words")
-    ap.add_argument("--out", required=True)
-    ap.add_argument("--video")
-    ap.add_argument("--duration", type=float)
-    ap.add_argument("--profile")
-    ap.add_argument("--plan-only", action="store_true")
+    ap = argparse.ArgumentParser(prog="eyecanndy autocut", description="Cut pauses and retakes out of a clip, from the times of its words.")
+    ap.add_argument("words", metavar="WORDS.json", help='a list of words, each with "w" (text), "t0" (start) and "t1" (end) in seconds')
+    ap.add_argument("--out", required=True, metavar="DIR", help="folder for cut_plan.json, words.json and cut.mp4")
+    ap.add_argument("--video", metavar="CLIP", help="the clip to cut")
+    ap.add_argument("--duration", type=float, metavar="SECONDS", help="length of the clip, when you only want the plan")
+    ap.add_argument("--profile", metavar="FILE", help='JSON file with other values, for example {"max_gap_s": 0.6}')
+    ap.add_argument("--plan-only", action="store_true", help="write the plan and leave the clip as it is")
+    ap.add_argument("--keep-words", action="store_true", help="remove no words, cut only pauses")
     a = ap.parse_args(argv)
-    words = json.loads(Path(a.words).read_text(encoding="utf-8"))
-    if isinstance(words, dict):
-        words = words["words"]
+    out = Path(a.out)
+    if out.exists() and not out.is_dir():
+        raise UserError(f"--out must be a folder, this is a file: {out}")
+    results = {(out / name).resolve() for name in ("cut_plan.json", "words.json", "cut.mp4")}
+    for own in filter(None, (a.words, a.video, a.profile)):
+        if Path(own).resolve() in results:
+            raise UserError(f"the result would overwrite your file {own}. Give --out another folder")
     fps = None
     if a.video:
         duration, fps = _probe(Path(a.video))
-    elif a.duration is not None:
-        duration = a.duration
-    else:
+    elif a.duration is None:
         ap.error("--video or --duration is needed")
-    profile = json.loads(Path(a.profile).read_text(encoding="utf-8")) if a.profile else None
-    if profile and "cut" in profile:
-        profile = profile["cut"]
-    plan = cut_plan(words, duration, profile, fps)
-    out = Path(a.out)
+    elif not math.isfinite(a.duration) or a.duration <= 0:
+        raise UserError("--duration must be a number of seconds above 0")
+    else:
+        duration = a.duration
+    words = read_words(Path(a.words), duration)
+    if not words:
+        raise UserError(f"no words in this file: {a.words}")
+    profile = read_json(Path(a.profile)) if a.profile else {}
+    if isinstance(profile, dict):
+        profile = profile.get("cut", profile)
+    if not isinstance(profile, dict):
+        raise UserError(f'{a.profile} must hold values like {{"max_gap_s": 0.6}}')
+    plan = cut_plan(words, duration, {**profile, "remove_words": False} if a.keep_words else profile, fps)
     out.mkdir(parents=True, exist_ok=True)
     (out / "cut_plan.json").write_text(json.dumps(plan, indent=1, ensure_ascii=False), encoding="utf-8")
     (out / "words.json").write_text(json.dumps([{k: w[k] for k in ("w", "t0", "t1")} for w in plan["words"]], ensure_ascii=False), encoding="utf-8")
-    if a.video and not a.plan_only and plan["keep"]:
+    warnings = list(plan["warnings"])
+    if warnings:
+        warnings.append("If any of this was meant, run again with --keep-words. Pauses are still cut then.")
+    if a.video and not a.plan_only:
         render_cut(Path(a.video), plan["keep"], out / "cut.mp4", fps or 30)
-    print(json.dumps({"kept_s": plan["duration"], "segments": len(plan["keep"]), "dropped": [(d["why"], d["text"]) for d in plan["dropped"]]}, ensure_ascii=False))
-    return 0 if plan["keep"] else 1
+        if hdr := media.probe(a.video).hdr:
+            warnings.append(f"{Path(a.video).name} is an HDR clip ({hdr}). The cut is SDR, so that its colours look right on every screen.")
+    print(json.dumps({"kept_s": plan["duration"], "segments": len(plan["keep"]), "dropped": [(d["why"], d["text"]) for d in plan["dropped"]], "warnings": warnings}, ensure_ascii=False))
+    return 0
 
 
 if __name__ == "__main__":

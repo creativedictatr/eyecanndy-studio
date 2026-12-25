@@ -128,12 +128,12 @@ def test_autocut_drops_slate_and_retakes() -> None:
         {"w": "2", "t0": 0.25, "t1": 0.45},
         {"w": "1", "t0": 0.5, "t1": 0.7},
         {"w": "Action.", "t0": 0.75, "t1": 1.0},
-        {"w": "Hello", "t0": 1.2, "t1": 1.4},
-        {"w": "hello", "t0": 1.45, "t1": 1.65},
-        {"w": "world", "t0": 1.7, "t1": 2.0},
-        {"w": "today.", "t0": 2.05, "t1": 2.4},
+        {"w": "Hello", "t0": 1.7, "t1": 1.9},
+        {"w": "hello", "t0": 1.95, "t1": 2.15},
+        {"w": "world", "t0": 2.2, "t1": 2.5},
+        {"w": "today.", "t0": 2.55, "t1": 2.9},
     ]
-    plan = autocut.cut_plan(words, 2.8, fps=30.0)
+    plan = autocut.cut_plan(words, 3.3, fps=30.0)
     assert any(d["why"] == "slate" for d in plan["dropped"])
     kept_words = [w["w"] for w in plan["words"]]
     assert "Action." not in kept_words

@@ -576,8 +576,11 @@ class _Average:
             self.turns[j].append((int(peak[j]) if peak[j] > NEVER else k - 1, k))
         for j in (*grown, *turned):
             rule, place = self.places[j]
-            turns = self.turns[j]  # a movement can shift a moment by a frame, so three flashes in exactly one second need one to spare
-            if len(turns) <= MAX_TRANSITIONS or (turns[-1][1] - turns[0][1] + 1) / self.fps >= 1.0 or self.counts[rule].worst > MAX_TRANSITIONS:
+            turns = self.turns[j]
+            if len(turns) <= MAX_TRANSITIONS or (k - turns[0][1]) / self.fps >= 1.0 or self.counts[rule].worst > MAX_TRANSITIONS:
+                continue
+            # Panels that enter the field shift these moments, but hardly the turning points. Three flashes in one second are allowed.
+            if (turns[-1][0] - turns[1][0] + 1) / self.fps * MAX_TRANSITIONS / (MAX_TRANSITIONS - 1) >= 1.0:
                 continue
             ends = [start for start, _ in turns] + [k]
             sign, areas = -self.swings.sign[j], []

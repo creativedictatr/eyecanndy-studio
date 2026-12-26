@@ -368,8 +368,7 @@ def ml_install_command() -> str:
         return _pip(f"eyecanndy-studio[ml] @ {preflight.REPO}")  # not on PyPI
     if importlib.util.find_spec("pip"):
         return _pip("-e", f"{SOURCE}[ml]")
-    chosen = os.environ.get("EYECANNDY_HOME")
-    return (f"EYECANNDY_HOME={shlex.quote(chosen)} " if chosen else "") + shlex.join(["bash", str(script), "--ml"])
+    return _own_home() + shlex.join(["bash", str(script), "--ml"])
 
 
 def playwright_install_command() -> str:
@@ -387,8 +386,14 @@ def playwright_command(*args: str) -> str:
     return shlex.join([*([str(program)] if program.exists() else ["node", str(Path(modules) / "playwright" / "cli.js")]), *args])
 
 
+def _own_home() -> str:
+    """The start of a command that is to use the same folder as this one."""
+    chosen = os.environ.get("EYECANNDY_HOME")
+    return f"EYECANNDY_HOME={shlex.quote(chosen)} " if chosen else ""
+
+
 def _own_command(*args: str) -> str:
-    return shlex.join([*(["eyecanndy"] if shutil.which("eyecanndy") else [sys.executable, "-m", "eyecanndy"]), *args])
+    return _own_home() + shlex.join([*(["eyecanndy"] if shutil.which("eyecanndy") else [sys.executable, "-m", "eyecanndy"]), *args])
 
 
 def _fuller_ffmpeg() -> str:

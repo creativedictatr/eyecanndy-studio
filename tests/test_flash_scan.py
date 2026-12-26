@@ -180,6 +180,37 @@ def test_lights_that_dim_together_are_found_at_every_frame_rate(tmp_path: Path, 
     assert got["verdict"] == "FAIL" and got["itu_fail"], got["max_concurrent_area"]
 
 
+@pytest.mark.parametrize(("rate", "frames", "every"), [("24", 6, 3), ("25", 7, 3), ("30", 8, 3), ("50", 14, 2), ("60", 16, 2)])
+def test_a_slow_fade_of_bright_and_dark_lights_is_found(tmp_path: Path, rate: str, frames: int, every: int) -> None:
+    """A half or a third of the panels go to black and back together. When the darkest have changed enough, the brightest did so long ago."""
+    levels = {6: (0.9, 0.25, 0.14), 7: (0.9, 0.3, 0.15), 8: (0.9, 0.45, 0.22, 0.15), 14: (0.85, 0.36, 0.24, 0.18, 0.145, 0.121, 0.106), 16: (0.85, 0.42, 0.28, 0.21, 0.168, 0.14, 0.12, 0.106)}[frames]
+    x, y = "floor(X/8)", "floor(Y/8)"
+    level = "+".join(f"{v}*eq(mod(floor(({x}+{y})/{every})+{y},{len(levels)}),{n})" for n, v in enumerate(levels))
+    depth = 0.8 if frames == 8 else 1
+    pulse = f"(1-{depth}*min(mod(N,{frames}),{frames}-mod(N,{frames}))/{frames / 2})"
+    code = f"255*pow(if(eq(mod({x}+{y},{every}),0),({level})*{pulse},0.9),1/2.2)"
+    clip = tmp_path / "panels.nut"
+    _ff("-f", "lavfi", "-i", f"color=black:s=384x216:r={rate}:d=2,format=gray,geq=lum='{code}',format=rgb24", "-c:v", "rawvideo", str(clip))
+    got = flash_screen.scan_video(str(clip))
+    assert got["verdict"] == "FAIL" and got["itu_fail"], got["max_flashes_in_1s"]
+
+
+def test_a_slow_fade_three_times_a_second_or_less_passes(tmp_path: Path) -> None:
+    clip = tmp_path / "calm.nut"
+    code = "255*pow(if(eq(mod(floor(X/8)+floor(Y/8),2),0),0.5*(1-min(mod(N,24),24-mod(N,24))/12),0.9),1/2.2)"
+    _ff("-f", "lavfi", "-i", f"color=black:s=384x216:r=60:d=2,format=gray,geq=lum='{code}',format=rgb24", "-c:v", "rawvideo", str(clip))
+    assert flash_screen.scan_video(str(clip))["verdict"] == "PASS"
+
+
+def test_text_that_rolls_by_does_not_flash_together(tmp_path: Path) -> None:
+    """Every spot changes as often as in a strobe, but never the same spots together."""
+    clip = tmp_path / "roll.nut"
+    line = "gt(sin(X/3+floor((Y+N*2)/14)*7)*sin(X/11+floor((Y+N*2)/14)),0.1)*lt(mod(Y+N*2,14),6)"
+    _ff("-f", "lavfi", "-i", f"color=black:s=384x216:r=30:d=3,format=gray,geq=lum='16+200*{line}',format=rgb24", "-c:v", "rawvideo", str(clip))
+    got = flash_screen.scan_video(str(clip))
+    assert got["max_flashes_in_1s"]["general_screen"] <= 3, got["max_flashes_in_1s"]
+
+
 def test_uneven_frame_rates_do_not_hide_a_strobe(tmp_path: Path) -> None:
     def copy(clip: Path, name: str) -> Path:
         _ff("-i", str(clip), "-c", "copy", str(tmp_path / name))

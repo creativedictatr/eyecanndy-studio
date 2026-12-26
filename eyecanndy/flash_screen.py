@@ -276,6 +276,14 @@ class _Screen:
         share = mask.total / (self.height * self.width)
         return np.array([share]) if share > above else None
 
+    def inside(self, j: int, group: np.ndarray) -> np.ndarray:
+        """The part of `group` that lies in place `j`."""
+        return group
+
+    def leave(self, share: np.ndarray, j: int) -> None:
+        """Take place `j` and those that are nearly the same out of `share`."""
+        share[:] = 0
+
     def tiles(self, new: _Changes) -> np.ndarray:
         """Changed share of every small tile, to see whether the same places flash again."""
         m = np.maximum(np.maximum(new.up.dense(), new.down.dense()), new.now.dense())
@@ -304,6 +312,20 @@ class _Field:
                 return None
             mask.fields = self._sums(m) / (self.h * self.w)
         return mask.fields
+
+    def inside(self, j: int, group: np.ndarray) -> np.ndarray:
+        """The part of `group` that lies in place `j`."""
+        y, x = divmod(j, self.cols)
+        part = np.zeros((self.height, self.width), bool)
+        here = np.s_[y : y + math.ceil(self.h), x : x + math.ceil(self.w)]
+        part[here] = group.reshape(part.shape)[here]
+        return part.ravel()
+
+    def leave(self, share: np.ndarray, j: int) -> None:
+        """Take place `j` and those that are nearly the same out of `share`."""
+        y, x = divmod(j, self.cols)
+        h, w = int(self.h / 2), int(self.w / 2)
+        share.reshape(self.rows, self.cols)[max(0, y - h) : y + h, max(0, x - w) : x + w] = 0
 
     def tiles(self, new: _Changes) -> None:
         return None
@@ -398,6 +420,12 @@ class _Count:
             self.worst = int(now[j])
             self.since = next(e.frame for e in self.events if e.here[j]) / self.fps
 
+    def fail(self, area: float, first: int) -> None:
+        """An area flashes together once more than is allowed, `first` being the frame of its first transition."""
+        self.peak = max(self.peak, area)
+        self.worst = self.apart = MAX_TRANSITIONS + 1
+        self.since = first / self.fps
+
     def _in_the_same_place(self) -> int:
         """How often a quarter of the picture flashed, when it has to be the same quarter every time."""
         if self.events[-1].tiles is None:
@@ -422,6 +450,7 @@ class _Flashes:
         self.sign = np.zeros(code.size, np.float32)
         self.plain = np.zeros(code.size, bool)
         self.newest = NEVER
+        self.together = _Together(code.size, fps)
         self.counts = {"screen": _Count(screen, fps, self.hold), "field": _Count(field, fps, self.hold)}
 
     def step(self, f: _Frame, code: np.ndarray, k: int) -> None:
@@ -440,6 +469,67 @@ class _Flashes:
         new = _Changes(edges, groups, twice, self.plain)
         for count in self.counts.values():
             count.step(k, new)
+        self.together.step(self, i, k)
+
+
+
+class _Together:
+    """Finds areas that flash together whatever the fade looks like.
+
+    `_Count` adds up pixels that change in the same twentieth of a second. In a slow fade the bright parts of a picture
+    have changed by 10 % long before the dark ones, so parts that dim together never add up there. Here the question is
+    another one: is there an area whose pixels are all light, then all dark, and so on, more often than allowed in one
+    second? In a scrolling text every pixel changes as often, but never the same ones together.
+    """
+
+    PLACES, SAMPLES = 8, 8  # fields to try in one frame, and pixels to try in each
+
+    def __init__(self, size: int, fps: float) -> None:
+        self.fps = fps
+        self.second: deque[tuple[int, np.ndarray, np.ndarray]] = deque()  # frame, pixels with a transition, state of all pixels
+        self.seen = np.zeros(size, np.int16)  # transitions of every pixel in the last second
+
+    def step(self, flashes: _Flashes, i: np.ndarray, k: int) -> None:
+        while self.second and (k - self.second[0][0]) / self.fps >= 1.0:
+            self.seen[self.second.popleft()[1]] -= 1
+        self.second.append((k, i, flashes.sign.astype(np.int8)))
+        self.seen[i] += 1
+        open_counts = [c for c in flashes.counts.values() if c.worst <= MAX_TRANSITIONS]
+        # In a fade all parts are still on the move when the last one has changed by 10 %. In a moving pattern they are not.
+        often = (self.seen > MAX_TRANSITIONS) & (k - flashes.code.moved < flashes.recent)
+        if not i.size or not open_counts or not often.any():
+            return
+        height, width = flashes.screen.height, flashes.screen.width
+        edges = _Edges(flashes.code, k, max(1, round(self.fps / 6)), height, width)
+        for count in open_counts:
+            share = count.rule.share(edges.mask(often, often), AREA)
+            for _ in range(self.PLACES):
+                if share is None or share.max() <= AREA:
+                    break
+                j = int(share.argmax())
+                group = self._largest(np.flatnonzero(count.rule.inside(j, often)), often.size)
+                area = count.rule.share(edges.mask(group, group), AREA)
+                if area is not None and area.max() > AREA:
+                    count.fail(float(area.max()), self.second[0][0])
+                    break
+                count.rule.leave(share, j)
+
+    def _largest(self, i: np.ndarray, size: int) -> np.ndarray:
+        """The most of the pixels `i` that were in the same state at `MAX_TRANSITIONS + 1` moments, light and dark in turn."""
+        states = np.stack([state[i] for _, _, state in self.second])
+        best = np.zeros(i.size, bool)
+        for sample in np.unique(np.linspace(0, i.size - 1, self.SAMPLES).astype(int)):
+            own = states[:, sample]
+            turns = np.flatnonzero(np.diff(own)) + 1
+            group = np.ones(i.size, bool)
+            for run, moment in list(zip(np.split(states, turns), np.split(own, turns), strict=True))[-MAX_TRANSITIONS - 1 :]:
+                same = (run == moment[0]) & group
+                group = same[same.sum(axis=1).argmax()]
+            if group.sum() > best.sum():
+                best = group
+        mask = np.zeros(size, bool)
+        mask[i[best]] = True
+        return mask
 
 
 class _Problem(Exception):

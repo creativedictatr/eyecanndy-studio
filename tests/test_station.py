@@ -301,6 +301,7 @@ def test_the_installer_command_keeps_a_chosen_folder(tmp_path: Path, monkeypatch
     _pip(monkeypatch, False)
     monkeypatch.setenv("EYECANNDY_HOME", "/disk/my tools")
     assert shlex.split(station.ml_install_command())[0] == "EYECANNDY_HOME=/disk/my tools"
+    assert shlex.split(station._own_command("fetch-faces"))[0] == "EYECANNDY_HOME=/disk/my tools"
 
 
 def test_doctor_gives_commands_that_work_from_any_folder(tmp_path: Path, monkeypatch, capsys) -> None:

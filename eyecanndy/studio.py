@@ -23,7 +23,7 @@ FORMAT_CARDS = [
     {"id": "vox_collage", "tag": "Documentary", "title": "Vox Collage", "summary": "Torn paper strips, yellow highlighter, paper texture behind the person"},
     {"id": "podcast_16x9", "tag": "Landscape", "title": "Podcast 16:9", "summary": "Name bar at the bottom, animated bars (they do not follow the sound), pull quote"},
     {"id": "luxe", "tag": "Property", "title": "Luxe", "summary": "Italic serif words behind the head, captions on the chest, pills for spoken lists"},
-    {"id": "glow", "tag": "Ad", "title": "Glow", "summary": "Text with a sky-blue glow, silhouette opening, Speaking badge"},
+    {"id": "glow", "tag": "Ad", "title": "Glow", "summary": "Text with a sky-blue glow, silhouette opening"},
     {"id": "ring", "tag": "3D text", "title": "Word Ring", "summary": "A ring of words that passes behind the head and over the chest"},
     {"id": "kinetic", "tag": "Talking head", "title": "Kinetic", "summary": "Serif and heavy phrases behind the person, calendar for spoken dates"},
     {"id": "fast", "tag": "Talking head", "title": "Fast", "summary": "At most 2 words at a time, quick push-ins on numbers"},

@@ -205,6 +205,8 @@ def finished(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.fixture
 def run(finished: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home = tmp_path / "home"
+    helper = resolve_handoff.HELPER.read_text(encoding="utf-8")
+    assert str(resolve_handoff.POINTER) == str(Path(re.search(r'expanduser\("(.+?)"\)', helper)[1]).expanduser()), "the script inside Resolve looks for the pointer there"
     monkeypatch.setattr(resolve_handoff, "POINTER", home / "resolve-current-job.json")
     monkeypatch.setattr(station, "CONFIG", home / "local.json")
     monkeypatch.setattr(station, "resolve_paths", lambda: {"scripts_menu": str(home / "menu"), "app": str(home / "resolve"), "modules": ""})

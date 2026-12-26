@@ -21,7 +21,7 @@ from eyecanndy.errors import UserError
 
 HERE = Path(__file__).resolve().parent
 HELPER = HERE / "resolve" / "Eyecanndy Reel Setup.py"
-POINTER = station.HOME / "resolve-current-job.json"
+POINTER = Path.home() / ".eyecanndy" / "resolve-current-job.json"  # the script inside Resolve does not see EYECANNDY_HOME
 LAYERS = ("v1_footage", "v2_back", "v3_person", "v4_front")
 SOUNDS = ("a1_speech", "a2_sfx", "a3_music")
 CUT_FILES = ("cut.edl", "cut.fcpxml", "cut.otio")

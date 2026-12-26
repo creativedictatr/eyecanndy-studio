@@ -25,7 +25,7 @@ It uses the network only when you install it or start one of these:
 | `eyecanndy fetch-faces` | the YuNet face model | SHA-256 |
 | first `autoedit` of a talking-head clip | a Whisper speech model and the `u2net_human_seg` matte model | the libraries that load them; we pin no version |
 
-**Files it leaves on your computer.** `~/.eyecanndy` (or the folder in `EYECANNDY_HOME`) holds the settings, the renderer, the face model and a pointer to the last Resolve export. Output folders hold frames, the words that were recognised, and reports. Many of these files contain full paths of your computer. Look at them before you send a folder to someone.
+**Files it leaves on your computer.** `~/.eyecanndy` (or the folder in `EYECANNDY_HOME`) holds the settings, the renderer and the face model. A pointer to the last Resolve export is always in `~/.eyecanndy`, where the script inside Resolve looks for it. Output folders hold frames, the words that were recognised, and reports. Many of these files contain full paths of your computer. Look at them before you send a folder to someone.
 
 ## Limits it keeps
 

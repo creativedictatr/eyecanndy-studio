@@ -8,7 +8,7 @@ This version puts the check of a finished video first, and repairs what a full r
 
 ### Please note when you update
 
-- **Check older results again.** Earlier versions could pass borderline flashes on light greys, and could miss flashing in clips with an uneven frame rate and, at 24, 25 and 29.97 frames per second, lights that dim together in several steps.
+- **Check older results again.** Earlier versions could pass borderline flashes on light greys, and could miss flashing in clips with an uneven frame rate and lights of different brightness that dim together.
 - Mono sound now reads about 3 LU louder, as players play it. A mono clip that failed as too quiet may pass now.
 - `title-card` is 1080x1920 instead of 1280x720, and transitions show the whole first clip unless you pass `--offset`.
 - `one-word-captions` and `label-callout-box` need `--text`. An option that an effect cannot use is an error.

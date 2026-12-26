@@ -274,6 +274,8 @@ def parse_breakdown(
             raise ReaBridgeError("breakdown source.sha256_head is missing; cannot verify video")
         if source_sha256_head.lower() != actual_head.lower():
             raise ReaBridgeError("video sha256_head does not match breakdown source.sha256_head")
+        if not declared_full and vpath.stat().st_size > SHA256_HEAD_LIMIT:
+            raise ReaBridgeError("breakdown source.sha256 is missing; a video of more than 64 MB cannot be verified without it")
         if declared_full and declared_full.lower() != source_sha256.lower():
             raise ReaBridgeError("video sha256 does not match breakdown source.sha256")
 
@@ -364,7 +366,7 @@ def parse_breakdown(
         videomd_present = True
     else:
         if require_videomd:
-            raise ReaBridgeError("VIDEO.md is missing")
+            raise ReaBridgeError("VIDEO.md is missing next to the breakdown; if there is none, add --allow-missing-videomd")
         videomd_present = False
 
     return {

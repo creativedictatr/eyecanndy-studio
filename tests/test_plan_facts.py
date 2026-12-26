@@ -557,6 +557,16 @@ def test_no_preset_shows_a_word_that_nobody_said(fmt: str, spoken: bool) -> None
         ("The price was $500,000 last spring.", None),
         ("The price is $450,000. The price is $470,000.", None),
         ("Depozito 20.000 TL.", None),
+        ("The asking price for this home is now $450,000.", "$450,000"),
+        ("Priced at just $450,000.", "$450,000"),
+        ("Bu evin fiyatı sadece 4.500.000 TL.", "4.500.000 TL"),
+        ("The price dropped $20,000 since March.", None),
+        ("The price includes $5,000 of furniture.", None),
+        ("Price is not $900,000 as you might think.", None),
+        ("For sale with a $2,000 cashback.", None),
+        ("The asking price of the parking space is $18,000.", None),
+        ("The house next door is for sale at $700,000.", None),
+        ("Fiyat 4.500.000 TL değil.", None),
     ],
 )
 def test_only_a_sum_that_is_called_the_price_becomes_the_price(said: str, price: str | None) -> None:
@@ -570,6 +580,14 @@ def test_the_garden_is_not_the_home_and_two_sizes_are_none() -> None:
 
     assert area("The garden has 500 m². The home has 145 m².") == "145 m²"
     assert area("One home has 145 m². The other has 90 m².") is None
+
+
+def test_the_rooms_of_one_floor_are_not_the_layout() -> None:
+    def rooms(said: str) -> str | None:
+        return {label: value for _, label, value in autoplan._spoken_facts(spoken(said), set(), False)}.get("Layout")
+
+    assert rooms("There are 2 bedrooms downstairs.") is None
+    assert rooms("The home has 3 bedrooms.") == "3 bedrooms"
 
 
 @pytest.mark.parametrize(("said", "shown"), [("The link is in bio", True), ("The link isn't in bio", False), ("The link is not in my bio", False)])

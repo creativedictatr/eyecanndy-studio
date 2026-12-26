@@ -107,6 +107,7 @@ jobs:
           eyecanndy effect apply vignette clip.mp4 vignette.mp4 --qc --allow-silent
           eyecanndy skills list --json | grep -q '"count": 4'
           eyecanndy skills install --target ./skills --copy
+          eyecanndy fetch-faces
           eyecanndy realtor init listing.md
           eyecanndy qc clip.mp4 --json
 

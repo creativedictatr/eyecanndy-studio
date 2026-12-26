@@ -195,6 +195,19 @@ def test_a_slow_fade_of_bright_and_dark_lights_is_found(tmp_path: Path, rate: st
     assert got["verdict"] == "FAIL" and got["itu_fail"], got["max_flashes_in_1s"]
 
 
+@pytest.mark.parametrize(("pan", "times", "verdict"), [("N*1.25", 8, "FAIL"), ("N*3", 8, "FAIL"), ("N*1.25", 12, "PASS"), ("N*3", 10, "PASS")])
+def test_lights_that_dim_together_are_found_when_the_camera_moves(tmp_path: Path, pan: str, times: int, verdict: str) -> None:
+    """A third of the panels dim together, 3.75 times a second or 3 times and less, and other panels pass over every spot of the screen."""
+    x, y = f"floor((X+{pan})/24)", "floor(Y/24)"
+    level = "+".join(f"{v}*eq(mod(floor(({x}+{y})/3)+{y},4),{n})" for n, v in enumerate((0.9, 0.45, 0.22, 0.15)))
+    pulse = f"(1-0.8*min(mod(N,{times}),{times}-mod(N,{times}))/{times / 2})"
+    clip = tmp_path / "pan.nut"
+    code = f"255*pow(if(eq(mod({x}+{y},3),0),({level})*{pulse},0.3),1/2.2)"
+    _ff("-f", "lavfi", "-i", f"color=black:s=384x216:r=30:d=2.5,format=gray,geq=lum='{code}',format=rgb24", "-c:v", "rawvideo", str(clip))
+    got = flash_screen.scan_video(str(clip))
+    assert got["verdict"] == verdict, got["max_flashes_in_1s"]
+
+
 def test_a_slow_fade_three_times_a_second_or_less_passes(tmp_path: Path) -> None:
     clip = tmp_path / "calm.nut"
     code = "255*pow(if(eq(mod(floor(X/8)+floor(Y/8),2),0),0.5*(1-min(mod(N,24),24-mod(N,24))/12),0.9),1/2.2)"

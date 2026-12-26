@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from eyecanndy import media
+from eyecanndy import media, station
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "install.sh"
@@ -115,9 +115,11 @@ class Machine:
         self.tools.mkdir()
         self.log.touch()
         (root / "stand_in.py").write_text(STAND_IN, encoding="utf-8")
-        for tool in ("bash", "basename", "cat", "chmod", "dirname", "env", "ln", "mkdir", "sh", "uname", "ffmpeg", "ffprobe", "node"):
+        for tool in ("bash", "basename", "cat", "chmod", "dirname", "env", "ln", "mkdir", "sh", "uname", "ffprobe", "node"):
             if tool not in without and (path := shutil.which(tool)):
                 (self.tools / tool).symlink_to(path)
+        if "ffmpeg" not in without:
+            self.ffmpeg()
         play = shlex.join([sys.executable, "-I", str(root / "stand_in.py")])
         for tool in {"uv", "npm"} - {*without}:
             self.add(tool, f'exec {play} {tool} "$@"')
@@ -131,6 +133,15 @@ class Machine:
         (self.tools / name).unlink(missing_ok=True)
         (self.tools / name).write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
         (self.tools / name).chmod(0o755)
+
+    def ffmpeg(self, *lacking: str) -> None:
+        """The FFmpeg of this computer, but it lists the filters of a full build without those in `lacking`."""
+        real = shutil.which("ffmpeg")
+        listed = subprocess.run([real, "-hide_banner", "-filters"], capture_output=True, text=True, check=True).stdout.splitlines()
+        listed += [f" ... {name} V->V (stand-in)" for name in ("drawtext", "tonemap", "zscale") if not any(f" {name} " in ln for ln in listed)]
+        (self.tools / "filters.txt").write_text("\n".join(ln for ln in listed if not any(f" {name} " in ln for name in lacking)) + "\n", encoding="utf-8")
+        listing = shlex.quote(str(self.tools / "filters.txt"))
+        self.add("ffmpeg", f'case "$*" in *-filters*) while read -r l; do echo " $l"; done < {listing} ;; *) exec {shlex.quote(real)} "$@" ;; esac')
 
     def env(self, **extra: str) -> dict[str, str]:
         dead_end = "http://127.0.0.1:9"  # a download without a stand-in fails at once
@@ -218,6 +229,17 @@ def test_a_missing_face_finder_is_not_called_a_full_install(tmp_path: Path) -> N
     assert "Installed without the face finder" in _last(r) and "403" in r.stderr
     retry = r.stdout.rstrip().splitlines()[-1].strip()
     assert machine.run(machine.tools / "sh", "-c", retry).returncode == 0
+    assert machine.install().returncode == 0
+
+
+def test_a_smaller_ffmpeg_is_not_called_a_full_install(tmp_path: Path) -> None:
+    machine = Machine(tmp_path)
+    machine.ffmpeg("drawtext", "zscale")
+    r = machine.install()
+    assert r.returncode == 1 and "Everything is installed" not in r.stdout
+    assert "title-card" in _last(r) and "HDR" in _last(r)
+    assert r.stdout.rstrip().splitlines()[-1].strip() == station._fuller_ffmpeg()
+    machine.ffmpeg()
     assert machine.install().returncode == 0
 
 

@@ -516,11 +516,11 @@ Starts [rea-video](https://github.com/JuneYaooo/rea-video), a separate program t
 
 ### `eyecanndy analyze parse`
 
-The same for a breakdown that you already have. It is a JSON file with `"schema": "rea_video.breakdown.v1"` and three parts, all times in seconds:
+The same for a breakdown that you already have. `analyze` writes a readable `VIDEO.md` next to it; without that file add `--allow-missing-videomd`. The breakdown is a JSON file with `"schema": "rea_video.breakdown.v1"` and three parts, all times in seconds:
 
 | Part | Must have | May have |
 |---|---|---|
-| `source` | `duration`, `fps`, `width`, `height` | `rotation`; `sha256_head` (of the first 64 MB) and `sha256`, needed for `--video` |
+| `source` | `duration`, `fps`, `width`, `height` | `rotation`; `sha256_head` (of the first 64 MB), needed for `--video`, and `sha256`, needed too when the video is larger than that |
 | `summary` | an object, it can be empty | |
 | `shots`, a list | `start`, `end`, `duration` | `transition_in`, `base.label`, `aspects.camera.result.move` |
 
@@ -536,6 +536,8 @@ The clip itself is only opened when you name it with `--video`.
 <!-- /options -->
 
 ## Set up
+
+From a clone of the repository, `bash scripts/install.sh` installs the program with everything it needs into `~/.eyecanndy`: Python packages, Playwright with its browser and the face finder. FFmpeg and Node.js have to be there. `--ml` adds speech recognition and person cut-outs, `--link-skills` the agent skills. Set `EYECANNDY_HOME` to use another folder. Exit code 0 when everything works, 1 when a part is missing (it is named with the command that adds it) and 2 when nothing was installed.
 
 ### `eyecanndy doctor`
 

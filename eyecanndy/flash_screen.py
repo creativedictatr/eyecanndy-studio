@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import functools
+import itertools
 import json
 import math
 import os
@@ -532,6 +533,67 @@ class _Together:
         return mask
 
 
+class _Average:
+    """Finds flashing by the average brightness of the screen and of fields spread over it.
+
+    `_Together` follows single pixels, and when the camera moves, other lights pass over them. The average of a field
+    goes down and up with its lights all the same. A swing of the average is a transition when more than a quarter of
+    the field changed with it by 10 %. A movement alone keeps the average steady.
+    """
+
+    STEP = 4  # fields start a quarter of their size apart
+
+    def __init__(self, counts: dict[str, _Count], height: int, width: int, fps: float) -> None:
+        self.fps, self.height, self.width = fps, height, width
+        self.counts, self.places = counts, [("screen", np.s_[:, :])]
+        h, w = math.ceil(counts["field"].rule.h), math.ceil(counts["field"].rule.w)
+        for y in self._starts(height - h, h):
+            self.places += [("field", np.s_[y : y + h, x : x + w]) for x in self._starts(width - w, w)]
+        self.box = np.array([(*p[0].indices(height)[:2], *p[1].indices(width)[:2]) for _, p in self.places])
+        self.swings: _Swings | None = None
+        # For the last transitions of every place: the frame it started from, and the one in which the average had changed enough.
+        self.turns: list[deque[tuple[int, int]]] = [deque(maxlen=MAX_TRANSITIONS + 1) for _ in self.places]
+        self.pictures: dict[int, np.ndarray] = {}  # the frames that a turning point can still name
+
+    def _starts(self, room: int, size: int) -> list[int]:
+        return sorted({round(v) for v in np.linspace(0, max(0, room), 1 + math.ceil(max(0, room) * self.STEP / size))})
+
+    def step(self, luminance: np.ndarray, k: int) -> None:
+        picture = luminance.reshape(self.height, self.width)
+        total = np.zeros((self.height + 1, self.width + 1))
+        total[1:, 1:] = picture.cumsum(0, dtype=np.float64).cumsum(1)
+        top, bottom, left, right = self.box.T
+        average = (total[bottom, right] - total[top, right] - total[bottom, left] + total[top, left]) / ((bottom - top) * (right - left))
+        self.pictures[k] = picture
+        while (first := next(iter(self.pictures))) < k - 1.5 * self.fps:
+            del self.pictures[first]
+        if self.swings is None:
+            self.swings = _Swings(average, AREA * SWING)
+            return
+        peak = self.swings.moved.copy()
+        grown, turned = self.swings.follow(average, k)
+        for j in turned:
+            self.turns[j].append((int(peak[j]) if peak[j] > NEVER else k - 1, k))
+        for j in (*grown, *turned):
+            rule, place = self.places[j]
+            turns = self.turns[j]  # a movement can shift a moment by a frame, so three flashes in exactly one second need one to spare
+            if len(turns) <= MAX_TRANSITIONS or (turns[-1][1] - turns[0][1] + 1) / self.fps >= 1.0 or self.counts[rule].worst > MAX_TRANSITIONS:
+                continue
+            ends = [start for start, _ in turns] + [k]
+            sign, areas = -self.swings.sign[j], []
+            for a, b in itertools.pairwise(reversed(ends)):  # backwards in time
+                now, then = self.pictures.get(a), self.pictures.get(b)
+                if now is None or then is None:
+                    break
+                now, then = now[place], then[place]
+                areas.append(float((((then - now) * sign >= SWING) & (np.minimum(now, then) < DARK_END)).mean()))
+                if areas[-1] <= AREA:
+                    break
+                sign = -sign
+            else:
+                self.counts[rule].fail(min(areas), turns[0][1])
+
+
 class _Problem(Exception):
     """Why a file cannot be judged, in one sentence."""
 
@@ -632,9 +694,11 @@ def _scan_stream(path: str, stream: dict, file_s: float | None, progress: Callab
                     if not kinds:
                         trackers = {"general": _Luminance(f), "red": _Red(f)}
                         kinds = {kind: _Flashes(trackers[kind], codes[kind], screen, field, fps) for kind in trackers}
+                        average = _Average(kinds["general"].counts, height, width, fps)
                     else:
                         for kind, flashes in kinds.items():
                             flashes.step(f, codes[kind], k)
+                    average.step(f.luminance, k)
                 k += 1
                 if progress and length:
                     progress(min(1.0, k / fps / length))

@@ -335,7 +335,7 @@ def test_the_numbers_in_the_atlas_readme_are_those_of_the_atlas() -> None:
         (len(atlas), "film and video techniques"),
         (sum(bool(t["ffmpeg"]) for t in atlas), "entries have an FFmpeg command"),
         (sum(bool(t["web_mechanism"]) for t in atlas), "describe a version for a web page"),
-        (sum(bool(t["risk_notes"]) for t in atlas), "carry a safety note"),
+        (sum(bool(t["risk_notes"]) for t in atlas), "carry a note on a risk"),
     ):
         assert f"{n} {words}" in text
     size = round(atlas_bridge.DEFAULT_ATLAS.stat().st_size / 1000, -1)

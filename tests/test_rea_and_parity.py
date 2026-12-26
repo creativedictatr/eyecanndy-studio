@@ -104,7 +104,7 @@ def test_rea_bridge_parse_validation_and_atlas_mapping(tmp_path: Path) -> None:
         rea_bridge.parse_breakdown(sym)
 
 
-def test_a_breakdown_of_another_clip_and_changed_drafts_are_refused(tmp_path: Path) -> None:
+def test_a_breakdown_of_another_clip_and_changed_drafts_are_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     clip, other = tmp_path / "clip.mp4", tmp_path / "other.mp4"
     clip.write_bytes(b"one")
     other.write_bytes(b"two")
@@ -117,6 +117,15 @@ def test_a_breakdown_of_another_clip_and_changed_drafts_are_refused(tmp_path: Pa
     assert report["source_sha256"] == whole
     with pytest.raises(rea_bridge.ReaBridgeError, match="does not match"):
         rea_bridge.parse_breakdown(found, other)
+
+    # Two long recordings can start alike, so the sum of the beginning alone proves nothing there.
+    monkeypatch.setattr(rea_bridge, "SHA256_HEAD_LIMIT", 2)
+    source |= {"sha256_head": hashlib.sha256(b"on").hexdigest()}
+    for whole_file, answer in ({}, "sha256 is missing"), ({"sha256": hashlib.sha256(b"onto").hexdigest()}, "does not match"):
+        part = {k: v for k, v in source.items() if k != "sha256"} | whole_file
+        found.write_text(json.dumps({"schema": "rea_video.breakdown.v1", "source": part, "summary": {}, "shots": [shot]}), encoding="utf-8")
+        with pytest.raises(rea_bridge.ReaBridgeError, match=answer):
+            rea_bridge.parse_breakdown(found, clip)
 
     mapped, drafts = rea_bridge.map_to_studio(report), tmp_path / "drafts"
     first = rea_bridge.write_drafts(report, mapped, drafts)

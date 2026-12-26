@@ -2048,11 +2048,17 @@ def _ad_pro(
     return elements + captions
 
 
-# A sum of money is the price only when the sentence says so. "The taxes are $3,200" is no price, and nor is a garden the home.
-_PRICE_SAID = re.compile(r"price|priced|asking|listed|for sale|fiyat\w*|satılık|satış", re.IGNORECASE)
+# A sum of money is the price only when the words right before it say so. "The price includes $5,000 of furniture" and "the
+# taxes are $3,200" name no price, and nor is a garden the home.
+_PRICE_SAID = re.compile(
+    r"\b(?:(?:price|priced|asking|listed|for sale)(?: (?:of|for) (?:this|the|our) (?:home|house|property|flat|apartment|villa|residence|condo|place))?"
+    r"(?: (?:is|at|for|of|set|now|today|currently|just|only|exactly))*"
+    r"|at|(?:fiyat\w*|satılık|satış\w*)(?: (?:şu an|şimdi|bugün|sadece|yalnızca|tam))*)$",
+    re.IGNORECASE,
+)
 _NO_PRICE = re.compile(
     r"\b(rent\w*|leas\w*|deposit|down|tax\w*|fees?|dues|hoa|insurance|month\w*|year\w*|annual\w*|week\w*|nights?|nightly|per|save\w*|spent|"
-    r"invested|discount\w*|cheaper|less|more|under|below|above|over|was|were|used to|starting|from|"
+    r"invested|not|similar|comparable|next door|neighbou?r\w*|cash ?back|değil|benzer|komşu\w*|discount\w*|cheaper|less|more|under|below|above|over|was|were|used to|starting|from|"
     r"kira\w*|depozito\w*|kapora\w*|peşinat\w*|taksit\w*|aidat\w*|vergi\w*|masraf\w*|sigorta\w*|ay|ayda|aylık|yıl|yılda|yıllık|hafta\w*|gece\w*|"
     r"indirim\w*|ucuz\w*|önce|eski|altında|üstünde|başlayan|itibaren)\b",
     re.IGNORECASE,
@@ -2062,6 +2068,8 @@ _PART_OF_HOME = re.compile(
     r"bahçe\w*|teras\w*|balkon\w*|arsa\w*|arazi\w*|garaj\w*|bodrum\w*|havuz\w*|mutfa\w*|salon\w*|banyo\w*|depo\w*|ofis\w*|dükk[aâ]n\w*)\b",
     re.IGNORECASE,
 )
+# "Two bedrooms downstairs" counts one floor, not the home.
+_PART_OF_ROOMS = re.compile(r"\b(upstairs|downstairs|(?:ground|first|second|third|top|upper|lower|each) (?:floor|level)|üst kat\w*|alt kat\w*|her katta)\b", re.IGNORECASE)
 
 
 def _by_sentence(words: list[dict]) -> list[list[dict]]:
@@ -2082,7 +2090,7 @@ def _spoken_price(sentence: list[dict]) -> str | None:
         start = a.last + 1
         if any(x.get("unsure") for x in sentence[a.first : a.last + 1]) or _NO_PRICE.search(f"{before} . {after}"):
             continue
-        if _PRICE_SAID.search(before) or re.search(r"\bat$", before, re.IGNORECASE) or re.match(r"fiyat|satılık", after, re.IGNORECASE):
+        if _PRICE_SAID.search(before) or re.match(r"fiyat|satılık", after, re.IGNORECASE):
             return a.text
     return None
 
@@ -2091,12 +2099,12 @@ def _spoken_facts(words: list[dict], known: set[str], tr: bool) -> list[tuple[st
     """Price, size and rooms of a home, as they were said. When two values were said for one of them, it is left out."""
     said = _by_sentence(words)
     found = {"price": {p for s in said if (p := _spoken_price(s))}}
-    for field, form in (
-        ("area", r"(?<![\w.,])(\d{2,5}(?:[.,]\d+)?\s?(?:m2|m²|metrekare|square (?:met(?:er|re)s?|f(?:ee|oo)t)|sq\s?(?:ft|m)))(?!\w)"),
-        ("rooms", r"(?<![\w.,+])([1-9]\+[0-2]|\d{1,2} (?:bed(?:room)?s?|oda)|\d{1,2}br)(?!\w)"),
+    for field, part, form in (
+        ("area", _PART_OF_HOME, r"(?<![\w.,])(\d{2,5}(?:[.,]\d+)?\s?(?:m2|m²|metrekare|square (?:met(?:er|re)s?|f(?:ee|oo)t)|sq\s?(?:ft|m)))(?!\w)"),
+        ("rooms", _PART_OF_ROOMS, r"(?<![\w.,+])([1-9]\+[0-2]|\d{1,2} (?:bed(?:room)?s?|oda)|\d{1,2}br)(?!\w)"),
     ):
         lines = [" ".join("" if x.get("unsure") else _bare(x["w"]) for x in s) for s in said]
-        found[field] = {m.group(1) for line in lines if field != "area" or not _PART_OF_HOME.search(line) for m in re.finditer(form, line, re.IGNORECASE)}
+        found[field] = {m.group(1) for line in lines if not part.search(line) for m in re.finditer(form, line, re.IGNORECASE)}
     return [("", _LABELS[f][tr], values.pop()) for f, values in found.items() if len(values) == 1 and f not in known]
 
 

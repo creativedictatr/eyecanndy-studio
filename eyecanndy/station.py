@@ -510,10 +510,16 @@ def after_install() -> int:
     offer = services(found)
     render = offer["graphics_render"]
     if render["ready"]:
-        if found["face_finder"] == "ok":
-            return 0
-        print(f"Installed without the face finder, which keeps captions off faces. To add it:\n  {_own_command('fetch-faces')}")
-        return 1
+        lacking = []
+        if found["face_finder"] != "ok":
+            lacking.append(("without the face finder, which keeps captions off faces", _own_command("fetch-faces")))
+        lost = [offer["effects"]["note"]] if found["missing_filters"] else []
+        lost += [] if found["hdr_clips"] else ["no HDR clips such as recent iPhones record"]
+        if lost:
+            lacking.append((f"with an FFmpeg that cannot do everything ({'; '.join(lost)})", _fuller_ffmpeg()))
+        for what, command in lacking:
+            print(f"Installed {what}. To add it:\n  {command}")
+        return 1 if lacking else 0
     verdict = "Installed without the graphics renderer" if offer["check_video"]["ready"] else "Installed, but no video can be opened yet"
     print(f"{verdict}. Missing: {', '.join(render['missing'])}. To add it:")
     print(*(f"  {command}" for command in render["install"]), sep="\n")

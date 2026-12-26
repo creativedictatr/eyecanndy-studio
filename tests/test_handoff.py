@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import runpy
 import shutil
 import subprocess
+import sys
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
@@ -206,7 +208,9 @@ def finished(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def run(finished: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home = tmp_path / "home"
     helper = resolve_handoff.HELPER.read_text(encoding="utf-8")
-    assert str(resolve_handoff.POINTER) == str(Path(re.search(r'expanduser\("(.+?)"\)', helper)[1]).expanduser()), "the script inside Resolve looks for the pointer there"
+    # Resolve starts the script without our settings, so another EYECANNDY_HOME must not move the pointer.
+    ours = subprocess.run([sys.executable, "-c", "from eyecanndy import resolve_handoff; print(resolve_handoff.POINTER)"], env={**os.environ, "EYECANNDY_HOME": str(home)}, capture_output=True, text=True, check=True).stdout.strip()
+    assert ours == str(Path(re.search(r'expanduser\("(.+?)"\)', helper)[1]).expanduser()), "the script inside Resolve looks for the pointer there"
     monkeypatch.setattr(resolve_handoff, "POINTER", home / "resolve-current-job.json")
     monkeypatch.setattr(station, "CONFIG", home / "local.json")
     monkeypatch.setattr(station, "resolve_paths", lambda: {"scripts_menu": str(home / "menu"), "app": str(home / "resolve"), "modules": ""})

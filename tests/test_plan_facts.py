@@ -556,6 +556,14 @@ def test_a_fact_of_a_home_comes_from_the_brief_and_never_from_speech(said: str, 
     assert f"Heard {heard}. " in json.dumps(plan, ensure_ascii=False)
 
 
+def test_a_spoken_price_that_differs_from_the_brief_is_named() -> None:
+    def warned(said: str) -> str:
+        return notes(plan_for("realtor_3d", "Language: en\nPrice: $450,000\nRooms: 4+1", said))
+
+    assert "Heard $380,000. " in warned("The bank valued it at $380,000 last spring.")
+    assert "Heard" not in warned("It is yours for $450,000 today.")
+
+
 @pytest.mark.parametrize(("said", "shown"), [("The link is in bio", True), ("The link isn't in bio", False), ("The link is not in my bio", False)])
 def test_a_link_that_is_not_in_the_bio_is_not_announced(said: str, shown: bool) -> None:
     assert bool(autoplan.call_to_action(spoken(said))) is shown

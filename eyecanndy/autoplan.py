@@ -2113,7 +2113,8 @@ def _realtor_3d(
     panels = [_Panel(_key_name(direction, "headline"), _title(st, headline), main=True)] if headline else []
 
     facts = _facts(direction, tr)
-    if not facts and (heard := _heard(words)):
+    given = {_bare(f[2]) for f in facts}
+    if heard := [h for h in _heard(words) if _bare(h) not in given]:
         notes.append(f"Heard {', '.join(heard)}. Facts of the home are shown only when the brief has them, in lines such as: Price: $420,000, Area: 145 m², Rooms: 3+1")
     if not (facts or panels or closing or rooms or words):
         notes.append("There is no brief and no speech, so there is nothing to show. Add lines such as: Headline: Sea-view flat, Price: $420,000, Area: 145 m², Phone: +90 555 000 0000")

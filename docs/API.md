@@ -67,7 +67,7 @@ eyecanndy flash-scan final.mp4
 
 It fails when there are more than three flashes in any second and each covers more than a quarter of the screen (ITU-R BT.1702-3, Guideline 1) or of a 10-degree field of view (WCAG 2.2, 2.3.1). Saturated red is counted by the rules of WCAG. It is a screening aid and not a certificate. Stripes and other regular patterns, and flashing that goes on for more than five seconds, are not checked.
 
-The check looks at every spot of the picture and does not know what is shown. Fine detail that moves fast, such as scrolled text or a fence in a pan, makes the same spots light and dark in turn and can fail too. Look at the time it names: if nothing flashes there, slow the movement down or decide yourself. While the camera moves, the count is less exact than on a still picture, in both directions.
+The check looks at every spot of the picture and does not know what is shown. Fine detail that moves fast, such as scrolled text or a fence in a pan, makes the same spots light and dark in turn and can fail too. Look at the time it names: if nothing flashes there, slow the movement down or decide yourself. While the camera moves, the count is less exact than on a still picture: it can fail a harmless pan, and it can miss lights that flash just over the limit or that others balance out at the same moment.
 
 ### `eyecanndy compare videos`
 

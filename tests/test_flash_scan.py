@@ -208,6 +208,32 @@ def test_lights_that_dim_together_are_found_when_the_camera_moves(tmp_path: Path
     assert got["verdict"] == verdict, got["max_flashes_in_1s"]
 
 
+@pytest.mark.parametrize(("times", "verdict"), [(8, "FAIL"), (10, "PASS")])
+def test_lights_that_go_up_do_not_hide_the_ones_that_go_down(tmp_path: Path, times: int, verdict: str) -> None:
+    """A third of the panels dim while the others brighten a little, so the average stays where it is, and the camera moves."""
+    x, y = "floor((X+N)/8)", "floor(Y/8)"
+    level = "+".join(f"{v}*eq(mod(floor(({x}+{y})/3)+{y},4),{n})" for n, v in enumerate((0.3, 0.25, 0.2, 0.16)))
+    dim = f"(0.8*min(mod(N,{times}),{times}-mod(N,{times}))/{times / 2})"
+    clip = tmp_path / "balanced.nut"
+    code = f"255*pow(if(eq(mod({x}+{y},3),0),({level})*(1-{dim}),0.315+0.09*{dim}/0.8),1/2.2)"
+    _ff("-f", "lavfi", "-i", f"color=black:s=384x216:r=30:d=2.5,format=gray,geq=lum='{code}',format=rgb24", "-c:v", "rawvideo", str(clip))
+    got = flash_screen.scan_video(str(clip))
+    assert got["verdict"] == verdict, got["max_flashes_in_1s"]
+
+
+@pytest.mark.parametrize(("rate", "times", "verdict"), [("25", 8, "FAIL"), ("50", 16, "FAIL"), ("30", 10, "PASS"), ("24", 8, "PASS")])
+def test_just_over_three_flashes_a_second_are_found_in_panels_of_any_brightness(tmp_path: Path, rate: str, times: int, verdict: str) -> None:
+    """3.125 flashes a second. The bright panels have changed by 10 % several frames before the dark ones."""
+    x, y = "floor(X/8)", "floor(Y/8)"
+    level = "+".join(f"{v}*eq(mod(floor(({x}+{y})/3)+{y},4),{n})" for n, v in enumerate((0.9, 0.45, 0.22, 0.15)))
+    pulse = f"(1-0.8*min(mod(N,{times}),{times}-mod(N,{times}))/{times / 2})"
+    clip = tmp_path / "over.nut"
+    code = f"255*pow(if(eq(mod({x}+{y},3),0),({level})*{pulse},0.315),1/2.2)"
+    _ff("-f", "lavfi", "-i", f"color=black:s=384x216:r={rate}:d=3,format=gray,geq=lum='{code}',format=rgb24", "-c:v", "rawvideo", str(clip))
+    got = flash_screen.scan_video(str(clip))
+    assert got["verdict"] == verdict, got["max_flashes_in_1s"]
+
+
 def test_a_slow_fade_three_times_a_second_or_less_passes(tmp_path: Path) -> None:
     clip = tmp_path / "calm.nut"
     code = "255*pow(if(eq(mod(floor(X/8)+floor(Y/8),2),0),0.5*(1-min(mod(N,24),24-mod(N,24))/12),0.9),1/2.2)"

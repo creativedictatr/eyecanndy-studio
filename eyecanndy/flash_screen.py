@@ -487,21 +487,30 @@ class _Together:
 
     def __init__(self, size: int, fps: float) -> None:
         self.fps = fps
+        self.old = 0  # how many of the frames kept are older than a second
         self.second: deque[tuple[int, np.ndarray, np.ndarray]] = deque()  # frame, pixels with a transition, state of all pixels
         self.seen = np.zeros(size, np.int16)  # transitions of every pixel in the last second
+        self.over = np.full(size, NEVER, np.int32)  # frame in which that was last more than allowed
+        # Bright and dark parts get there at different moments of the same fade, so the frames of one fade more are kept.
+        self.fade = max(1, round(fps / 6))
 
     def step(self, flashes: _Flashes, i: np.ndarray, k: int) -> None:
-        while self.second and (k - self.second[0][0]) / self.fps >= 1.0:
-            self.seen[self.second.popleft()[1]] -= 1
+        while self.old < len(self.second) and (k - self.second[self.old][0]) / self.fps >= 1.0:
+            self.seen[self.second[self.old][1]] -= 1
+            self.old += 1
+        while self.second and (k - self.second[0][0] - self.fade) / self.fps >= 1.0:
+            self.second.popleft()
+            self.old -= 1
         self.second.append((k, i, flashes.sign.astype(np.int8)))
         self.seen[i] += 1
+        self.over[self.seen > MAX_TRANSITIONS] = k
         open_counts = [c for c in flashes.counts.values() if c.worst <= MAX_TRANSITIONS]
         # In a fade all parts are still on the move when the last one has changed by 10 %. In a moving pattern they are not.
-        often = (self.seen > MAX_TRANSITIONS) & (k - flashes.code.moved < flashes.recent)
+        often = (k - self.over < self.fade) & (k - flashes.code.moved < flashes.recent)
         if not i.size or not open_counts or not often.any():
             return
         height, width = flashes.screen.height, flashes.screen.width
-        edges = _Edges(flashes.code, k, max(1, round(self.fps / 6)), height, width)
+        edges = _Edges(flashes.code, k, self.fade, height, width)
         for count in open_counts:
             share = count.rule.share(edges.mask(often, often), AREA)
             for _ in range(self.PLACES):
@@ -539,9 +548,13 @@ class _Average:
     `_Together` follows single pixels, and when the camera moves, other lights pass over them. The average of a field
     goes down and up with its lights all the same. A swing of the average is a transition when more than a quarter of
     the field changed with it by 10 %. A movement alone keeps the average steady.
+
+    Lights that go up while others go down would hide them in the average. So it is taken again with everything brighter
+    than a cap counted as the cap: there only the darker lights move it.
     """
 
     STEP = 4  # fields start a quarter of their size apart
+    CAPS = (1.0, 0.4, 0.2)
 
     def __init__(self, counts: dict[str, _Count], height: int, width: int, fps: float) -> None:
         self.fps, self.height, self.width = fps, height, width
@@ -550,6 +563,7 @@ class _Average:
         for y in self._starts(height - h, h):
             self.places += [("field", np.s_[y : y + h, x : x + w]) for x in self._starts(width - w, w)]
         self.box = np.array([(*p[0].indices(height)[:2], *p[1].indices(width)[:2]) for _, p in self.places])
+        self.places *= len(self.CAPS)
         self.swings: _Swings | None = None
         # For the last transitions of every place: the frame it started from, and the one in which the average had changed enough.
         self.turns: list[deque[tuple[int, int]]] = [deque(maxlen=MAX_TRANSITIONS + 1) for _ in self.places]
@@ -558,12 +572,15 @@ class _Average:
     def _starts(self, room: int, size: int) -> list[int]:
         return sorted({round(v) for v in np.linspace(0, max(0, room), 1 + math.ceil(max(0, room) * self.STEP / size))})
 
-    def step(self, luminance: np.ndarray, k: int) -> None:
-        picture = luminance.reshape(self.height, self.width)
+    def _averages(self, picture: np.ndarray) -> np.ndarray:
         total = np.zeros((self.height + 1, self.width + 1))
         total[1:, 1:] = picture.cumsum(0, dtype=np.float64).cumsum(1)
         top, bottom, left, right = self.box.T
-        average = (total[bottom, right] - total[top, right] - total[bottom, left] + total[top, left]) / ((bottom - top) * (right - left))
+        return (total[bottom, right] - total[top, right] - total[bottom, left] + total[top, left]) / ((bottom - top) * (right - left))
+
+    def step(self, luminance: np.ndarray, k: int) -> None:
+        picture = luminance.reshape(self.height, self.width)
+        average = np.concatenate([self._averages(picture if cap == 1.0 else np.minimum(picture, cap)) for cap in self.CAPS])
         self.pictures[k] = picture
         while (first := next(iter(self.pictures))) < k - 1.5 * self.fps:
             del self.pictures[first]

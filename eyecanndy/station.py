@@ -508,22 +508,20 @@ def after_install() -> int:
     """The last words of scripts/install.sh. 0 when everything works, otherwise 1 after naming what is missing and what to type."""
     found = detect()
     offer = services(found)
-    render = offer["graphics_render"]
-    if render["ready"]:
-        lacking = []
-        if found["face_finder"] != "ok":
-            lacking.append(("without the face finder, which keeps captions off faces", _own_command("fetch-faces")))
-        lost = [offer["effects"]["note"]] if found["missing_filters"] else []
-        lost += [] if found["hdr_clips"] else ["no HDR clips such as recent iPhones record"]
-        if lost:
-            lacking.append((f"with an FFmpeg that cannot do everything ({'; '.join(lost)})", _fuller_ffmpeg()))
-        for what, command in lacking:
-            print(f"Installed {what}. To add it:\n  {command}")
-        return 1 if lacking else 0
-    verdict = "Installed without the graphics renderer" if offer["check_video"]["ready"] else "Installed, but no video can be opened yet"
-    print(f"{verdict}. Missing: {', '.join(render['missing'])}. To add it:")
-    print(*(f"  {command}" for command in render["install"]), sep="\n")
-    return 1
+    render, lacking = offer["graphics_render"], []
+    if found["face_finder"] != "ok":
+        lacking.append(("without the face finder, which keeps captions off faces", _own_command("fetch-faces")))
+    lost = [offer["effects"]["note"]] if found["missing_filters"] else []
+    lost += [] if found["hdr_clips"] or not found["ffmpeg"] else ["no HDR clips such as recent iPhones record"]
+    if lost:
+        lacking.append((f"with an FFmpeg that cannot do everything ({'; '.join(lost)})", _fuller_ffmpeg()))
+    for what, command in lacking:
+        print(f"Installed {what}. To add it:\n  {command}")
+    if not render["ready"]:
+        verdict = "Installed without the graphics renderer" if offer["check_video"]["ready"] else "Installed, but no video can be opened yet"
+        print(f"{verdict}. Missing: {', '.join(render['missing'])}. To add it:")
+        print(*(f"  {command}" for command in render["install"]), sep="\n")
+    return 1 if lacking or not render["ready"] else 0
 
 
 def _merge(base: dict, saved: dict, at: str = "") -> dict:

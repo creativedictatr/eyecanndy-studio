@@ -395,12 +395,6 @@ def test_realtor_without_anything_claims_nothing_and_says_what_to_add() -> None:
     assert not re.search(r"\d", shown(plan)) and "Price:" in notes(plan) and "Phone:" in notes(plan)
 
 
-def test_realtor_cards_take_what_was_said() -> None:
-    plan = plan_for("realtor_3d", said="Bu daire 145 m² ve 3+1 fiyatı 4.250.000 TL olarak belirlendi. Bizi hemen arayın.")
-    deck = next(e for e in plan["elements"] if e["type"] == "orbit_cards")
-    assert {c["title"]: c["value"].replace("\u00a0", " ") for c in deck["cards"]} == {"Fiyat": "4.250.000 TL", "Alan": "145 m²", "Oda": "3+1"}
-
-
 # --- vox_collage ----------------------------------------------------------------------------
 
 HISTORY = "Headline: The last tram of the city\nPrice: $4.50\nCards: 1912 = The first tram | 1961 = The last one | Fare = 25 kuruş | Line 34 = Beşiktaş to Fatih | Depot = Closed\nCTA: Read the story"
@@ -545,49 +539,21 @@ def test_no_preset_shows_a_word_that_nobody_said(fmt: str, spoken: bool) -> None
 
 
 @pytest.mark.parametrize(
-    ("said", "price"),
+    ("said", "heard"),
     [
-        ("The taxes are only $3,200 a year. The price is $450,000 today.", "$450,000"),
-        ("It is listed at $450,000 and taxes are $3,200.", "$450,000"),
-        ("Modern residence at $950,000.", "$950,000"),
-        ("Fiyatı 4.250.000 TL, aidat 1.200 TL.", "4.250.000 TL"),
+        ("The price is $450,000 today.", "$450,000"),
+        ("The bank valued it at $380,000 last spring.", "$380,000"),
+        ("The garage is priced at $18,000.", "$18,000"),
         ("Bu ev 4.250.000 TL fiyatla satışta.", "4.250.000 TL"),
-        ("We spent $50,000 on the kitchen.", None),
-        ("The rent is $3,000 a month.", None),
-        ("The price was $500,000 last spring.", None),
-        ("The price is $450,000. The price is $470,000.", None),
-        ("Depozito 20.000 TL.", None),
-        ("The asking price for this home is now $450,000.", "$450,000"),
-        ("Priced at just $450,000.", "$450,000"),
-        ("Bu evin fiyatı sadece 4.500.000 TL.", "4.500.000 TL"),
-        ("The price dropped $20,000 since March.", None),
-        ("The price includes $5,000 of furniture.", None),
-        ("Price is not $900,000 as you might think.", None),
-        ("For sale with a $2,000 cashback.", None),
-        ("The asking price of the parking space is $18,000.", None),
-        ("The house next door is for sale at $700,000.", None),
-        ("Fiyat 4.500.000 TL değil.", None),
+        ("Bu daire 145 m² ve 3+1 fiyatı 4.250.000 TL olarak belirlendi.", "4.250.000 TL, 145 m², 3+1"),
+        ("The garden has 500 m² and the home has 3 bedrooms.", "500 m², 3 bedrooms"),
     ],
 )
-def test_only_a_sum_that_is_called_the_price_becomes_the_price(said: str, price: str | None) -> None:
-    facts = {label: value for _, label, value in autoplan._spoken_facts(spoken(said), set(), False)}
-    assert facts.get("Price") == price
-
-
-def test_the_garden_is_not_the_home_and_two_sizes_are_none() -> None:
-    def area(said: str) -> str | None:
-        return {label: value for _, label, value in autoplan._spoken_facts(spoken(said), set(), False)}.get("Area")
-
-    assert area("The garden has 500 m². The home has 145 m².") == "145 m²"
-    assert area("One home has 145 m². The other has 90 m².") is None
-
-
-def test_the_rooms_of_one_floor_are_not_the_layout() -> None:
-    def rooms(said: str) -> str | None:
-        return {label: value for _, label, value in autoplan._spoken_facts(spoken(said), set(), False)}.get("Layout")
-
-    assert rooms("There are 2 bedrooms downstairs.") is None
-    assert rooms("The home has 3 bedrooms.") == "3 bedrooms"
+def test_a_fact_of_a_home_comes_from_the_brief_and_never_from_speech(said: str, heard: str) -> None:
+    """Whose price it is, only a person can tell. A wrong one in an advert is worse than none."""
+    plan = autoplan.make_plan(spoken(said), 300, 30.0, (1080, 1920), autoedit._default_person(1080, 1920), {}, direction=parse(""), explicit={"format": "realtor_3d"})
+    assert {e["type"] for e in plan["elements"]} == {"lead"}, "only what was said, as captions"
+    assert f"Heard {heard}. " in json.dumps(plan, ensure_ascii=False)
 
 
 @pytest.mark.parametrize(("said", "shown"), [("The link is in bio", True), ("The link isn't in bio", False), ("The link is not in my bio", False)])

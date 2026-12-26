@@ -8,7 +8,7 @@ This version puts the check of a finished video first, and repairs what a full r
 
 ### Please note when you update
 
-- **Check older results again.** Earlier versions could pass borderline flashes on light greys, and could miss flashing in clips with an uneven frame rate and lights of different brightness that dim together, above all while the camera moves.
+- **Check older results again.** Earlier versions could pass borderline flashes on light greys, and could miss flashing in clips with an uneven frame rate and lights of different brightness that dim together, above all while the camera moves or at just over three flashes a second.
 - Mono sound now reads about 3 LU louder, as players play it. A mono clip that failed as too quiet may pass now.
 - `title-card` is 1080x1920 instead of 1280x720, and transitions show the whole first clip unless you pass `--offset`.
 - `one-word-captions` and `label-callout-box` need `--text`. An option that an effect cannot use is an error.
@@ -35,7 +35,7 @@ This version puts the check of a finished video first, and repairs what a full r
 
 ### Changed
 
-- Videos show only what was said or written. Sample figures, quotes, speaker names and labels that nobody wrote are gone from all presets, and so are the sign "Speaking" and a calendar year that nobody said. A spoken sum is called the price only when the sentence calls it that.
+- Videos show only what was said or written. Sample figures, quotes, speaker names and labels that nobody wrote are gone from all presets, and so are the sign "Speaking" and a calendar year that nobody said. Price, size and rooms of a home come only from the brief; `autoedit` names the numbers it heard, so you can add them.
 - Property tours show one fact at a time in large type, the whole headline, price and phone number, and a contact line at the end. The approval pictures show each of these facts.
 - Upright video keeps its text where TikTok, Reels and YouTube Shorts leave room.
 - Text that does not fit gets smaller, then takes a second line, and is never cut without notice.

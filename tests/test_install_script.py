@@ -243,6 +243,14 @@ def test_a_smaller_ffmpeg_is_not_called_a_full_install(tmp_path: Path) -> None:
     assert machine.install().returncode == 0
 
 
+def test_every_missing_part_is_named_at_once(tmp_path: Path) -> None:
+    machine = Machine(tmp_path)
+    machine.ffmpeg("drawtext")
+    r = machine.install(FAKE_FAIL="browser faces")
+    assert r.returncode == 1
+    assert all(part in r.stdout for part in ("without the face finder", "title-card", WITHOUT)), r.stdout
+
+
 def test_a_failed_playwright_download_ends_with_the_command_that_repairs_it(tmp_path: Path) -> None:
     machine = Machine(tmp_path)
     r = machine.install(FAKE_FAIL="npm")

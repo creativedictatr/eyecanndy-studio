@@ -110,7 +110,7 @@ def test_realtor_3d_data_driven_cards_no_fabricated_specs_and_bounded_concurrenc
     assert any(e["id"].startswith("room_") for e in plan["elements"])
     assert any(e["id"] == "cta_pill" for e in plan["elements"])
 
-    # 2. Spoken transcript extraction works without a listing brief
+    # 2. Facts that were only spoken are named in the warnings and never shown on a card
     spoken = [
         {"w": "Modern", "t0": 0.1, "t1": 0.4},
         {"w": "4+1", "t0": 0.45, "t1": 0.8},
@@ -120,11 +120,8 @@ def test_realtor_3d_data_driven_cards_no_fabricated_specs_and_bounded_concurrenc
         {"w": "$950,000.", "t0": 1.95, "t1": 2.4},
     ]
     plan_sp = autoplan.make_plan(spoken, 90, 30.0, (1080, 1920), person, {"format": "realtor_3d"})
-    orb_sp = next(e for e in plan_sp["elements"] if e["type"] == "orbit_cards")
-    vals_sp = {c["title"]: c["value"] for c in orb_sp["cards"]}
-    assert vals_sp.get("Layout") == "4+1"
-    assert vals_sp.get("Area") == "185 m²"
-    assert "$950,000" in vals_sp.get("Price", "")
+    assert not any(e["type"] == "orbit_cards" for e in plan_sp["elements"])
+    assert any(w.startswith("Heard $950,000, 4+1, 185 m². ") for w in plan_sp["warnings"]), plan_sp["warnings"]
 
     # 3. Without words and without a brief nothing is shown, and the plan says what to add
     plan_empty = autoplan.make_plan([], 90, 30.0, (1080, 1920), person, {"format": "realtor_3d"})

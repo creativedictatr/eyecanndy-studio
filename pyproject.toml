@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eyecanndy-studio"
-version = "2.2.0"
-description = "227-entry audited film-technique atlas (83 runnable FFmpeg effects), real-estate tour builder, 3 agent skills, standalone SDR video QC, and deterministic Chromium compositor."
+version = "2.3.0"
+description = "Checks a finished video before you publish it: flashing, loudness, missing sound, black and frozen parts. With film effects, property tours and an editor for talking-head clips."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT AND OFL-1.1"
@@ -13,7 +13,7 @@ license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "eyecanndy/fonts/OFL-*.txt
 authors = [
   { name = "Yunuscan Oruk" },
 ]
-keywords = ["video-editing", "video-qc", "wcag", "ffmpeg", "playwright", "davinci-resolve", "motion-graphics"]
+keywords = ["video-qc", "photosensitivity", "loudness", "wcag", "ffmpeg", "video-editing", "captions", "davinci-resolve"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Environment :: Console",
@@ -24,6 +24,7 @@ classifiers = [
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Topic :: Multimedia :: Video",
 ]
 dependencies = [
@@ -68,5 +69,6 @@ eyecanndy = [
 "share/eyecanndy-studio/skills/eyecanndy-studio" = ["skills/eyecanndy-studio/SKILL.md"]
 "share/eyecanndy-studio/skills/eyecanndy-effects" = ["skills/eyecanndy-effects/SKILL.md"]
 "share/eyecanndy-studio/skills/eyecanndy-effects/references" = ["skills/eyecanndy-effects/references/catalog.md"]
+"share/eyecanndy-studio/skills/eyecanndy-qc" = ["skills/eyecanndy-qc/SKILL.md"]
 "share/eyecanndy-studio/skills/eyecanndy-realtor" = ["skills/eyecanndy-realtor/SKILL.md"]
 "share/eyecanndy-studio/skills/eyecanndy-realtor/references" = ["skills/eyecanndy-realtor/references/property-playbook.md"]

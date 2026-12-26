@@ -9,105 +9,107 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  core-and-qc:
-    name: Python ${{ matrix.python-version }} (Core, QC, Atlas, Hygiene)
-    runs-on: ubuntu-latest
+  tests:
+    name: ${{ matrix.os }}, Python ${{ matrix.python }}${{ matrix.ffmpeg && format(', Homebrew {0}', matrix.ffmpeg) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        include:
+          # Ubuntu 24.04 brings FFmpeg 6.1, the oldest one tested. ubuntu-latest and Homebrew bring newer ones.
+          - { os: ubuntu-24.04, python: "3.11" }
+          - { os: ubuntu-24.04, python: "3.12" }
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: ubuntu-latest, python: "3.14" }
+          # Homebrew's plain ffmpeg has neither drawtext nor zscale. ffmpeg-full has both, but is not on the PATH by itself.
+          - { os: macos-latest, python: "3.13", ffmpeg: ffmpeg }
+          - { os: macos-latest, python: "3.14", ffmpeg: ffmpeg-full }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Install FFmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fontconfig
+      - name: Install FFmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install ${{ matrix.ffmpeg }}
+          echo "$(brew --prefix ${{ matrix.ffmpeg }})/bin" >> "$GITHUB_PATH"
+
+      - name: Install the package
+        run: python -m pip install -e ".[dev]"
+      - name: Install Playwright Chromium
+        run: |
+          mkdir "$RUNNER_TEMP/node"
+          npm --prefix "$RUNNER_TEMP/node" install --no-save playwright@1.63.0
+          "$RUNNER_TEMP/node/node_modules/.bin/playwright" install --with-deps chromium
+          echo "EYECANNDY_NODE_PATH=$RUNNER_TEMP/node/node_modules" >> "$GITHUB_ENV"
+
+      - run: ffmpeg -version | head -1
+      - run: ruff check eyecanndy tests scripts examples
+      - run: pytest -q
+      - name: Run the examples
+        run: |
+          python examples/atlas_shot_plan.py
+          python examples/quickstart_qc.py
+          python examples/apply_atlas_effect.py
+          python examples/realtor_tour_demo.py
+
+  package:
+    name: Package, installed outside the checkout
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: ${{ matrix.python-version }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
 
       - name: Install FFmpeg
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
-      - name: Install package and dev dependencies
+      - name: Build and check the wheel and the source archive
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          python -m pip install build twine
+          python -m build --outdir "$RUNNER_TEMP/dist"
+          twine check --strict "$RUNNER_TEMP"/dist/*
 
-      - name: Syntax check shell installer
-        run: bash -n scripts/install.sh
-
-      - name: Lint with ruff
-        run: ruff check eyecanndy tests scripts examples
-
-      - name: Run core, QC, atlas, effects, realtor, skills, and hygiene tests
+      - name: Use the installed wheel in an empty folder
         run: |
-          pytest -q \
-            tests/test_atlas_and_studio.py \
-            tests/test_autoplan_formats.py \
-            tests/test_effects_cli.py \
-            tests/test_frameops_contract.py \
-            tests/test_public_hygiene.py \
-            tests/test_qc_cli.py \
-            tests/test_rea_and_parity.py \
-            tests/test_realtor_pipeline.py \
-            tests/test_safe_zones_and_flash.py \
-            tests/test_skills_bundle.py
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install "$RUNNER_TEMP"/dist/*.whl
+          export PATH="$RUNNER_TEMP/venv/bin:$PATH"
+          mkdir "$RUNNER_TEMP/work" && cd "$RUNNER_TEMP/work"
+          ffmpeg -v error -y -f lavfi -i testsrc2=s=640x360:r=30:d=1.5 -f lavfi -i "aevalsrc=0.21*sin(2*PI*440*t)|0.21*sin(2*PI*440*t):s=48000:d=1.5" -pix_fmt yuv420p -c:a aac -shortest clip.mp4
+          eyecanndy --version
+          eyecanndy atlas search "crash zoom" | grep -qE '"count": [1-9]'
+          eyecanndy atlas show crash-zoom | grep -q '"id": "crash-zoom"'
+          eyecanndy effect apply vignette clip.mp4 vignette.mp4 --qc --allow-silent
+          eyecanndy skills list --json | grep -q '"count": 4'
+          eyecanndy skills install --target ./skills --copy
+          eyecanndy fetch-faces
+          eyecanndy realtor init listing.md
+          eyecanndy qc clip.mp4 --json
 
-      - name: Run reproducible examples
-        run: |
-          python3 examples/atlas_shot_plan.py
-          python3 examples/quickstart_qc.py
-          python3 examples/apply_atlas_effect.py
-          python3 examples/realtor_tour_demo.py
-
-  chromium-full-suite:
-    name: Full Suite + Playwright Chromium & Packaging
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: "3.12"
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: "20"
-
-      - name: Install FFmpeg and fontconfig
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fontconfig
-
-      - name: Install Python package and build tools
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]" build twine
-
-      - name: Install pinned Playwright Chromium (1.63.0)
-        run: |
-          mkdir -p /tmp/pw-node
-          npm --prefix /tmp/pw-node install --no-save playwright@1.63.0
-          /tmp/pw-node/node_modules/.bin/playwright install --with-deps chromium
-
-      - name: Run full pytest suite (all tests)
-        env:
-          EYECANNDY_NODE_PATH: /tmp/pw-node/node_modules
-        run: pytest -q
-
-      - name: Verify wheel & sdist build
-        run: |
-          python -m build --outdir /tmp/eyecanndy-dist
-          twine check /tmp/eyecanndy-dist/*
-
-      - name: Verify non-editable wheel install, skills, effects, realtor, and QC outside checkout
-        run: |
-          python -m venv /tmp/wheel-venv
-          /tmp/wheel-venv/bin/pip install /tmp/eyecanndy-dist/*.whl
-          ffmpeg -v error -y -f lavfi -i testsrc2=s=640x360:r=30:d=1.5 -f lavfi -i "aevalsrc=0.21*sin(2*PI*440*t)|0.21*sin(2*PI*440*t):s=48000:d=1.5" -pix_fmt yuv420p -c:a aac -shortest /tmp/wheel_qc.mp4
-          (cd /tmp && /tmp/wheel-venv/bin/eyecanndy atlas search "crash zoom" | grep -qE '"count": [1-9]')
-          (cd /tmp && /tmp/wheel-venv/bin/eyecanndy atlas show crash-zoom | grep -q '"id": "crash-zoom"')
-          (cd /tmp && /tmp/wheel-venv/bin/eyecanndy effect apply vignette /tmp/wheel_qc.mp4 /tmp/wheel_vignette.mp4 --qc --allow-silent)
-          (cd /tmp && /tmp/wheel-venv/bin/eyecanndy skills list --json | grep -q '"count": 3')
-          (cd /tmp && /tmp/wheel-venv/bin/eyecanndy skills install --target /tmp/eyecanndy-skills-check --copy)
-          (cd /tmp && /tmp/wheel-venv/bin/eyecanndy realtor init /tmp/listing.md)
-          (cd /tmp && /tmp/wheel-venv/bin/eyecanndy qc /tmp/wheel_qc.mp4 --json)
+      - name: Check the plugin manifests
+        run: npx --yes @anthropic-ai/claude-code@2.1.358 plugin validate .

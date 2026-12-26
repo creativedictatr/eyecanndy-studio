@@ -14,6 +14,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
 
+from eyecanndy.errors import UserError
 from eyecanndy.safe_zones import MAX_TRUE_PEAK_DBTP, classify_aspect, safe_rect
 
 EASE = {
@@ -50,7 +51,8 @@ TYPES = {
 }
 SPLITTABLE_TYPES = {"ring", "text3d", "ribbon3d", "orbit_cards"}
 PRESETS = {"blurPop", "popIn", "slideUp", "flip3d", "draw"}
-AD_WIDGET_KINDS = {"balance", "clock", "searchbar", "chat", "comments", "bar_chart"}
+# Each widget with the values it shows. Without them it would stay empty.
+AD_WIDGET_KINDS = {"balance": "target", "clock": "value", "searchbar": "query", "chat": "messages", "comments": "items", "bar_chart": "bars"}
 REQUIRED = {
     "word": ("text", "size"),
     "lead": ("words", "size"),
@@ -306,6 +308,42 @@ def composite(base: Image.Image, back: Image.Image, front: Image.Image, matte: I
     return Image.alpha_composite(cur, front.convert("RGBA")).convert("RGB")
 
 
+# FFmpeg's quick colour conversion rounds down, and footage goes through three conversions on its way to the finished
+# video: together they darken it by three to four levels. With these flags it stays below one. The quick conversion of
+# FFmpeg 8.0 is also broken: at 1080, 854 and 360 px width it leaves 8 black columns at the right edge.
+EXACT_COLOURS = "flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp"
+
+
+FRAME_NAME = re.compile(r"\d{5}\.png")
+
+
+def numbered(folder: Path) -> str:
+    """The frames 00001.png, 00002.png ... of a folder, as FFmpeg names them. A percent sign in the folder's own name stays a percent sign."""
+    return str(Path(folder).absolute()).replace("%", "%%") + "/%05d.png"
+
+
+def frame_files(folder: Path) -> list[Path]:
+    """The numbered frames of a folder in order. Other pictures there belong to somebody else."""
+    return sorted(p for p in Path(folder).glob("*.png") if FRAME_NAME.fullmatch(p.name))
+
+
+def inside(work: Path, *names: str) -> Path:
+    """A place to write to in the work folder. The folder may be a link to another disk; nothing in it may lead out again."""
+    p = Path(work, *names)
+    if not p.resolve().is_relative_to(Path(work).resolve()):
+        raise UserError(f"{p} is a link to a place outside the work folder. Nothing was written there. Remove the link and start again.")
+    return p
+
+
+def empty_frames(work: Path, *names: str) -> Path:
+    """A folder in the work folder without old frames. Only files this program names itself are removed."""
+    folder = inside(work, *names)
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in frame_files(folder):
+        old.unlink()
+    return folder
+
+
 def _mask(img: Image.Image, thr: int = 127) -> Image.Image:
     return img.convert("L").point(lambda v: 255 if v > thr else 0)
 
@@ -378,11 +416,8 @@ def read_faces(work: Path, n_frames: int) -> list | None:
     except (ValueError, KeyError, TypeError) as err:
         raise ValueError(f"faces.json cannot be read: {err!r}") from err
 
-    def number(v: object) -> bool:
-        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-
     def box(b: object) -> bool:
-        return isinstance(b, list) and len(b) == 4 and all(map(number, b)) and b[0] <= b[2] and b[1] <= b[3]
+        return isinstance(b, list) and len(b) == 4 and all(map(_num, b)) and b[0] <= b[2] and b[1] <= b[3]
 
     if not isinstance(frames, list) or not all(isinstance(fr, list) and all(map(box, fr)) for fr in frames):
         raise ValueError('faces.json: "frames" must hold per-frame [x0, y0, x1, y1] finite boxes')
@@ -408,21 +443,63 @@ def _validate_flagship_elements(el: dict, i: str, errs: list[str]) -> None:
         cards = el.get("cards")
         if not (isinstance(cards, list) and cards and all(isinstance(c, dict) and isinstance(c.get("title"), str) for c in cards)):
             errs.append(f"{i}: orbit_cards cards must be a non-empty list with title")
+        elif any("t" in c for c in cards):
+            times = [c.get("t") for c in cards]
+            if not all(_num(t) for t in times) or any(b - a < 0.5 for a, b in itertools.pairwise(times)):
+                errs.append(f"{i}: when a card has t, every card needs one, at least 0.5 s after the card before it")
     elif tp == "ad_widget":
         if not _one_of(el.get("widget"), AD_WIDGET_KINDS):
             errs.append(f"{i}: ad_widget.widget must be one of {sorted(AD_WIDGET_KINDS)}")
+        else:
+            key = AD_WIDGET_KINDS[el["widget"]]
+            value = el.get(key)
+            rows = key in ("messages", "items", "bars")
+            if key == "target" and not _num(value):
+                errs.append(f"{i}: the {el['widget']} widget needs a number in target")
+            elif rows and not (isinstance(value, list) and value and all(isinstance(v, dict) for v in value)):
+                errs.append(f"{i}: the {el['widget']} widget needs a list of objects in {key}")
+            elif rows and not all(_num(v.get("value" if key == "bars" else "t")) for v in value):
+                errs.append(f"{i}: every entry in {key} needs a number in {'value' if key == 'bars' else 't'}")
+            elif not rows and value in (None, ""):
+                errs.append(f"{i}: the {el['widget']} widget needs {key}")
     elif tp == "collage_scene":
         strips = el.get("strips")
         if not (isinstance(strips, list) and strips and all(isinstance(s, dict) for s in strips)):
             errs.append(f"{i}: collage_scene strips must be a non-empty list of objects")
 
 
+def _camera_ok(cam: object) -> bool:
+    if not isinstance(cam, dict):
+        return False
+
+    def keys(name: str, above: float) -> bool:
+        rows = cam.get(name) or []
+        return isinstance(rows, list) and all(
+            isinstance(k, list) and len(k) in (2, 3) and _num(k[0]) and _num(k[1]) and k[1] > above and (len(k) == 2 or _one_of(k[2], EASE)) for k in rows
+        )
+
+    shake, overscan = cam.get("shake", []), cam.get("overscan", 1.0)
+    return (
+        _num(overscan)
+        and overscan > 0
+        and keys("zoom", 0)
+        and keys("panx", -math.inf)
+        and keys("pany", -math.inf)
+        and isinstance(shake, list)
+        and all(isinstance(s, dict) and _num(s.get("t")) and _num(s.get("amp")) and _num(s.get("decay", 6)) and s.get("decay", 6) >= 0 for s in shake)
+    )
+
+
 def validate_plan(plan: dict, n_frames: int, n_words: int) -> list[str]:
     if not isinstance(plan, dict):
         return ["plan must be an object"]
+    try:
+        json.dumps(plan, allow_nan=False)
+    except ValueError:
+        return ["the plan holds NaN or Infinity where a number belongs"]
     errs: list[str] = []
     fps = plan.get("fps")
-    if not isinstance(fps, (int, float)) or fps <= 0:
+    if not _num(fps) or fps <= 0:
         return ["fps missing or not positive"]
     dur = plan.get("duration")
     if not _num(dur) or round(dur * fps) != n_frames:
@@ -455,7 +532,7 @@ def validate_plan(plan: dict, n_frames: int, n_words: int) -> list[str]:
         elif not el.get("t_out", 0) > el.get("t_in", 0):
             errs.append(f"{i}: t_out must be after t_in")
         if "sync" in el and not (isinstance(el["sync"], int) and 0 <= el["sync"] < n_words):
-            errs.append(f"{i}: sync word index out of range")
+            errs.append(f"{i}: sync word index out of range (words.json has {n_words} words)")
         missing = [f for f in (REQUIRED[el["type"]] if _one_of(el.get("type"), REQUIRED) else ()) if f not in el]
         if missing:
             errs.append(f"{i}: {el.get('type')} needs {', '.join(missing)}")
@@ -488,13 +565,15 @@ def validate_plan(plan: dict, n_frames: int, n_words: int) -> list[str]:
         ):
             errs.append(f"{i}: calendar needs days 28-31, first_weekday 0-6 and a day inside the month")
         _validate_flagship_elements(el, i, errs)
-        if "follow" in el and not isinstance(el["follow"], (int, float)):
+        if "follow" in el and not _num(el["follow"]):
             errs.append(f"{i}: follow must be a number")
     for c in _listed(plan, "sfx", errs):
         if not isinstance(c, dict):
             errs.append(f"sfx {c!r}: must be an object with kind and t")
         elif not _one_of(c.get("kind"), SFX_KINDS):
             errs.append(f"sfx at {c.get('t')}: unknown kind {c.get('kind')}")
+        elif not (_num(c.get("t")) and c["t"] >= 0 and _num(c.get("gain", 1.0)) and c.get("gain", 1.0) >= 0 and _num(c.get("pan", 0.0)) and -1 <= c.get("pan", 0.0) <= 1):
+            errs.append(f"sfx {c}: needs a time t from 0 on; gain from 0 on and pan from -1 to 1 may be added")
     m = plan.get("music")
     if m is not None and not (
         isinstance(m, dict)
@@ -518,13 +597,20 @@ def validate_plan(plan: dict, n_frames: int, n_words: int) -> list[str]:
         ):
             errs.append(f"black {win}: time t >= 0 and dur 0.05-1.0 s inside duration")
     for tr in _listed(plan, "transitions", errs):
-        if not (isinstance(tr, dict) and _one_of(tr.get("kind"), TRANSITIONS) and _num(tr.get("t")) and _num(tr.get("dur")) and 0.05 <= tr["dur"] <= 1.0):
+        if not (isinstance(tr, dict) and _one_of(tr.get("kind"), TRANSITIONS) and _num(tr.get("t")) and _num(tr.get("dur")) and 0.05 <= tr["dur"] <= 1.0 and _num(tr.get("dir", 1))):
             errs.append(f"transition {tr}: kind in {sorted(TRANSITIONS)}, time t and dur 0.05-1.0 s")
+    if not _camera_ok(plan.get("camera", {})):
+        errs.append(f"camera: overscan and zoom above 0; zoom, panx and pany as [time, value] with an optional easing ({', '.join(EASE)}); shake with t, amp and decay from 0 on")
+    look = plan.get("grade") or {}
+    if not isinstance(look, dict) or not all(_num(look.get(k, 1.0)) for k in ("contrast", "saturation", "warmth")):
+        errs.append("grade: contrast, saturation and warmth must be numbers")
+    if not all(isinstance(note, str) for note in _listed(plan, "warnings", errs)):
+        errs.append("warnings must be a list of sentences")
     size = plan.get("size")
-    if isinstance(size, list) and len(size) == 2 and all(_num(v) and v > 0 for v in size):
+    if isinstance(size, list) and len(size) == 2 and all(_num(v) and isinstance(v, int) and v > 0 and v % 2 == 0 for v in size):
         w, h = size
     else:
-        errs.append("size must be [width, height] in pixels")
+        errs.append("size must be [width, height] in whole, even pixels")
         w = h = 0
     qa = plan.get("qa") if isinstance(plan.get("qa"), dict) else {}
     rows = qa.get("face_rows")
@@ -537,7 +623,8 @@ def validate_plan(plan: dict, n_frames: int, n_words: int) -> list[str]:
 
 
 def _num(v: object) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
+    """A number that can be a time, a size or a place. NaN, infinity and numbers with hundreds of digits are not."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and -1e9 < v < 1e9
 
 
 def _one_of(v: object, pool) -> bool:
@@ -734,142 +821,156 @@ def concurrency(elements: list[dict], fps: float, n_frames: int) -> tuple[int, f
     return best
 
 
-def _text_ok(text: dict | None) -> bool:
-    if not text:
-        return False
-    return text.get("min_px") is None or text["min_px"] >= text["required_px"]
+def why_failed(rec: dict, name: str) -> list[str]:
+    """Why a check failed and what to change, in plain sentences."""
+    qa, text, flash = rec.get("qa") or {}, rec.get("text") or {}, rec.get("flash_screen") or {}
+    if name == "plan_valid":
+        return rec.get("plan_errors") or ["the plan was not checked"]
+    if name == "frames_match":
+        return [f"the video has {rec.get('frames_in_file')} frames instead of {rec.get('frames_expected')}. Build it again and check that the disk is not full"]
+    if name == "sync_ok":
+        late = [f"{r.get('id')} comes {abs(r.get('offset_ms') or 0)} ms {'after' if (r.get('offset_ms') or 0) > 0 else 'before'} its word" for r in rec["sync"] if not r["ok"]]
+        return [f"{'; '.join(late)}. Allowed is {int(LEAD_MAX_S * 1000)} ms before to {LAG_MAX_FRAMES} frame after. Change t_in of these elements"]
+    if name == "face_clear":
+        return [
+            f"graphics cover {'the speaker' if side == '' else 'another face'} in {qa[key]} frames. Move them away from the face or put them on the back layer"
+            for side, key in (("", "face_covered_frames_over_2pct"), ("s", "faces_covered_frames_over_2pct"))
+            if qa.get(key)
+        ] or ["it is not known whether graphics cover a face"]
+    if name == "inside_safe":
+        return [f"graphics reach out of the safe area in {qa.get('frames_with_graphics_outside_safe', 'some')} frames, where the app or the screen edge can hide them. Move them inwards or make them smaller"]
+    if name == "loudness_in_band":
+        if rec.get("loudness_lufs") is None:
+            return ["the video has no sound that can be measured. If it is meant to be silent, build it with --allow-silent"]
+        return [f"the sound has {rec['loudness_lufs']} LUFS and a true peak of {rec.get('true_peak_dbtp')} dBTP. Allowed is -16 to -12 LUFS and at most {TRUE_PEAK_MAX} dBTP. Check the sound of the clip and the gain of the effects"]
+    if name == "no_black_or_freeze":
+        return [f"the picture is black or frozen {rec['black_or_freeze_events']} times. Cut these parts out of the clip, or list black that is wanted under \"black\" in the plan"]
+    if name == "no_flash_hazard":
+        if flash.get("verdict") == "FAIL":
+            return ["the picture flashes in a way that can cause seizures. Take out or soften flashes and fast cuts between dark and bright"]
+        return [f"the flashing check gave no result ({flash.get('error') or flash.get('verdict')}), so the video counts as not safe"]
+    if name == "speech_dominant":
+        if rec.get("has_speech") is not True:
+            return [f"there are {rec.get('n_words')} spoken words but the clip has no sound. Prepare the clip again from a file with sound"]
+        if rec.get("speech_minus_sfx_lu") is None:
+            return ["the loudness of the speech could not be measured, probably because the clip is too quiet or too short"]
+        return [f"speech is {rec['speech_minus_sfx_lu']} LU louder than effects and music, and {SPEECH_OVER_SFX_MIN_LU:g} are needed. Lower the gain of the effects or leave the music out"]
+    if name == "no_black_edges":
+        return [f"the camera move shows the edge of the picture in {rec['camera_edge_frames']} frames. Raise overscan under \"camera\" in the plan, or move and shake less"]
+    if name == "uncluttered":
+        out = []
+        if (rec.get("max_concurrent_graphics") or 0) > MAX_CONCURRENT:
+            busy = rec.get("busiest") or {}
+            out.append(f"{rec['max_concurrent_graphics']} graphics are visible at once ({', '.join(busy.get('ids') or []) or 'see the plan'} at {busy.get('t')} s). Allowed are {MAX_CONCURRENT}. Let some of them end earlier")
+        return out + [f"{c['ids'][0]} and {c['ids'][1]} cover each other at {c['t']} s. End one before the other starts, or move one" for c in rec.get("covering") or []]
+    out = []
+    if text.get("min_px") is not None and text["min_px"] < text["required_px"]:
+        out.append(f"{text.get('smallest_id', 'a text')} is {text['min_px']:g} px high, at least {text['required_px']:g} px can be read on a phone. Give it a larger size")
+    return out + [f"{c['id']}: the text \"{c['text']}\" is cut off at {c['t']} s. Shorten it, or make the element smaller or move it inwards" for c in text.get("clipped") or []]
 
 
 def gates(rec: dict, *, allow_silent: bool | None = None) -> dict:
-    qa = rec.get("qa", {})
+    """The twelve checks. A check without a measurement is NOT_RUN and counts as not passed."""
+    qa = rec.get("qa") or {}
     fl = rec.get("flash_screen") or {}
-    txt = rec.get("text")
+    txt = rec.get("text") or {}
     sync = rec.get("sync")
     speech_applicable = rec.get("has_speech") is not False
     eff_allow_silent = bool(rec.get("allow_silent")) if allow_silent is None else bool(allow_silent)
     silent_allowed = eff_allow_silent and rec.get("loudness_mode") == "silent_no_audio"
 
-    g = {
-        "plan_valid": rec.get("plan_errors") == [],
-        "frames_match": isinstance(rec.get("frames_expected"), int)
-        and rec["frames_expected"] > 0
-        and rec.get("frames_in_file") == rec["frames_expected"],
-        "sync_ok": isinstance(sync, list) and all(r["ok"] for r in sync),
-        "face_clear": qa.get("face_covered_frames_over_2pct", 1) == 0
-        and (not qa.get("faces_measured") or qa.get("faces_covered_frames_over_2pct", 1) == 0),
-        "inside_safe": qa.get("graphics_px_outside_safe_max", 1) == 0,
-        "loudness_in_band": True
-        if silent_allowed
-        else (
-            rec.get("loudness_lufs") is not None
-            and -16.0 <= rec["loudness_lufs"] <= -12.0
-            and rec.get("true_peak_dbtp") is not None
-            and rec["true_peak_dbtp"] <= TRUE_PEAK_MAX
-        ),
-        "no_black_or_freeze": rec.get("black_or_freeze_events", 1) == 0,
-        "no_flash_hazard": fl.get("verdict") == "PASS",
-        "speech_dominant": rec.get("n_words") == 0
-        if not speech_applicable
-        else rec.get("has_speech") is True and (rec.get("speech_minus_sfx_lu") or -99.0) >= SPEECH_OVER_SFX_MIN_LU,
-        "no_black_edges": rec.get("camera_edge_frames") == 0,
-        "uncluttered": rec.get("max_concurrent_graphics") is not None and rec["max_concurrent_graphics"] <= MAX_CONCURRENT,
-        "text_readable": _text_ok(txt),
-    }
+    def known(where: dict, *names: str) -> bool:
+        return all(where.get(n) is not None for n in names)
 
-    details = {
-        "plan_valid": {
-            "status": "PASS" if g["plan_valid"] else "FAIL",
-            "applicable": True,
-            "measured": len(rec.get("plan_errors") or []),
-            "threshold": "0 plan/approval/asset errors",
-        },
-        "frames_match": {
-            "status": "PASS" if g["frames_match"] else "FAIL",
-            "applicable": True,
-            "measured": {"expected": rec.get("frames_expected"), "actual": rec.get("frames_in_file")},
-            "threshold": "frames_in_file == frames_expected > 0",
-        },
-        "sync_ok": {
-            "status": "PASS" if g["sync_ok"] else "FAIL",
-            "applicable": True,
-            "measured": [r.get("offset_ms") for r in sync] if isinstance(sync, list) else None,
-            "threshold": f"-{int(LEAD_MAX_S * 1000)}ms .. +{LAG_MAX_FRAMES} frame",
-        },
-        "face_clear": {
-            "status": "PASS" if g["face_clear"] else "FAIL",
-            "applicable": True,
-            "measured": {
+    # name: (was it measured, is it good, what was measured, what is allowed)
+    checks: dict[str, tuple[bool, bool, object, str]] = {
+        "plan_valid": (True, rec.get("plan_errors") == [], len(rec.get("plan_errors") or []), "0 plan/approval/asset errors"),
+        "frames_match": (
+            known(rec, "frames_in_file"),
+            isinstance(rec.get("frames_expected"), int) and rec["frames_expected"] > 0 and rec.get("frames_in_file") == rec["frames_expected"],
+            {"expected": rec.get("frames_expected"), "actual": rec.get("frames_in_file")},
+            "frames_in_file == frames_expected > 0",
+        ),
+        "sync_ok": (
+            isinstance(sync, list),
+            all(r["ok"] for r in sync or []),
+            [r.get("offset_ms") for r in sync] if isinstance(sync, list) else None,
+            f"-{int(LEAD_MAX_S * 1000)}ms .. +{LAG_MAX_FRAMES} frame",
+        ),
+        "face_clear": (
+            known(qa, "face_covered_frames_over_2pct"),
+            qa.get("face_covered_frames_over_2pct") == 0 and (not qa.get("faces_measured") or qa.get("faces_covered_frames_over_2pct", 1) == 0),
+            {
                 "speaker_over_2pct": qa.get("face_covered_frames_over_2pct"),
                 "faces_measured": qa.get("faces_measured"),
                 "bystander_over_2pct": qa.get("faces_covered_frames_over_2pct"),
             },
-            "threshold": "<= 2% overlap across all face frames",
-        },
-        "inside_safe": {
-            "status": "PASS" if g["inside_safe"] else "FAIL",
-            "applicable": True,
-            "measured": qa.get("graphics_px_outside_safe_max"),
-            "threshold": "0 opaque pixels outside aspect safe rect",
-        },
-        "loudness_in_band": {
-            "status": "SKIPPED" if silent_allowed else ("PASS" if g["loudness_in_band"] else "FAIL"),
-            "applicable": not silent_allowed,
-            "measured": {"lufs": rec.get("loudness_lufs"), "true_peak_dbtp": rec.get("true_peak_dbtp")},
-            "threshold": "skipped (--allow-silent)" if silent_allowed else f"-16.0..-12.0 LUFS and <= {TRUE_PEAK_MAX} dBTP",
-        },
-        "no_black_or_freeze": {
-            "status": "PASS" if g["no_black_or_freeze"] else "FAIL",
-            "applicable": True,
-            "measured": rec.get("black_or_freeze_events"),
-            "threshold": "0 unplanned black or freeze events",
-        },
-        "no_flash_hazard": {
-            "status": "PASS" if g["no_flash_hazard"] else "FAIL",
-            "applicable": True,
-            "measured": fl.get("verdict"),
-            "threshold": "BT.1702-3 / WCAG 2.2 SC 2.3.1 screening PASS",
-        },
-        "speech_dominant": {
-            "status": "PASS" if g["speech_dominant"] else "FAIL",
-            "applicable": speech_applicable,
-            "measured": rec.get("speech_minus_sfx_lu") if speech_applicable else rec.get("n_words"),
-            "threshold": f">= +{SPEECH_OVER_SFX_MIN_LU} LU over SFX+music (or n_words==0 when silent)",
-        },
-        "no_black_edges": {
-            "status": "PASS" if g["no_black_edges"] else "FAIL",
-            "applicable": True,
-            "measured": rec.get("camera_edge_frames"),
-            "threshold": "0 frames showing affine overscan border",
-        },
-        "uncluttered": {
-            "status": "PASS" if g["uncluttered"] else "FAIL",
-            "applicable": True,
-            "measured": rec.get("max_concurrent_graphics"),
-            "threshold": f"<= {MAX_CONCURRENT} concurrent overlays",
-        },
-        "text_readable": {
-            "status": "PASS" if g["text_readable"] else "FAIL",
-            "applicable": True,
-            "measured": txt.get("min_px") if isinstance(txt, dict) else None,
-            "threshold": f">= {txt.get('required_px')} px on short edge" if isinstance(txt, dict) else ">= 30 px at 1080p",
-        },
+            "<= 2% overlap across all face frames",
+        ),
+        "inside_safe": (
+            known(qa, "graphics_px_outside_safe_max"),
+            qa.get("graphics_px_outside_safe_max") == 0,
+            qa.get("graphics_px_outside_safe_max"),
+            "0 opaque pixels outside aspect safe rect",
+        ),
+        "loudness_in_band": (
+            "loudness_lufs" in rec,  # None is a result: there is no sound
+            silent_allowed or (known(rec, "loudness_lufs", "true_peak_dbtp") and -16.0 <= rec["loudness_lufs"] <= -12.0 and rec["true_peak_dbtp"] <= TRUE_PEAK_MAX),
+            {"lufs": rec.get("loudness_lufs"), "true_peak_dbtp": rec.get("true_peak_dbtp")},
+            "skipped (--allow-silent)" if silent_allowed else f"-16.0..-12.0 LUFS and <= {TRUE_PEAK_MAX} dBTP",
+        ),
+        "no_black_or_freeze": (known(rec, "black_or_freeze_events"), rec.get("black_or_freeze_events") == 0, rec.get("black_or_freeze_events"), "0 unplanned black or freeze events"),
+        "no_flash_hazard": (known(fl, "verdict"), fl.get("verdict") == "PASS", fl.get("verdict"), "BT.1702-3 / WCAG 2.2 SC 2.3.1 screening PASS"),
+        "speech_dominant": (
+            known(rec, "has_speech") and (not speech_applicable or "speech_minus_sfx_lu" in rec),
+            (rec.get("speech_minus_sfx_lu") or -99.0) >= SPEECH_OVER_SFX_MIN_LU if speech_applicable else rec.get("n_words") == 0,
+            rec.get("speech_minus_sfx_lu") if speech_applicable else rec.get("n_words"),
+            f">= +{SPEECH_OVER_SFX_MIN_LU} LU over SFX+music (or n_words==0 when silent)",
+        ),
+        "no_black_edges": (known(rec, "camera_edge_frames"), rec.get("camera_edge_frames") == 0, rec.get("camera_edge_frames"), "0 frames showing affine overscan border"),
+        "uncluttered": (
+            known(rec, "max_concurrent_graphics"),
+            (rec.get("max_concurrent_graphics") or 0) <= MAX_CONCURRENT and not rec.get("covering"),
+            rec.get("max_concurrent_graphics"),
+            f"<= {MAX_CONCURRENT} concurrent overlays, no two panels over each other",
+        ),
+        "text_readable": (
+            bool(txt),
+            (txt.get("min_px") is None or txt["min_px"] >= txt["required_px"]) and not txt.get("clipped"),
+            txt.get("min_px"),
+            f">= {txt.get('required_px')} px on short edge and no text cut off" if txt else ">= 30 px at 1080p",
+        ),
     }
-
-    warnings = [w for w in (rec.get("warnings") or []) if not w.startswith(("face_clear:", "loudness_in_band:"))]
-    if not qa.get("faces_measured"):
-        warnings.append("face_clear: faces not measured; passer-by check did not run")
-    elif qa.get("faces_found") == 0:
-        warnings.append("face_clear: face detector found no face; treat as unmeasured")
-    if silent_allowed:
-        warnings.append("loudness_in_band: skipped under allow_silent (no audio stream)")
-    gate_map = {k: "PASS" if v else "FAIL" for k, v in g.items()}
+    gate_map = {name: ("PASS" if good else "FAIL") if measured else "NOT_RUN" for name, (measured, good, _, _) in checks.items()}
     if silent_allowed:
         gate_map["loudness_in_band"] = "SKIPPED"
-    ok_status = "OFFLINE_VERIFIED_WITH_SKIPS" if silent_allowed else "OFFLINE_VERIFIED"
+    applicable = {"speech_dominant": speech_applicable, "loudness_in_band": not silent_allowed}
+    details = {
+        name: {"status": gate_map[name], "applicable": applicable.get(name, True), "measured": measured, "threshold": allowed}
+        for name, (_, _, measured, allowed) in checks.items()
+    }
+
+    reasons = [f"{name}: {why}" for name, status in gate_map.items() if status == "FAIL" for why in why_failed(rec, name)]
+    not_run = [name for name, status in gate_map.items() if status == "NOT_RUN"]
+    if not_run and gate_map["plan_valid"] == "FAIL":
+        reasons.append("The other checks did not run, because no video was made.")
+    else:
+        reasons += [f"{name}: this check did not run, so it does not count as passed. Build the video again" for name in not_run]
+
+    warnings = [w for w in (rec.get("warnings") or []) if not w.startswith(("face_clear:", "loudness_in_band:"))]
+    if gate_map["face_clear"] != "NOT_RUN":
+        if not qa.get("faces_measured"):
+            warnings.append("face_clear: faces not measured; passer-by check did not run")
+        elif qa.get("faces_found") == 0:
+            warnings.append("face_clear: face detector found no face; treat as unmeasured")
+    if silent_allowed:
+        warnings.append("loudness_in_band: skipped under allow_silent (no audio stream)")
+    passed = set(gate_map.values()) <= {"PASS", "SKIPPED"}
     return {
         "gates": gate_map,
         "gate_details": details,
         "verification_scope": "offline_automated",
-        "status": ok_status if all(g.values()) else "FAIL",
+        "status": ("OFFLINE_VERIFIED_WITH_SKIPS" if silent_allowed else "OFFLINE_VERIFIED") if passed else "FAIL",
+        "reasons": reasons,
         "warnings": warnings,
     }

@@ -3,7 +3,7 @@
 Generated deterministically from `atlas/techniques.json` (`227` techniques across `8` families).
 Use `eyecanndy atlas show <id>` for exact definitions, full shooting/editing notes, source URLs, and copy-paste recipes, or `eyecanndy effect apply <id>` for any row marked `ffmpeg:*`.
 
-**Summary:** 227 entries | 83 FFmpeg routes | 160 Web CSS/SVG mechanisms | 37 Kinetik mappings | 59 safety risk notes.
+**Summary:** 227 entries | 83 FFmpeg routes | 160 Web CSS/SVG mechanisms | 37 Kinetik mappings | 64 safety risk notes.
 
 ## VFX/compositing (40)
 
@@ -17,9 +17,9 @@ Use `eyecanndy atlas show <id>` for exact definitions, full shooting/editing not
 | slit-scan | Slit-scan | none | ffmpeg:single | Canvas drawing of an image column by column with per-column time offsets from… | yes |
 | kaleidoscope | Kaleidoscope | none | ffmpeg:single | Rotated mirrored copies of an image (scale(-1,1)) arranged around a centre; r… | yes |
 | droste | Droste Effect | loop | ffmpeg:single | Nested copies of a frame element, each scaled by the same factor. | yes |
-| photogrammetry | Photogrammetry | none | - | A WebGL viewer of the scan whose camera follows scroll (heavier than Kinetik'… | - |
+| photogrammetry | Photogrammetry | none | - | A WebGL viewer of the scan whose camera follows scroll; it needs a 3D library… | - |
 | scale-shift | Scale Shift | hook | - | One element scales out of proportion with its siblings on scroll. | - |
-| levitation | Levitation | hook | - | A gentle up-and-down float (translateY loop) with a shadow that scales. | - |
+| levitation | Levitation | hook | - | A gentle up-and-down float (translateY loop) with a shadow that scales. | yes |
 | void | Void | none | - | A plain full-bleed background behind a single element. | - |
 | floating-ui | Floating UI | none | - | Real DOM cards that animate in with stagger as the section enters. [kinetik:stagger] | - |
 | digital-gesture | Digital Gesture | transition | - | The page responds to real swipe or drag gestures with the same motion. [kinetik:magnetic] | - |
@@ -30,7 +30,7 @@ Use `eyecanndy atlas show <id>` for exact definitions, full shooting/editing not
 | distortion | Distortion | none | ffmpeg:single | SVG feTurbulence + feDisplacementMap whose scale follows pointer or scroll ve… | yes |
 | mixed-media | Mixed Media | none | - | Photos with hand-drawn SVG strokes that draw in on scroll. [kinetik:draw] | - |
 | animation-2d | 2D Animation | none | - | SVG/CSS animated illustrations; line drawing via stroke-dashoffset. [kinetik:draw] | - |
-| animation-3d | 3D Animation | none | - | WebGL scene (outside Kinetik's no-dependency rule) or pre-rendered sequence s… | - |
+| animation-3d | 3D Animation | none | - | A WebGL scene, which needs a 3D library such as Three.js, or a pre-rendered s… | - |
 | painterly | Painterly Animation | none | - | Paper and stroke textures layered over images with a slow reveal. | - |
 | scribble | Scribble / Doodle | none | - | SVG strokes that draw in on scroll (stroke-dashoffset) with a slight jitter. [kinetik:draw] | - |
 | rotoscope | Rotoscope | none | - | Frame-by-frame traced animation is footage; nothing to drive with input beyon… | - |
@@ -70,14 +70,14 @@ Use `eyecanndy atlas show <id>` for exact definitions, full shooting/editing not
 | camera-roll | Camera Roll | transition | ffmpeg:single | Scroll velocity drives a rotateZ of the section that eases back to 0 at rest. | yes |
 | handheld | Handheld | none | ffmpeg:single | Shake with no input drive costs attention and triggers vestibular discomfort;… | yes |
 | steadicam | Steadicam | none | - | Same as tracking: sticky subject over smoothly scrolling environment layers. [kinetik:parallax] | - |
-| crane | Crane / Technocrane | payoff | - | Scroll drives combined translateY and scale on a layered scene (rise plus pul… [kinetik:parallax] | - |
+| crane | Crane / Technocrane | payoff | - | Scroll drives combined translateY and scale on a layered scene (rise plus pul… [kinetik:parallax] | yes |
 | snorricam | Snorricam | none | - | Subject image stays fixed while pointer or scroll rotates and shifts the back… | yes |
-| rig-mount | Rig-Mounted Camera | none | - | Foreground object fixed (position: sticky) while the backdrop translates or r… | - |
+| rig-mount | Rig-Mounted Camera | none | - | Foreground object fixed (position: sticky) while the backdrop translates or r… | yes |
 | locked-on | Locked-On (Tracked) | none | - | Pointer moves the background while the subject stays at the cursor or centre … | yes |
 | static-shot | Static Shot | none | - | No motion: the honest web version is a still, well-composed section. | - |
 | bolt-cam | Bolt Cam | hook | - | The look depends on real high-speed footage; a DOM imitation reads as an ordi… | yes |
 | fpv-drone | FPV Drone | hook | - | Scroll drives a forward scale-through of nested layers, each layer passing th… | yes |
-| aerial | Aerial | none | - | Scroll-scrubbed aerial video or image sequence (frame index from scroll). | - |
+| aerial | Aerial | none | - | Scroll-scrubbed aerial video or image sequence (frame index from scroll). | yes |
 | hyperlapse | Hyperlapse | transition | ffmpeg:single | Scroll position picks the frame of an image sequence (scroll-scrubbed frames). | yes |
 | wandering | Wandering Shot | none | - | Scroll moves a viewport across a large canvas of details, pausing (sticky bea… | - |
 | pass-through | Pass Through | transition | - | Scroll scales up an aperture (clip-path) in the foreground until the next sec… | - |
@@ -243,7 +243,7 @@ Use `eyecanndy atlas show <id>` for exact definitions, full shooting/editing not
 | phenakistiscope | Phenakistiscope | loop | - | A circular sprite rotated by an @keyframes transform: rotate(360deg) animatio… | yes |
 | low-key-lighting | Low-Key Lighting | none | ffmpeg:single | A lighting setup on set; a page can only darken media, which is a grade, not … | - |
 | high-key-lighting | High-Key Lighting | none | ffmpeg:single | A lighting setup on set; brightening media in a page is a grade, not this. | - |
-| light-painting | Light Painting | payoff | ffmpeg:single | A canvas that draws the pointer path with additive blending and slowly fading… [kinetik:draw] | - |
+| light-painting | Light Painting | payoff | ffmpeg:single | A canvas that draws the pointer path with additive blending and slowly fading… [kinetik:draw] | yes |
 | three-point-lighting | Three-Point Lighting | none | - | Relies on 3 physical lamps hitting a 3D face and background at distinct angle… | - |
 | rembrandt-lighting | Rembrandt Lighting | none | - | Depends on a physical nose shadow joining the cheek shadow to trap a bright t… | - |
 | butterfly-lighting | Butterfly Lighting | none | - | Created by an overhead lamp casting a symmetrical shadow beneath a physical n… | - |

@@ -1,4 +1,8 @@
-"""Runnable demo: assemble a multi-room real-estate B-roll tour with whip cuts and -14 LUFS synth audio."""
+"""Runnable demo: join two room clips into a property tour with whip transitions and the built-in music.
+
+The listing is passed too. Its text is drawn only in the version with graphics, which needs the
+renderer and `studio_out=`; the result names that text in "warnings".
+"""
 
 from __future__ import annotations
 
@@ -37,7 +41,7 @@ def main() -> int:
         d = Path(tmp)
         listing = init_listing(d / "listing.md")
         listing.write_text(
-            listing.read_text(encoding="utf-8") + "\nHeadline: Urla Terrace Villa\nPrice: $420,000\nArea: 145 m²\nRooms: 3+1\n",
+            listing.read_text(encoding="utf-8") + "Headline: Urla Terrace Villa\nPrice: $420,000\nArea: 145 m²\nRooms: 3+1\n",
             encoding="utf-8",
         )
         clip1 = d / "01_exterior.mp4"
@@ -57,7 +61,8 @@ def main() -> int:
             run_qc=True,
         )
         assert res["qc"]["status"] == "PASS", res
-        print(json.dumps({"duration_s": res["duration_s"], "timeline": res["timeline"], "qc": res["qc"]["status"]}, indent=2))
+        shown = {"duration_s": res["duration_s"], "timeline": res["timeline"], "qc": res["qc"]["status"], "warnings": res["warnings"]}
+        print(json.dumps(shown, indent=2, ensure_ascii=False))
     return 0
 
 

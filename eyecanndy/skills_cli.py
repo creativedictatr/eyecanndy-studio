@@ -1,10 +1,11 @@
-"""Discover, inspect, and install the bundled Eyecanndy Studio agent skills suite."""
+"""List, install and remove the bundled Eyecanndy Studio agent skills."""
 
 from __future__ import annotations
 
 import argparse
 import ctypes
 import errno
+import hashlib
 import json
 import os
 import re
@@ -14,15 +15,22 @@ import sys
 import sysconfig
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 _SKILLS_REL = Path("share") / "eyecanndy-studio" / "skills"
 URL_PREFIX_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
+# Written into every copy: the checksums of its files, so `uninstall` knows its own work and sees later changes.
+MARKER = ".eyecanndy-skill.json"
+_JUNK = {"__pycache__", ".DS_Store"}
 
 
 class SkillsError(ValueError):
-    """Validation or installation error in `eyecanndy skills`."""
+    """Validation or installation error in `eyecanndy skills`. `details` go into the printed JSON."""
+
+    def __init__(self, message: str, **details: Any) -> None:
+        super().__init__(message)
+        self.details = details
 
 
 def skills_root() -> Path:
@@ -55,6 +63,15 @@ def _parse_frontmatter(skill_md: Path) -> dict[str, str]:
     return meta
 
 
+def _entries(folder: Path) -> list[Path]:
+    """Everything in a skill folder except plain folders and the files that programs leave behind."""
+    return sorted(
+        p
+        for p in folder.rglob("*")
+        if (p.is_symlink() or not p.is_dir()) and p.name != MARKER and not _JUNK.intersection(p.relative_to(folder).parts) and p.suffix not in (".pyc", ".pyo")
+    )
+
+
 def list_skills(root: Path | None = None) -> list[dict[str, Any]]:
     """List all bundled skills cleanly with name, description, and bundled files."""
     base = (root or skills_root()).resolve()
@@ -68,11 +85,7 @@ def list_skills(root: Path | None = None) -> list[dict[str, Any]]:
         if not md.is_file():
             continue
         meta = _parse_frontmatter(md)
-        files = sorted(
-            p.relative_to(sub).as_posix()
-            for p in sub.rglob("*")
-            if p.is_file() and "__pycache__" not in p.parts and p.suffix not in (".pyc", ".pyo")
-        )
+        files = sorted(p.relative_to(sub).as_posix() for p in _entries(sub))
         out.append(
             {
                 "name": meta.get("name") or sub.name,
@@ -82,7 +95,7 @@ def list_skills(root: Path | None = None) -> list[dict[str, Any]]:
                 "files": files,
             }
         )
-    order = {"eyecanndy-studio": 0, "eyecanndy-effects": 1, "eyecanndy-realtor": 2}
+    order = {"eyecanndy-studio": 0, "eyecanndy-effects": 1, "eyecanndy-realtor": 2, "eyecanndy-qc": 3}
     out.sort(key=lambda s: (order.get(s["dir"], 99), s["dir"]))
     return out
 
@@ -98,7 +111,10 @@ def _named_targets() -> dict[str, Path]:
 
 
 def resolve_targets(target: str | Path) -> list[Path]:
-    """Resolve a target keyword (agents|claude|codex|antigravity|all) or directory path."""
+    """Resolve a target keyword (agents|claude|codex|antigravity|all) or directory path.
+
+    A folder must look like a path. Otherwise a mistyped name would quietly become a folder.
+    """
     raw = str(target).strip()
     if not raw:
         raise SkillsError("target cannot be empty")
@@ -110,6 +126,8 @@ def resolve_targets(target: str | Path) -> list[Path]:
         return list(named.values())
     if key in named:
         return [named[key]]
+    if raw not in (".", "..", "~") and not {"/", os.sep}.intersection(raw):
+        raise SkillsError(f"unknown target: {raw}. Known targets: {', '.join(named)}, all. For a folder of your own write a path, for example ./{raw}")
     p = Path(raw).expanduser()
     if p.exists() and not p.is_dir():
         raise SkillsError(f"target exists and is not a directory: {_display_path(p)}")
@@ -161,26 +179,63 @@ def _atomic_exchange_linux(a: Path, b: Path) -> bool:
     raise OSError(err, os.strerror(err))
 
 
-def _copy_skill_tree(src: Path, dst: Path, *, force: bool = False) -> None:
+class Place(NamedTuple):
+    """What stands at a destination: "free", "link" or "copy" (both made by this command), or "other" with the reason."""
+
+    kind: str
+    why: str = ""
+
+
+def _checksums(folder: Path) -> dict[str, str]:
+    return {
+        p.relative_to(folder).as_posix(): f"link to {os.readlink(p)}" if p.is_symlink() else hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in _entries(folder)
+    }
+
+
+def _look(dst: Path, src: Path) -> Place:
     if _paths_overlap(src, dst):
-        raise SkillsError(f"destination overlaps bundled skill source: {_display_path(dst)}")
+        return Place("source", "lies in the folder that the skills are installed from")
     if dst.is_symlink():
-        if dst.resolve(strict=False) != src.resolve() and not force:
-            raise SkillsError(f"destination {_display_path(dst)} is a symlink to another target; pass --force to replace")
-    elif dst.exists() and not force:
-        raise SkillsError(f"destination {_display_path(dst)} already exists; pass --force with --copy to replace cleanly")
-    dst.parent.mkdir(parents=True, exist_ok=True)
+        target = dst.resolve(strict=False)
+        # A link that leads nowhere is left over from an installation that was moved or removed.
+        if target == src.resolve() or (not dst.exists() and target.parts[-2:] == ("skills", dst.name)):
+            return Place("link")
+        return Place("other", f"is a link to another folder ({_display_path(target)})")
+    if not dst.exists():
+        return Place("free")
+    if not dst.is_dir():
+        return Place("other", "is a file")
+    try:
+        made = dict(json.loads((dst / MARKER).read_text(encoding="utf-8"))["files"])
+        now = _checksums(dst)
+    except (OSError, ValueError, KeyError, TypeError):
+        return Place("other", "is a folder that this command cannot recognise as its own")
+    changed = sorted(name for name in {*made, *now} if made.get(name) != now.get(name))
+    if changed:
+        return Place("other", f"is a copy that was changed later ({', '.join(changed[:3])}{', ...' if len(changed) > 3 else ''})")
+    return Place("copy")
+
+
+def _blocked(folder: Path) -> str | None:
+    """Why nothing can be put into a folder that perhaps does not exist yet."""
+    there = next(p for p in (folder, *folder.parents) if p.exists() or p.is_symlink())
+    if not there.is_dir():
+        return f"{_display_path(there)} is not a folder"
+    return None if os.access(there, os.W_OK | os.X_OK) else f"{_display_path(there)} cannot be written to"
+
+
+def _copy_skill_tree(src: Path, dst: Path) -> None:
     # Stage into a sibling temporary directory first so any copy failure never destroys dst.
     stage = Path(tempfile.mkdtemp(prefix=f".tmp_stage_{dst.name}_", dir=str(dst.parent)))
     backup: Path | None = None
     try:
-        for item in sorted(src.rglob("*")):
-            if not item.is_file() or "__pycache__" in item.parts or item.suffix in (".pyc", ".pyo"):
-                continue
-            rel = item.relative_to(src)
-            target = stage / rel
+        for item in _entries(src):
+            target = stage / item.relative_to(src)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(item, target)
+        (stage / MARKER).write_text(json.dumps({"made_by": "eyecanndy skills install --copy", "files": _checksums(stage)}, indent=1), encoding="utf-8")
+        shutil.copymode(src, stage)  # a temporary folder is private to this account
         if dst.is_symlink() or dst.exists():
             if not _atomic_exchange_linux(stage, dst):
                 bak_path = Path(tempfile.mkdtemp(prefix=f".tmp_bak_{dst.name}_", dir=str(dst.parent)))
@@ -202,6 +257,30 @@ def _copy_skill_tree(src: Path, dst: Path, *, force: bool = False) -> None:
             _remove_path(stage)
 
 
+def _link_skill_tree(src: Path, dst: Path) -> None:
+    fd, tmp_s = tempfile.mkstemp(prefix=f".tmp_link_{dst.name}_", dir=str(dst.parent))
+    os.close(fd)
+    tmp_link = Path(tmp_s)
+    tmp_link.unlink()
+    try:
+        os.symlink(src, tmp_link, target_is_directory=True)
+        tmp_link.replace(dst)
+    finally:
+        if tmp_link.is_symlink() or tmp_link.exists():
+            tmp_link.unlink()
+
+
+def _select(names: list[str] | None, root: Path | None) -> list[dict[str, Any]]:
+    available = list_skills(root=root)
+    if not available:
+        raise SkillsError(f"no bundled skills found under {_display_path(root or skills_root())}")
+    wanted = {s.strip() for s in names or [] if s.strip()}
+    unknown = sorted(wanted - {s["dir"] for s in available} - {s["name"] for s in available})
+    if unknown:
+        raise SkillsError(f"unknown skill(s): {', '.join(unknown)}. Known skills: {', '.join(s['dir'] for s in available)}")
+    return [s for s in available if not wanted or s["dir"] in wanted or s["name"] in wanted]
+
+
 def install_skills(
     target: str | Path,
     *,
@@ -211,92 +290,108 @@ def install_skills(
     skill_names: list[str] | None = None,
     root: Path | None = None,
 ) -> dict[str, Any]:
-    """Symlink or copy bundled Eyecanndy skills into target AI harness directory(s)."""
-    available = list_skills(root=root)
-    if not available:
-        raise SkillsError(f"no bundled skills found under {_display_path(root or skills_root())}")
-
-    selected = available
-    if skill_names:
-        wanted = {s.strip() for s in skill_names if s.strip()}
-        known = {s["dir"] for s in available} | {s["name"] for s in available}
-        unknown = sorted(wanted - known)
-        if unknown:
-            raise SkillsError(f"unknown skill(s): {', '.join(unknown)}")
-        selected = [s for s in available if s["dir"] in wanted or s["name"] in wanted]
-
-    target_dirs = resolve_targets(target)
+    """Link or copy the bundled skills into the folders of AI tools. Every destination is checked before the first one is written."""
+    selected = _select(skill_names, root)
     mode = "copy" if copy else "symlink"
-    actions: list[dict[str, Any]] = []
+    plan: list[tuple[Path, Path, dict[str, Any]]] = []
+    conflicts: list[dict[str, str]] = []
+    ways: list[str] = []
 
-    for base_dir in target_dirs:
-        if not dry_run:
-            base_dir.mkdir(parents=True, exist_ok=True)
+    for base_dir in resolve_targets(target):
+        if blocked := _blocked(base_dir):
+            conflicts.append({"destination": _display_path(base_dir), "problem": blocked})
+            continue
         for sk in selected:
             src = Path(sk["path"]).resolve()
             dst = base_dir / sk["dir"]
-            if _paths_overlap(src, dst):
-                raise SkillsError(f"destination overlaps bundled skill source: {_display_path(dst)}")
-            if not dry_run:
-                if dst.is_symlink() and dst.resolve(strict=False) != src.resolve() and not force:
-                    raise SkillsError(
-                        f"destination {_display_path(dst)} is a symlink to another target; pass --force to replace"
-                    )
-                if dst.exists() and not dst.is_symlink() and (not copy or not force):
-                    raise SkillsError(
-                        f"destination {_display_path(dst)} already exists; pass --copy --force to replace cleanly"
-                    )
-                if copy:
-                    _copy_skill_tree(src, dst, force=force)
-                else:
-                    fd, tmp_s = tempfile.mkstemp(prefix=f".tmp_link_{dst.name}_", dir=str(dst.parent))
-                    os.close(fd)
-                    tmp_link = Path(tmp_s)
-                    tmp_link.unlink()
-                    try:
-                        os.symlink(src, tmp_link, target_is_directory=True)
-                        tmp_link.replace(dst)
-                    finally:
-                        if tmp_link.is_symlink() or tmp_link.exists():
-                            tmp_link.unlink()
-            actions.append(
-                {
-                    "skill": sk["dir"],
-                    "source": _display_path(src),
-                    "destination": _display_path(dst),
-                    "mode": mode,
-                }
-            )
+            place = _look(dst, src)
+            shown = {"skill": sk["dir"], "source": _display_path(src), "destination": _display_path(dst), "mode": mode}
+            if place.kind == "copy" and not copy:
+                place = Place("other", "is a copy that this command made")
+                ways.append("run `eyecanndy skills uninstall` first, or add --copy")
+            elif place.kind == "other" and not (force and (copy or dst.is_symlink())):
+                ways.append("move it away, or replace it with " + ("--force" if copy or dst.is_symlink() else "--copy --force"))
+            elif place.kind != "source":
+                plan.append((src, dst, {**shown, "result": "already there" if place.kind == "link" and not copy and dst.exists() else "copied" if copy else "linked"}))
+                continue
+            conflicts.append({"destination": shown["destination"], "problem": f"{shown['destination']} {place.why}"})
+
+    if conflicts:
+        way = f". What helps: {'; '.join(dict.fromkeys(ways))}" if ways else ""
+        raise SkillsError(f"nothing was changed: {'; '.join(c['problem'] for c in conflicts)}{way}", conflicts=conflicts)
+
+    done: list[dict[str, Any]] = []
+    for src, dst, shown in plan:
+        if not dry_run and shown["result"] != "already there":
+            try:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                (_copy_skill_tree if copy else _link_skill_tree)(src, dst)
+            except OSError as exc:
+                raise SkillsError(f"stopped at {shown['destination']}: {exc.strerror or exc}. Those before it are in place", installations=done) from exc
+        done.append(shown)
 
     return {
         "status": "DRY_RUN" if dry_run else "INSTALLED",
         "mode": mode,
         "skills": [s["dir"] for s in selected],
-        "count": len(actions),
-        "installations": actions,
+        "count": len(done),
+        "installations": done,
+    }
+
+
+def uninstall_skills(
+    target: str | Path = "all", *, dry_run: bool = False, skill_names: list[str] | None = None, root: Path | None = None
+) -> dict[str, Any]:
+    """Remove the links and unchanged copies that `install_skills` made. Anything else stays and is named in "warnings"."""
+    selected = _select(skill_names, root)
+    removals: list[dict[str, str]] = []
+    warnings: list[str] = []
+    for base_dir in resolve_targets(target):
+        for sk in selected:
+            dst = base_dir / sk["dir"]
+            place = _look(dst, Path(sk["path"]).resolve())
+            shown = _display_path(dst)
+            result = {"free": "not installed", "link": "removed", "copy": "removed"}.get(place.kind, "left alone")
+            if result == "left alone":
+                advice = "" if place.kind == "source" else " Delete it yourself if you do not need it."
+                warnings.append(f"{shown} {place.why}, so it was left there.{advice}")
+            elif result == "removed" and not dry_run:
+                try:
+                    _remove_path(dst)
+                except OSError as exc:
+                    raise SkillsError(f"stopped at {shown}: {exc.strerror or exc}", removals=removals) from exc
+            removals.append({"skill": sk["dir"], "destination": shown, "result": result})
+    return {
+        "status": "DRY_RUN" if dry_run else "UNINSTALLED",
+        "skills": [s["dir"] for s in selected],
+        "count": sum(r["result"] == "removed" for r in removals),
+        "removals": removals,
+        "warnings": warnings,
     }
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="eyecanndy skills", description="List and install bundled Eyecanndy Studio skills.")
+    ap = argparse.ArgumentParser(prog="eyecanndy skills", description="List, install and remove the bundled Eyecanndy Studio skills.")
     sub = ap.add_subparsers(dest="sub", required=True)
 
     ls = sub.add_parser("list", help="list all bundled agent skills")
     ls.add_argument("--json", action="store_true", help="accepted for compatibility (JSON output is always emitted)")
 
     pt = sub.add_parser("path", help="print filesystem path to bundled skills root or named skill")
-    pt.add_argument("name", nargs="?", default=None)
+    pt.add_argument("name", nargs="?", help="one skill (default: the folder of all of them)")
 
-    inst = sub.add_parser("install", help="install all bundled skills via symlink or --copy")
-    inst.add_argument(
-        "--target",
-        required=True,
-        help="agents | claude | codex | antigravity | all | <custom directory path>",
-    )
-    inst.add_argument("--copy", action="store_true", help="copy skill files instead of creating symlinks")
-    inst.add_argument("--force", action="store_true", help="allow replacing existing skill files, directories, or symlinks")
-    inst.add_argument("--dry-run", action="store_true", help="preview installations without touching disk")
-    inst.add_argument("--skill", action="append", default=[], help="install specific skill folder name(s)")
+    places = "agents | claude | codex | antigravity | all | a path such as ./skills"
+    inst = sub.add_parser("install", help="put links to the bundled skills, or copies with --copy, into the folder of an AI tool")
+    inst.add_argument("--target", required=True, help=places)
+    inst.add_argument("--copy", action="store_true", help="copy the files instead of linking to them")
+    inst.add_argument("--force", action="store_true", help="replace a foreign link; with --copy also a file or folder that stands there")
+    inst.add_argument("--dry-run", action="store_true", help="check and show what would be done without writing anything")
+    inst.add_argument("--skill", action="append", default=[], help="only this skill (can be given several times)")
+
+    un = sub.add_parser("uninstall", help="remove the links and unchanged copies that install made, and nothing else")
+    un.add_argument("--target", default="all", help=f"{places} (default: all)")
+    un.add_argument("--dry-run", action="store_true", help="show what would be removed without removing anything")
+    un.add_argument("--skill", action="append", default=[], help="only this skill (can be given several times)")
 
     try:
         args = ap.parse_args(argv)
@@ -330,15 +425,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
-        res = install_skills(
-            args.target,
-            copy=args.copy,
-            force=args.force,
-            dry_run=args.dry_run,
-            skill_names=args.skill or None,
-        )
+        if args.sub == "uninstall":
+            res = uninstall_skills(args.target, dry_run=args.dry_run, skill_names=args.skill)
+        else:
+            res = install_skills(args.target, copy=args.copy, force=args.force, dry_run=args.dry_run, skill_names=args.skill)
     except (SkillsError, OSError) as exc:
-        print(json.dumps({"status": "ERROR", "exit_code": 2, "error": str(exc)}, ensure_ascii=False))
+        print(json.dumps({"status": "ERROR", "exit_code": 2, "error": str(exc), **getattr(exc, "details", {})}, indent=2, ensure_ascii=False))
         return 2
     print(json.dumps(res, indent=2, ensure_ascii=False))
     return 0

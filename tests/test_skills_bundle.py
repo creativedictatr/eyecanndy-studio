@@ -1,18 +1,21 @@
-"""Tests for bundled 3-skill suite, 227-entry catalog coverage, Claude plugin manifests, and skills CLI."""
+"""Tests for the bundled skills, 227-entry catalog coverage, Claude plugin manifests, and skills CLI."""
 
 from __future__ import annotations
 
 import json
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
+
+import pytest
 
 from eyecanndy import __main__ as cli
 from eyecanndy import atlas_bridge, effects, skills_cli
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-EXPECTED_SKILLS = ("eyecanndy-studio", "eyecanndy-effects", "eyecanndy-realtor")
+EXPECTED_SKILLS = ("eyecanndy-studio", "eyecanndy-effects", "eyecanndy-realtor", "eyecanndy-qc")
 
 
 def _frontmatter(skill_md: Path) -> tuple[dict[str, str], str]:
@@ -27,7 +30,7 @@ def _frontmatter(skill_md: Path) -> tuple[dict[str, str], str]:
     return meta, m.group(2)
 
 
-def test_all_three_skills_meet_structure_and_catalog_coverage() -> None:
+def test_every_skill_meets_structure_and_catalog_coverage() -> None:
     listed = skills_cli.list_skills()
     assert tuple(s["dir"] for s in listed) == EXPECTED_SKILLS
 
@@ -92,6 +95,22 @@ def test_all_three_skills_meet_structure_and_catalog_coverage() -> None:
     assert "realtor_3d" in playbook.read_text(encoding="utf-8")
 
 
+def _fenced(skill: str) -> list[str]:
+    text = (REPO_ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+    blocks = re.findall(r"^ *```\w*\n(.*?)^ *```", text, re.DOTALL | re.MULTILINE)
+    return [ln.strip() for b in blocks for ln in b.replace("\\\n", " ").splitlines()]
+
+
+def test_the_skills_never_let_an_agent_approve_for_the_person() -> None:
+    for skill in ("eyecanndy-studio", "eyecanndy-realtor"):
+        text = " ".join((REPO_ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8").split())
+        assert "wait for a clear yes" in text.lower() and "Never approve on your own" in text, skill
+    lines = [ln for skill in EXPECTED_SKILLS for ln in _fenced(skill)]
+    builds = [ln for ln in lines if re.match(r"eyecanndy build\b", ln)]
+    assert builds and all("--require-approval" in ln for ln in builds), "a build without the approval file skips the person"
+    assert not [ln for ln in lines if "--allow-silent" in ln], "a silent video is a choice of the person, not an example to copy"
+
+
 def test_claude_plugin_manifests_valid_and_aligned() -> None:
     mp = REPO_ROOT / ".claude-plugin" / "marketplace.json"
     pj = REPO_ROOT / ".claude-plugin" / "plugin.json"
@@ -102,6 +121,7 @@ def test_claude_plugin_manifests_valid_and_aligned() -> None:
     assert plg["name"] == "eyecanndy-studio"
     assert plg["license"] == "MIT"
     assert plg["version"] == mkt["metadata"]["version"]
+    assert sorted(Path(rel).name for rel in plg["skills"]) == sorted(EXPECTED_SKILLS)
     for rel_skill in plg["skills"]:
         assert (REPO_ROOT / rel_skill / "SKILL.md").is_file()
 
@@ -109,12 +129,12 @@ def test_claude_plugin_manifests_valid_and_aligned() -> None:
 def test_skills_cli_install_copy_and_symlink(tmp_path: Path, capsys) -> None:
     assert cli.main(["skills", "list", "--json"]) == 0
     ls_out = json.loads(capsys.readouterr().out)
-    assert ls_out["count"] == 3
+    assert ls_out["count"] == len(EXPECTED_SKILLS)
 
     copy_dir = tmp_path / "copied_skills"
     assert cli.main(["skills", "install", "--target", str(copy_dir), "--copy"]) == 0
     cp_out = json.loads(capsys.readouterr().out)
-    assert cp_out["status"] == "INSTALLED" and cp_out["count"] == 3
+    assert cp_out["status"] == "INSTALLED" and cp_out["count"] == len(EXPECTED_SKILLS)
     for sk in EXPECTED_SKILLS:
         assert (copy_dir / sk / "SKILL.md").is_file()
     assert (copy_dir / "eyecanndy-effects" / "references" / "catalog.md").is_file()
@@ -265,3 +285,183 @@ def test_skills_cli_idempotent_force_overlap_and_display_paths(tmp_path: Path, c
     assert cli.main(["skills", "install", "--target", str(fake_home_file)]) == 2
     err_payload = json.loads(capsys.readouterr().out)
     assert str(tmp_path) not in err_payload["error"] and "~/blocked_skill_target" in err_payload["error"]
+
+
+# --- check first, report each place, take back only our own ---------------------
+
+PLACES = (".agents/skills", ".claude/skills", ".codex/skills", ".gemini/antigravity-cli/skills")
+
+
+@pytest.fixture
+def home(tmp_path: Path, monkeypatch) -> Path:
+    folder = tmp_path / "home"
+    folder.mkdir()
+    monkeypatch.setenv("HOME", str(folder))
+    monkeypatch.chdir(folder)
+    return folder
+
+
+def _skills(capsys, *argv: str) -> tuple[int, dict]:
+    code = cli.main(["skills", *argv])
+    return code, json.loads(capsys.readouterr().out)
+
+
+def _tree(folder: Path) -> list[str]:
+    return sorted(f"{p.relative_to(folder)} -> {os.readlink(p)}" if p.is_symlink() else str(p.relative_to(folder)) for p in folder.rglob("*"))
+
+
+@pytest.mark.parametrize("dry", [[], ["--dry-run"]])
+def test_install_checks_every_place_before_it_writes_anywhere(home: Path, capsys, dry: list[str]) -> None:
+    own_folder = home / ".codex/skills/eyecanndy-effects"
+    own_folder.mkdir(parents=True)
+    (own_folder / "notes.md").write_text("mine", encoding="utf-8")
+    elsewhere = home / "fork"
+    elsewhere.mkdir()
+    (home / ".gemini/antigravity-cli/skills").mkdir(parents=True)
+    (home / ".gemini/antigravity-cli/skills/eyecanndy-studio").symlink_to(elsewhere)
+    before = _tree(home)
+
+    code, got = _skills(capsys, "install", "--target", "all", *dry)
+    assert code == 2 and got["status"] == "ERROR"
+    assert _tree(home) == before, "seven links were written before the conflict was seen"
+    assert "~/.codex/skills/eyecanndy-effects" in got["error"] and "~/.gemini/antigravity-cli/skills/eyecanndy-studio" in got["error"]
+    assert "nothing was changed" in got["error"].lower()
+    assert [c["destination"] for c in got["conflicts"]] == ["~/.codex/skills/eyecanndy-effects", "~/.gemini/antigravity-cli/skills/eyecanndy-studio"]
+
+
+def test_install_does_not_start_when_a_place_cannot_be_a_folder(home: Path, capsys) -> None:
+    (home / ".codex").write_text("a file", encoding="utf-8")
+    code, got = _skills(capsys, "install", "--target", "all")
+    assert code == 2 and "~/.codex is not a folder" in got["error"]
+    assert _tree(home) == [".codex"]
+
+
+def test_install_reports_each_place(home: Path, capsys) -> None:
+    code, got = _skills(capsys, "install", "--target", "all")
+    assert code == 0 and got["count"] == 16
+    assert [i["result"] for i in got["installations"]] == ["linked"] * 16
+    assert {i["destination"] for i in got["installations"]} == {f"~/{place}/{skill}" for place in PLACES for skill in EXPECTED_SKILLS}
+    (home / ".codex/skills/eyecanndy-studio").unlink()
+    code, got = _skills(capsys, "install", "--target", "all")
+    assert code == 0
+    assert {i["destination"] for i in got["installations"] if i["result"] == "linked"} == {"~/.codex/skills/eyecanndy-studio"}
+    assert sum(i["result"] == "already there" for i in got["installations"]) == 15
+
+
+def test_a_disk_error_half_way_names_what_is_already_in_place(home: Path, capsys, monkeypatch) -> None:
+    real, calls = os.symlink, []
+
+    def third_fails(*args, **kwargs):
+        calls.append(args)
+        if len(calls) == 3:
+            raise OSError(28, "No space left on device")
+        real(*args, **kwargs)
+
+    monkeypatch.setattr(skills_cli.os, "symlink", third_fails)
+    code, got = _skills(capsys, "install", "--target", "claude")
+    assert code == 2 and "No space left on device" in got["error"] and "~/.claude/skills/eyecanndy-realtor" in got["error"]
+    assert [i["destination"] for i in got["installations"]] == ["~/.claude/skills/eyecanndy-studio", "~/.claude/skills/eyecanndy-effects"]
+
+
+@pytest.mark.parametrize("word", ["cursor", "clade", ".claude"])
+@pytest.mark.parametrize("action", ["install", "uninstall"])
+def test_an_unknown_target_name_lists_the_known_ones(home: Path, capsys, action: str, word: str) -> None:
+    code, got = _skills(capsys, action, "--target", word)
+    assert code == 2 and _tree(home) == []
+    for known in ("agents", "claude", "codex", "antigravity", "all", f"./{word}"):
+        assert known in got["error"]
+
+
+def test_a_folder_of_ones_own_is_written_as_a_path(home: Path, capsys) -> None:
+    assert _skills(capsys, "install", "--target", "./cursor")[0] == 0
+    assert (home / "cursor/eyecanndy-studio").is_symlink()
+    assert _skills(capsys, "install", "--target", "~/.cursor/skills")[0] == 0
+    assert (home / ".cursor/skills/eyecanndy-studio").is_symlink()
+
+
+def test_uninstall_takes_back_links_and_copies_and_nothing_else(home: Path, capsys) -> None:
+    _skills(capsys, "install", "--target", "agents")
+    _skills(capsys, "install", "--target", "claude", "--copy")
+    other = home / ".claude/skills/another-skill"
+    other.mkdir()
+    changed = home / ".claude/skills/eyecanndy-effects/SKILL.md"
+    changed.write_text(changed.read_text(encoding="utf-8") + "\nmy own rule\n", encoding="utf-8")
+    mine = home / ".codex/skills/eyecanndy-studio"
+    mine.mkdir(parents=True)
+    (mine / "SKILL.md").write_text((REPO_ROOT / "skills/eyecanndy-studio/SKILL.md").read_text(encoding="utf-8"), encoding="utf-8")
+    fork = home / "fork/skills/eyecanndy-realtor"
+    fork.mkdir(parents=True)
+    (home / ".codex/skills/eyecanndy-realtor").symlink_to(fork)
+    gone = home / ".codex/skills/eyecanndy-effects"
+    gone.symlink_to(home / "removed-venv/share/eyecanndy-studio/skills/eyecanndy-effects")
+
+    before = _tree(home)
+    code, got = _skills(capsys, "uninstall", "--dry-run")
+    assert code == 0 and got["status"] == "DRY_RUN" and got["count"] == 8 and _tree(home) == before
+
+    code, got = _skills(capsys, "uninstall")
+    assert code == 0 and got["status"] == "UNINSTALLED" and got["count"] == 8
+    by_place = {r["destination"]: r["result"] for r in got["removals"]}
+    assert [by_place[f"~/.agents/skills/{s}"] for s in EXPECTED_SKILLS] == ["removed"] * 4
+    assert by_place["~/.claude/skills/eyecanndy-studio"] == "removed"
+    assert by_place["~/.claude/skills/eyecanndy-effects"] == "left alone"
+    assert by_place["~/.codex/skills/eyecanndy-effects"] == "removed", "a link into a removed installation leads nowhere"
+    assert by_place["~/.codex/skills/eyecanndy-studio"] == by_place["~/.codex/skills/eyecanndy-realtor"] == "left alone"
+    assert by_place["~/.gemini/antigravity-cli/skills/eyecanndy-studio"] == "not installed"
+    assert changed.is_file() and other.is_dir() and (mine / "SKILL.md").is_file() and fork.is_dir()
+    assert (home / ".codex/skills/eyecanndy-realtor").is_symlink()
+    assert not (home / ".agents/skills/eyecanndy-studio").exists() and not gone.is_symlink()
+    assert (REPO_ROOT / "skills/eyecanndy-studio/SKILL.md").is_file()
+    assert any("~/.claude/skills/eyecanndy-effects" in w and "SKILL.md" in w for w in got["warnings"])
+    assert len(got["warnings"]) == 3
+
+
+def test_uninstall_never_touches_the_bundled_skills_themselves(home: Path, capsys, tmp_path: Path, monkeypatch) -> None:
+    bundled = tmp_path / "copy/skills"
+    shutil.copytree(REPO_ROOT / "skills", bundled)
+    monkeypatch.setattr(skills_cli, "skills_root", lambda: bundled.resolve())
+    (home / ".claude").mkdir()
+    (home / ".claude/skills").symlink_to(bundled)
+    code, got = _skills(capsys, "uninstall", "--target", "claude")
+    assert code == 0 and got["count"] == 0
+    assert len(got["warnings"]) == len(EXPECTED_SKILLS) and not any("Delete it" in w for w in got["warnings"]), "deleting these would break the program"
+    assert sorted(p.name for p in bundled.iterdir()) == sorted(EXPECTED_SKILLS)
+    assert all((bundled / s / "SKILL.md").is_file() for s in EXPECTED_SKILLS)
+
+
+@pytest.mark.parametrize("mark", ["", "[]", '{"files": ["SKILL.md"]}', '{"files": null}'])
+def test_a_folder_with_a_broken_mark_is_left_alone(home: Path, capsys, mark: str) -> None:
+    folder = home / ".claude/skills/eyecanndy-studio"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text("mine", encoding="utf-8")
+    (folder / skills_cli.MARKER).write_text(mark, encoding="utf-8")
+    code, got = _skills(capsys, "uninstall", "--target", "claude")
+    assert code == 0 and got["count"] == 0 and len(got["warnings"]) == 1
+    assert (folder / "SKILL.md").read_text(encoding="utf-8") == "mine"
+
+
+def test_an_unknown_skill_name_lists_the_known_ones(home: Path, capsys) -> None:
+    code, got = _skills(capsys, "install", "--target", "claude", "--skill", "effects")
+    assert code == 2 and all(name in got["error"] for name in EXPECTED_SKILLS) and _tree(home) == []
+
+
+def test_an_unchanged_copy_is_updated_and_a_changed_one_is_not(home: Path, capsys, tmp_path: Path, monkeypatch) -> None:
+    newer = tmp_path / "newer/skills"
+    shutil.copytree(REPO_ROOT / "skills", newer)
+    assert _skills(capsys, "install", "--target", "claude", "--copy")[0] == 0
+    copied = home / ".claude/skills/eyecanndy-studio"
+    assert copied.stat().st_mode == (REPO_ROOT / "skills/eyecanndy-studio").stat().st_mode, "other accounts can read it as well"
+    (newer / "eyecanndy-studio/SKILL.md").write_text("---\nname: eyecanndy-studio\n---\nnew text\n", encoding="utf-8")
+    monkeypatch.setattr(skills_cli, "skills_root", lambda: newer.resolve())
+
+    code, got = _skills(capsys, "install", "--target", "claude", "--copy")
+    assert code == 0 and [i["result"] for i in got["installations"]] == ["copied"] * 4
+    assert "new text" in (copied / "SKILL.md").read_text(encoding="utf-8")
+
+    (copied / "my-notes.txt").write_text("keep", encoding="utf-8")
+    code, got = _skills(capsys, "install", "--target", "claude", "--copy")
+    assert code == 2 and "my-notes.txt" in got["error"] and "--force" in got["error"]
+    assert (copied / "my-notes.txt").is_file()
+
+    code, got = _skills(capsys, "install", "--target", "claude")
+    assert code == 2 and "eyecanndy skills uninstall" in got["error"], "links do not silently replace copies"

@@ -1,47 +1,42 @@
 ---
 name: eyecanndy-effects
-description: "Search, inspect, and execute Eyecanndy Studio's 227-entry audited film-technique atlas across 8 families, 83 runnable FFmpeg recipes, 160 CSS/SVG web mechanisms, 37 Kinetik web transitions, and 59 motion/flash risk warnings. Use when choosing cinematic edits, applying FFmpeg effects or 2-clip transitions with `eyecanndy effect apply`, generating title cards, or mapping film techniques to web motion. Do not use for end-to-end real-estate B-roll tours (use `eyecanndy-realtor`), general non-video coding, or inventing unverified camera telemetry. Turkish cues: sinema efektleri, film teknikleri, kamera efekti ekle, geçiş efekti uygula, eyecanndy efekt."
+description: "Put one of 83 ready FFmpeg effects on a clip, join two clips with a transition, make a title card, replace a green screen, or look up any of 227 film techniques: what it is, how to shoot it, how to edit it and what to be careful with. Use when someone names a look or a camera move, asks how a shot was made, or wants an effect without a video editor. Do not use for whole edits with captions (eyecanndy-studio), for property tours (eyecanndy-realtor), or to check a finished video (eyecanndy-qc). Turkish cues: sinema efektleri, film teknikleri, kamera efekti ekle, geçiş efekti, yeşil perde, bu çekim nasıl yapılır."
 ---
 
-# Eyecanndy Effects Skill
+# Effects and film techniques
 
-Apply verified film and post-production techniques from Eyecanndy Studio's 227-entry atlas (`atlas/techniques.json`) without inventing ad-hoc FFmpeg flags or unsafe strobes.
+Needs FFmpeg. `eyecanndy doctor` shows what is missing. If the command `eyecanndy` itself is missing: `pipx install git+https://github.com/creativedictatr/eyecanndy-studio.git`.
 
-## Workflow
+## Look something up
 
-1. **Discover before coding (`227` techniques across `8` families)**
-   Query the atlas via CLI or inspect `references/catalog.md`:
-   ```bash
-   eyecanndy atlas search "whip" [--family VFX/compositing] [--role hook|transition|payoff|loop|none] [--ffmpeg]
-   eyecanndy atlas show crash-zoom
-   eyecanndy effect list [--inputs single|dual|generator]
-   ```
-   Families: `VFX/compositing` (40), `composition` (36), `edit/transition` (34), `camera move` (33), `grade/texture` (23), `practical/in-camera` (23), `lens/optics` (21), `speed/time` (17).
+```bash
+eyecanndy atlas search "whip" --limit 5
+eyecanndy atlas show crash-zoom
+```
 
-2. **Execute one of the 83 runnable FFmpeg routes**
-   Always inspect the substituted command first with `--dry-run` on real inputs, then run with `--qc`:
-   - Single-clip grade/lens/speed/camera route (`71` techniques):
-     ```bash
-     eyecanndy effect apply vignette clip.mp4 out_vignette.mp4 --qc --allow-silent
-     ```
-   - Dual-clip transition or composite (`11` techniques: `whip-transition`, `wipe`, `cross-dissolve`, `match-split`, `split-screen`, `screen-in-screen`, `double-exposure`, `masking`, `smash-cut`, `chroma-key`, `creator-cutout-over-broll`):
-     ```bash
-     eyecanndy effect apply whip-transition clip_a.mp4 out_cut.mp4 --second clip_b.mp4 --offset 1.8 --qc --allow-silent
-     ```
-     `eyecanndy effect apply` automatically clamps `xfade` offsets shorter than the primary clip length so transitions do not error on short reels.
-   - Generator route (`title-card`):
-     ```bash
-     eyecanndy effect apply title-card out_title.mp4 --text "CHAPTER ONE" --duration 2.5 --qc --allow-silent
-     ```
+The atlas is in English, so search with English words. [references/catalog.md](references/catalog.md) lists all entries by family. The advice in it is common practice and not measured; the web ideas and prompt hints were never tried.
 
-3. **Handle the `144` non-FFmpeg reference entries honestly**
-   Only `83` of `227` techniques have automated FFmpeg CLI execution routes; the remaining `144` entries cover physical camera rigging, practical lighting, or editorial composition, alongside `160` web CSS/SVG reference descriptions (`web_mechanism`) and `37` mapped `kinetik_effect` tags. When `ffmpeg` is `null`, `eyecanndy effect apply` returns exit code `2` with `how_to_shoot`, `how_to_edit`, `web_mechanism`, and `kinetik_effect`. Deliver those instructions rather than forcing an inaccurate FFmpeg substitute.
+Most of the 227 entries need a camera, a light or a decision in the edit. For these, `eyecanndy effect apply` ends with exit code 2 and prints how to shoot and how to edit it. Give the user that advice instead of forcing a filter that looks different.
 
-4. **Check safety warnings and run delivery QC**
-   Read `risk_notes` (`59` entries flag vestibular motion-sickness triggers, rapid lateral whips, or intense luminance flicker) before stacking intense moves. Always pass `--qc` (or run `eyecanndy qc OUT.mp4`) to screen SDR outputs against ITU-R BT.1702-3 / WCAG 2.2 SC 2.3.1 flash thresholds (`<= 3 flashes/s`), black/freeze frames, and `-16..-12 LUFS` loudness.
+## Run an effect
 
-## Boundaries
+```bash
+eyecanndy effect list --inputs single
+eyecanndy effect apply vignette clip.mp4 out.mp4 --qc
+eyecanndy effect apply cross-dissolve first.mp4 out.mp4 --second next.mp4 --qc
+eyecanndy effect apply title-card title.mp4 --text "Chapter one" --duration 2.5
+eyecanndy effect apply chroma-key person.mp4 out.mp4 --second street.mp4
+```
 
-- Never modify `atlas/techniques.json` by hand or overwrite an input clip in place (`--out` overwriting input is blocked).
-- Treat atlas `short_form_role` labels (`hook`, `transition`, `payoff`, `loop`) as pacing guidance, not guaranteed view counts.
-- See `references/catalog.md` for the full 227-entry index organized by family.
+1. Read `risk_notes`, `note` and `needs` in the list first. `note` says where an effect only imitates its name: tell the user, because the result can disappoint.
+2. Write to a new file. An existing output is replaced.
+3. Look at the result: take a picture from the middle with `ffmpeg -ss 1 -i out.mp4 -frames:v 1 look.png`.
+4. Read `warnings` and `audio`. They say when sound was dropped or a second clip was too short.
+
+With `--qc`, exit code 1 means that the file was made and did not pass. Effects never change the loudness, so a quiet clip stays too quiet. A result without a sound track, such as a title card, passes only with `--allow-silent`; use it when silence is meant, and say so.
+
+## Limits
+
+- Flashing and fast sideways movement can make people ill. Run `--qc` on everything that will be published, and never skip the flashing check.
+- `title-card`, `label-callout-box` and `one-word-captions` need an FFmpeg with `drawtext`. On macOS that is `brew install ffmpeg-full`.
+- `short_form_role` (hook, transition, payoff, loop) is an editor's judgement and no promise about views.

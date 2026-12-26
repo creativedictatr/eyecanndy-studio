@@ -11,7 +11,7 @@
     "definition": "The camera stays put and swivels sideways on its vertical axis, sweeping the view left or right to follow action or reveal what sits beside it. Seen in Hereditary.",
     "how_to_shoot": "Fluid head with drag set to 3-4; at 24 fps keep a 35 mm-lens pan slower than about 7 seconds per frame width so verticals do not judder. Lead a walking subject with space in front.",
     "how_to_edit": "Digital pan: shoot wider (4K for a 1080p deliver) and animate the crop window across the plate.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"crop=iw/2:ih:'(iw-ow)*min(t/4,1)':0\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]scale=iw*1.4:-2[c];[a][c]overlay=x='(W-w)*(1-cos(PI*min(t/4,1)))/2':y='(H-h)/2'\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Vertical scroll drives translateX of a wide horizontal track inside a sticky section (scroll position -> transform).",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -151,14 +151,14 @@
     "kind": "technique",
     "definition": "The camera pivots vertically on a fixed mount, looking up or down, often to reveal height or follow something rising or falling. Seen in Whiplash.",
     "how_to_shoot": "Fluid head with counterbalance matched to the camera weight; start on the detail and end on the reveal (feet to face, base to roof) over 3-6 seconds.",
-    "how_to_edit": "Digital tilt: crop window travels vertically over a taller plate. ffmpeg route uses crop (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"crop=iw:ih/2:0:'(ih-oh)*min(t/4,1)'\" out.mp4",
+    "how_to_edit": "Digital tilt: crop window travels vertically over a taller plate. ffmpeg route uses overlay, scale, split (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]scale=iw*1.4:-2[c];[a][c]overlay=x='(W-w)/2':y='(H-h)*(1+cos(PI*min(t/4,1)))/2'\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Scroll position moves a tall image inside a fixed frame (object-position or translateY), revealing top to bottom.",
     "web_null_reason": null,
     "kinetik_effect": null,
     "prompt_hint": "slow tilt up from the ground to reveal the subject's full height",
     "short_form_role": "none",
-    "short_form_reason": "Tilt is a basic camera movement used anywhere in a clip, not specifically a payoff (inferred; Neon and Jev agree)",
+    "short_form_reason": "A basic camera movement for any part of a clip (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -266,7 +266,7 @@
     ],
     "family": "camera move",
     "kind": "technique",
-    "definition": "A forward camera move that never seems to arrive, because repeating architecture or a hidden cut loops the push. Seen in Infinite Arches.",
+    "definition": "A forward camera move that never seems to arrive, because repeating architecture or a hidden cut loops the push. Seen in Coach - Life Has Different Paths.",
     "how_to_shoot": "Push 1-3 m through a repeating structure (arches, doors, corridor) on a 24-35 mm lens; end on the frame that matches the first one, checked with an onion-skin overlay.",
     "how_to_edit": "Hide the loop point on a matching frame; crossfade 4-8 frames if the match is off (ffmpeg xfade or a Resolve cross dissolve).",
     "ffmpeg": null,
@@ -449,7 +449,7 @@
     "aliases": [
       "truck left",
       "truck right",
-      "crab",
+      "crab shot",
       "lateral dolly"
     ],
     "family": "camera move",
@@ -627,15 +627,15 @@
     "name": "Camera Roll",
     "aliases": [
       "barrel roll",
-      "roll",
+      "roll shot",
       "whip roll"
     ],
     "family": "camera move",
     "kind": "technique",
     "definition": "The camera rotates around its own lens axis, turning the horizon and the whole room, up to a full flip. Seen in Adobe Photoshop: Fantastic Voyage.",
     "how_to_shoot": "Gimbal with roll unlocked, or a barrel-roll rig; a 180-degree roll ends upside down.",
-    "how_to_edit": "Post roll: rotate the frame over time and scale up to hide corners. ffmpeg route uses crop, rotate, scale (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"rotate=a='PI*min(t/2,1)':ow=iw:oh=ih:fillcolor=black,scale=iw*2.05:ih*2.05,crop=iw/2.05:ih/2.05\" out.mp4",
+    "how_to_edit": "Post roll: rotate the frame over time and scale up to hide corners. ffmpeg route uses overlay, rotate, scale, split (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]rotate=a='PI*(1-cos(PI*min(t/2,1)))/2':ow=iw:oh=ih,scale=w='st(0,PI*(1-cos(PI*min(t/2,1)))/2);2*ceil(iw*(abs(cos(ld(0)))+max(iw/ih,ih/iw)*sin(ld(0)))/2)+2':h=-2:eval=frame[c];[a][c]overlay=(W-w)/2:(H-h)/2\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Scroll velocity drives a rotateZ of the section that eases back to 0 at rest.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -684,9 +684,9 @@
     "family": "camera move",
     "kind": "technique",
     "definition": "The camera is carried in the hands, so breathing and footsteps show in the frame, giving immediacy and a sense that a real person is there. Seen in #LoveYourz.",
-    "how_to_shoot": "Shoulder rig or bare hands with a 18-28 mm lens so the shake stays readable; shutter at 1/48 for 24 fps; let the operator react to the action.",
-    "how_to_edit": "Add shake to locked-off shots with a noise-driven crop offset; stabilise partially when it is too much. ffmpeg route uses crop (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"crop=iw*0.9:ih*0.9:'(iw-ow)/2+sin(t*7)*8+sin(t*13)*4':'(ih-oh)/2+cos(t*9)*6'\" out.mp4",
+    "how_to_shoot": "Shoulder rig or bare hands with an 18-28 mm lens so the shake stays readable; shutter at 1/48 for 24 fps; let the operator react to the action.",
+    "how_to_edit": "Add shake to locked-off shots with a noise-driven crop offset; stabilise partially when it is too much. ffmpeg route uses overlay, scale, split (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]scale=iw*1.1:-2[c];[a][c]overlay=x='(W-w)/2+W*(0.022*sin(t*7)+0.01*sin(t*13))':y='(H-h)/2+H*(0.018*cos(t*9)+0.008*cos(t*17))'\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": null,
     "web_null_reason": "Shake with no input drive costs attention and triggers vestibular discomfort; a page should not move by itself.",
     "kinetik_effect": null,
@@ -719,7 +719,7 @@
     "family": "camera move",
     "kind": "technique",
     "definition": "A body-worn stabiliser lets the operator walk freely while the image floats smoothly, as if carried on air. Seen in Beethoven.",
-    "how_to_shoot": "Steadicam vest and arm or a 3-axis gimbal (DJI RS-class); walk heel-to-toe on a 18-35 mm lens and keep the horizon at 0 degrees.",
+    "how_to_shoot": "Steadicam vest and arm or a 3-axis gimbal (DJI RS-class); walk heel-to-toe on an 18-35 mm lens and keep the horizon at 0 degrees.",
     "how_to_edit": "Warp Stabilizer (Premiere Pro, After Effects) at 5-10% smoothing rescues small bumps; long takes need nothing.",
     "ffmpeg": null,
     "web_mechanism": "Same as tracking: sticky subject over smoothly scrolling environment layers.",
@@ -775,7 +775,9 @@
         ]
       }
     ],
-    "risk_notes": []
+    "risk_notes": [
+      "The arm carries a counterweight and can swing into people or power lines. A trained operator, a marked-off area and a wind limit are part of the shot."
+    ]
   },
   {
     "id": "snorricam",
@@ -796,7 +798,7 @@
     "kinetik_effect": null,
     "prompt_hint": "snorricam rig: camera strapped to the actor's chest, face locked in frame while the street sways behind",
     "short_form_role": "none",
-    "short_form_reason": "Snorricam is a continuous body-rigged framing style for whole shots, not an opening hook (inferred; Neon and Jev agree)",
+    "short_form_reason": "A body-rigged framing for whole shots (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -861,7 +863,7 @@
     "kinetik_effect": null,
     "prompt_hint": "camera rigged to the car door, car stays still in frame while the road rushes past",
     "short_form_role": "none",
-    "short_form_reason": "Bolting the camera to a moving object is a continuous framing style, not a hook (inferred; Neon and Jev agree)",
+    "short_form_reason": "A framing that lasts as long as the camera rides on the object (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -880,7 +882,9 @@
         "example_titles": []
       }
     ],
-    "risk_notes": []
+    "risk_notes": [
+      "A camera that comes off a moving car or bike can injure people. Use two independent mounts and a safety line, test at low speed first, and film on a closed road with a grip who does this for a living."
+    ]
   },
   {
     "id": "locked-on",
@@ -892,7 +896,7 @@
     ],
     "family": "camera move",
     "kind": "technique",
-    "definition": "In post, a point on the subject is tracked and pinned to frame centre, so the subject hangs still while the whole frame swings around it. Seen in Locked-on diver.",
+    "definition": "In post, a point on the subject is tracked and pinned to frame centre, so the subject hangs still while the whole frame swings around it. Seen in A$AP Rocky - D.M.B.",
     "how_to_shoot": "Shoot 4K or wider for a 1080p delivery so the tracker has room; keep a high-contrast tracking point on the subject.",
     "how_to_edit": "Track the point (Resolve point tracker, After Effects tracker) and apply the inverse move; crop or fill the exposed edges.",
     "ffmpeg": null,
@@ -934,7 +938,8 @@
     "aliases": [
       "locked-off",
       "fixed cam (Genery)",
-      "tripod shot"
+      "tripod shot",
+      "static camera"
     ],
     "family": "camera move",
     "kind": "technique",
@@ -1047,7 +1052,8 @@
     "aliases": [
       "drone shot",
       "helicopter shot",
-      "establishing aerial"
+      "establishing aerial",
+      "drone"
     ],
     "family": "camera move",
     "kind": "technique",
@@ -1081,8 +1087,8 @@
         ],
         "maker": null,
         "date": null,
-        "licence": "pdm",
-        "root_scenario": "T15"
+        "licence": "Public Domain Mark",
+        "root_scenario": "a photograph taken from high above"
       },
       {
         "site": "wellcomecollection.org",
@@ -1093,11 +1099,13 @@
         ],
         "maker": null,
         "date": null,
-        "licence": "pdm",
-        "root_scenario": "T15"
+        "licence": "Public Domain Mark",
+        "root_scenario": "a photograph taken from high above"
       }
     ],
-    "risk_notes": []
+    "risk_notes": [
+      "Drones may not fly everywhere or over people. Check the airspace rules, the pilot's licence, the permit and the insurance before the day."
+    ]
   },
   {
     "id": "hyperlapse",
@@ -1111,7 +1119,7 @@
     "definition": "A timelapse in which the camera travels a long distance between frames, so time races while the camera glides through the place. Seen in ScHoolboy Q - Floating.",
     "how_to_shoot": "Take a still every 1-2 steps along a path while aiming at one fixed point; 150-300 stills make 6-12 seconds at 25 fps.",
     "how_to_edit": "Stabilise, then speed up. ffmpeg route uses deshake, setpts (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"deshake,setpts=PTS/10\" -an out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"deshake,setpts=PTS/10\" -an -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Scroll position picks the frame of an image sequence (scroll-scrubbed frames).",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -1225,10 +1233,10 @@
     ],
     "family": "camera move",
     "kind": "technique",
-    "definition": "A camera records every direction at once; the view is chosen later, allowing impossible moves or a spherical tiny-planet projection. Seen in © The Mill.",
+    "definition": "A camera records every direction at once; the view is chosen later, allowing impossible moves or a spherical tiny-planet projection. Seen in Ben Claremont - It's Time.",
     "how_to_shoot": "Dual-lens 360 camera on a thin pole (the pole vanishes); keep the subject a metre away from the stitch line.",
-    "how_to_edit": "Reframe in the maker's app or apply a stereographic projection for a tiny planet. ffmpeg route uses v360 (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"v360=input=equirect:output=sg:pitch=-90:h_fov=300:v_fov=300\" out.mp4",
+    "how_to_edit": "Reframe in the maker's app or apply a stereographic projection for a tiny planet. ffmpeg route uses crop, hstack, split, v360 (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[a][b]hstack,crop=iw/2:ih:'iw/2*mod(t/12,1)':0,v360=input=equirect:output=flat:h_fov=110:v_fov=71\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Pointer drag rotates a panorama (background-position or a CSS 3D cube).",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -1310,7 +1318,7 @@
     "id": "falling",
     "name": "Falling / Flying",
     "aliases": [
-      "flying",
+      "flying person",
       "free fall"
     ],
     "family": "camera move",
@@ -1348,7 +1356,8 @@
       }
     ],
     "risk_notes": [
-      "Falling motion causes vection."
+      "Falling motion causes vection.",
+      "Falls, wires and skydives are stunts. They need a stunt coordinator and rated equipment; a performer never tries one alone."
     ]
   },
   {
@@ -1363,8 +1372,8 @@
     "kind": "technique",
     "definition": "The lens changes focal length during the shot, magnifying or shrinking the view without the camera moving; depth relationships stay flat, unlike a dolly.",
     "how_to_shoot": "Parfocal zoom lens (for example 24-70 mm or 18-80 mm cine zoom) with a zoom motor; set the zoom time (2-10 seconds) before rolling.",
-    "how_to_edit": "Digital zoom: animate a scale on a plate shot with headroom above delivery resolution. ffmpeg route uses fps, zoompan (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"zoompan=z='min(zoom+0.0015,1.5)':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720:fps=24\" out.mp4",
+    "how_to_edit": "Digital zoom: animate a scale on a plate shot with headroom above delivery resolution. ffmpeg route uses overlay, scale, split (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]scale=w='2*trunc(iw*(1.25-0.25*cos(PI*min(t/5,1)))/2)':h=-2:eval=frame[c];[a][c]overlay=(W-w)/2:(H-h)/2\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Scroll drives transform: scale() on one image or section from 1 to N, with no layer separation.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -1414,7 +1423,7 @@
     "definition": "A sudden, very fast zoom onto a face or detail, often with a sound hit, used for comic shock or to jump between scenes. Seen in Hot Fuzz.",
     "how_to_shoot": "Zoom lens snapped through its range in under 0.5 seconds; or shoot at 4K wide and punch in during the edit, as in Hot Fuzz.",
     "how_to_edit": "Scale from 100% to 200-300% over 3-6 frames with an ease-in and a whoosh; as a transition, cut at peak blur.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"zoompan=z='if(lte(on,6),1+on*0.3,2.8)':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720:fps=24\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]scale=w='2*trunc(iw*(1+1.5*pow(clip((t-0.5)*4,0,1),2))/2)':h=-2:eval=frame[c];[a][c]overlay=(W-w)/2:(H-h)/2\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Element enters view and scales from 1 to ~2.5 within 150 ms with a short blur, triggered once by IntersectionObserver.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -1477,7 +1486,7 @@
     "definition": "A barely noticeable zoom that tightens over many seconds, building tension or intimacy before the viewer is aware of it. Seen in Asteroid City.",
     "how_to_shoot": "Zoom motor at its slowest setting so the zoom takes 20-60 seconds; start before the dialogue and keep going through it.",
     "how_to_edit": "Animate scale 100% to 110-120% over the whole shot with linear timing.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"zoompan=z='1+on*0.0008':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720:fps=24\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]scale=w='2*trunc(iw*(1+0.15*min(t/10,1))/2)':h=-2:eval=frame[c];[a][c]overlay=(W-w)/2:(H-h)/2\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Scroll progress through a long sticky section maps to scale 1.0-1.15 on a hero image.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -1589,14 +1598,14 @@
     "kind": "technique",
     "definition": "A zoom that punches in and immediately back out, sometimes repeatedly, to accent a beat or a reaction. Seen in Rosalia - Saoko.",
     "how_to_shoot": "Zoom lens, rehearse in-and-out on the beat: in over 1 beat, out over 1 beat (0.5 seconds each at 120 BPM).",
-    "how_to_edit": "Keyframe scale up then down on the beat; overshoot slightly on the return. ffmpeg route uses fps, zoompan (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"zoompan=z='1+0.4*abs(sin(on*PI/12))':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720:fps=24\" out.mp4",
+    "how_to_edit": "Keyframe scale up then down on the beat; overshoot slightly on the return. ffmpeg route uses overlay, scale, split (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]scale=w='2*trunc(iw*(1+0.4*abs(sin(PI*t)))/2)':h=-2:eval=frame[c];[a][c]overlay=(W-w)/2:(H-h)/2\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Beat or click triggers a scale pulse (1 -> 1.2 -> 1) with a spring ease.",
     "web_null_reason": null,
     "kinetik_effect": null,
     "prompt_hint": "quick zoom in and back out on the beat",
     "short_form_role": "none",
-    "short_form_reason": "Pulsing in and out accents beats or reactions anywhere rather than specifically opening a short (inferred; Neon and Jev agree)",
+    "short_form_reason": "Pulsing in and out accents beats or reactions anywhere in a clip (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -1625,8 +1634,8 @@
     "kind": "technique",
     "definition": "An extreme wide lens bends straight lines into curves and pushes the edges away, so near objects bulge toward the viewer. Seen in Hype Williams music videos.",
     "how_to_shoot": "8-15 mm fisheye very close to the subject; classic for skate and 90s hip-hop videos.",
-    "how_to_edit": "Lens-distortion effect in the NLE; or a barrel distortion filter. ffmpeg route uses lenscorrection (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"lenscorrection=k1=0.4:k2=0.2\" out.mp4",
+    "how_to_edit": "Lens-distortion effect in the NLE; or a barrel distortion filter. ffmpeg route uses lenscorrection, overlay, scale, split (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]scale=iw*1.5:-2,lenscorrection=k1=0.8:k2=0.6[c];[a][c]overlay=(W-w)/2:(H-h)/2\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "SVG feDisplacementMap with a radial map applied to an image on hover or scroll.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -1734,8 +1743,8 @@
     "kind": "technique",
     "definition": "A half-lens over part of the frame lets a near object and a far object both be sharp at once, with a soft blurred seam between them. Seen in Brian De Palma films.",
     "how_to_shoot": "Mount a split-field diopter in a matte box; align the seam with a vertical edge in the set.",
-    "how_to_edit": "Fake it by compositing two focus passes with a soft vertical mask. ffmpeg route uses crop, gblur, hstack, split (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]gblur=sigma=6[bb];[a]crop=iw/2:ih:0:0[l];[bb]crop=iw/2:ih:iw/2:0[r];[l][r]hstack\" out.mp4",
+    "how_to_edit": "Fake it by compositing two focus passes with a soft vertical mask. ffmpeg route uses gblur, geq, maskedmerge, split, trim (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split=3[a][b][m];[b]gblur=sigma=20[c];[m]trim=end_frame=1,geq=lum='255*clip(1.4-abs(X/W-0.66)*18,0,1)':cb='255*clip(1.4-abs(X/W-0.66)*18,0,1)':cr='255*clip(1.4-abs(X/W-0.66)*18,0,1)'[k];[a][c][k]maskedmerge\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Two side-by-side layers, one with filter: blur(); the blurred side swaps on pointer position.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -1775,8 +1784,8 @@
     "kind": "technique",
     "definition": "A tilted plane of focus leaves only a thin band sharp, so a real scene seen from above looks like a toy model. Seen in Game Night.",
     "how_to_shoot": "Tilt-shift lens (for example 45 mm or 90 mm) from a high viewpoint, tilt 4-8 degrees; works best with timelapse and saturated colour.",
-    "how_to_edit": "Blur the top and bottom with a graded mask, boost saturation, speed up. ffmpeg route uses blend, eq, gblur, split (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]gblur=sigma=8[bb];[bb][a]blend=all_expr='if(between(Y,H*0.4,H*0.6),B,A)',eq=saturation=1.5\" out.mp4",
+    "how_to_edit": "Blur the top and bottom with a graded mask, boost saturation, speed up. ffmpeg route uses eq, gblur, geq, maskedmerge, split, trim (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split=3[a][b][m];[b]gblur=sigma=14[c];[m]trim=end_frame=1,geq=lum='255*clip(abs(Y/H-0.5)*5-0.5,0,1)':cb='255*clip(abs(Y/H-0.5)*5-0.5,0,1)':cr='255*clip(abs(Y/H-0.5)*5-0.5,0,1)'[k];[a][c][k]maskedmerge,eq=saturation=1.5\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Image with CSS mask-image linear gradient over a blurred copy, leaving a sharp horizontal band.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -1838,7 +1847,7 @@
     ],
     "family": "lens/optics",
     "kind": "technique",
-    "definition": "Focus moves during the shot from one subject to another at a different distance, steering the viewer's eye without a cut. Seen in Danny Brown - Y.B.P..",
+    "definition": "Focus moves during the shot from one subject to another at a different distance, steering the viewer's eye without a cut. Seen in Danny Brown - Y.B.P.",
     "how_to_shoot": "Follow-focus with marks for both distances; a focus puller times the rack (about 1-2 seconds) to a line or a look, lens at f/1.4-f/2.8.",
     "how_to_edit": "Fake with two layers blurring in opposite directions over 1-2 seconds (ffmpeg gblur keyed per layer, or Resolve Lens Blur).",
     "ffmpeg": null,
@@ -1847,7 +1856,7 @@
     "kinetik_effect": null,
     "prompt_hint": "rack focus from the hand in the foreground to the face in the background",
     "short_form_role": "none",
-    "short_form_reason": "Rack focus shifts attention within one shot rather than joining two separate shots (inferred; Neon and Jev agree)",
+    "short_form_reason": "It moves attention inside one shot; it does not join two (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -1886,7 +1895,7 @@
     "kinetik_effect": "spotlight",
     "prompt_hint": "attention shifts from one character to the other as focus and light move",
     "short_form_role": "none",
-    "short_form_reason": "Shifting attention within a single shot is internal staging, not a shot-joining transition (inferred; Neon and Jev agree)",
+    "short_form_reason": "It moves attention inside one shot; it does not join two (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -1912,8 +1921,8 @@
     "kind": "technique",
     "definition": "A lens or loupe inside the scene enlarges part of the frame, so a macro view appears inside the ordinary one. Seen in Zodiac.",
     "how_to_shoot": "Shoot a real magnifier with the macro detail behind it, or shoot the macro separately with a 100 mm macro lens.",
-    "how_to_edit": "Composite a scaled crop inside a circular mask that follows the glass. ffmpeg route uses crop, format, geq, overlay, scale, split (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]crop=iw/4:ih/4,scale=iw*2:ih*2,format=yuva420p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='if(lt(hypot(X-W/2,Y-H/2),W/2),255,0)'[m];[a][m]overlay=(W-w)/2:(H-h)/2\" out.mp4",
+    "how_to_edit": "Composite a scaled crop inside a circular mask that follows the glass. ffmpeg route uses crop, geq, maskedmerge, scale, split, trim (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split=3[a][b][m];[b]scale=iw*2:ih*2,crop=iw/2:ih/2[c];[m]trim=end_frame=1,geq=lum='255*clip((0.3-hypot(X-W/2,Y-H/2)/min(W,H))*150,0,1)':cb='255*clip((0.3-hypot(X-W/2,Y-H/2)/min(W,H))*150,0,1)':cr='255*clip((0.3-hypot(X-W/2,Y-H/2)/min(W,H))*150,0,1)'[k];[a][c][k]maskedmerge\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Pointer-following circle showing a 2x background-position copy of the image (magnifier loupe).",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -1946,7 +1955,7 @@
     "definition": "Bright highlights bleed a reddish glow into nearby dark areas, a trait of film stock where light bounces back through the emulsion. Seen in M.I.A. 'Bad Girls'.",
     "how_to_shoot": "Shoot film without anti-halation backing (Kodak Vision3 with remjet removed, sold as CineStill 800T), or use a 1/8 Black Pro-Mist for a similar glow.",
     "how_to_edit": "Isolate highlights, blur them, tint red-orange and add back. ffmpeg route uses blend, colorchannelmixer, curves, format, gblur, split (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]format=gbrp,split[a][b];[b]curves=all='0/0 0.7/0 1/1',gblur=sigma=10,colorchannelmixer=rr=1:gg=0.4:bb=0.2[h];[a][h]blend=all_mode=screen,format=yuv420p\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]format=gbrp,split[a][b];[b]curves=all='0/0 0.7/0 1/1',gblur=sigma=24,colorchannelmixer=rr=1:gg=0.4:bb=0.2[h];[a][h]blend=all_mode=screen\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A blurred, red-tinted copy of the image layered with mix-blend-mode: screen.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -2018,7 +2027,7 @@
     "kinetik_effect": null,
     "prompt_hint": "close-up on the face, eyes in sharp focus",
     "short_form_role": "none",
-    "short_form_reason": "Close-up is foundational framing used throughout vertical videos rather than a dedicated hook (inferred; Neon and Jev agree)",
+    "short_form_reason": "A basic framing for any part of a clip (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -2153,7 +2162,7 @@
     "kinetik_effect": null,
     "prompt_hint": "extreme wide establishing shot, lone figure in a vast desert",
     "short_form_role": "none",
-    "short_form_reason": "Can set the place at the start or show scale at the end (inferred; council run 7)",
+    "short_form_reason": "Can set the place at the start or show scale at the end (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -2174,8 +2183,8 @@
         ],
         "maker": "National Aeronautics and Space Administration (NASA)",
         "date": "April 1972",
-        "licence": "institution flag: public domain",
-        "root_scenario": "T11"
+        "licence": "public domain, as stated by the museum",
+        "root_scenario": "a panorama: one very wide view of a place"
       },
       {
         "site": "www.metmuseum.org",
@@ -2186,8 +2195,8 @@
         ],
         "maker": "Félix Bonfils",
         "date": "ca. 1880",
-        "licence": "institution flag: public domain",
-        "root_scenario": "T11"
+        "licence": "public domain, as stated by the museum",
+        "root_scenario": "a panorama: one very wide view of a place"
       }
     ],
     "risk_notes": []
@@ -2196,7 +2205,7 @@
     "id": "high-angle",
     "name": "High Angle",
     "aliases": [
-      "looking down"
+      "camera looking down"
     ],
     "family": "composition",
     "kind": "technique",
@@ -2228,13 +2237,13 @@
     "id": "low-angle",
     "name": "Low Angle",
     "aliases": [
-      "looking up",
+      "camera looking up",
       "hero angle"
     ],
     "family": "composition",
     "kind": "technique",
     "definition": "The camera looks up at the subject from below, making them seem bigger, stronger or threatening. Seen in Harley-Davidson: Breathe.",
-    "how_to_shoot": "Camera 30-60 cm below eye line tilted up; a 18-24 mm lens exaggerates it.",
+    "how_to_shoot": "Camera 30-60 cm below eye line tilted up; an 18-24 mm lens exaggerates it.",
     "how_to_edit": "Use for reveals of power; slow it to 80% for weight if shot at 30 fps or more.",
     "ffmpeg": null,
     "web_mechanism": null,
@@ -2274,7 +2283,7 @@
     "kinetik_effect": null,
     "prompt_hint": "trunk shot: characters look down into the open car boot at the camera",
     "short_form_role": "none",
-    "short_form_reason": "Trunk shot is a genre-specific framing angle rather than a dedicated opening hook (inferred; Neon and Jev agree)",
+    "short_form_reason": "A genre framing inside a scene (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -2456,10 +2465,10 @@
     ],
     "family": "composition",
     "kind": "technique",
-    "definition": "The horizon is tilted so the frame sits at a slant, signalling unease, madness or disorder; the tilt is static, not a roll. Seen in PeeWee's Big Adventure.",
+    "definition": "The horizon is tilted so the frame sits at a slant, signalling unease, madness or disorder; the tilt is static, not a roll. Seen in Pee-wee's Big Adventure.",
     "how_to_shoot": "Roll the camera 10-30 degrees on the head and hold it there.",
-    "how_to_edit": "Rotate in post and scale to fill. ffmpeg route uses crop, rotate, scale (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"rotate=0.25:ow=iw:oh=ih,scale=iw*1.3:ih*1.3,crop=iw/1.3:ih/1.3\" out.mp4",
+    "how_to_edit": "Rotate in post and scale to fill. ffmpeg route uses overlay, rotate, scale, split (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]rotate=0.25:ow=iw:oh=ih,scale=w='2*ceil(iw*(cos(0.25)+max(iw/ih,ih/iw)*sin(0.25))/2)+2':h=-2[c];[a][c]overlay=(W-w)/2:(H-h)/2\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A static transform: rotate(-8deg) on a section (no motion needed).",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -2472,7 +2481,7 @@
         "url": "https://eyecannndy.com/technique/dutch-angle",
         "label": "Dutch Angle",
         "example_titles": [
-          "PeeWee's Big Adventure",
+          "Pee-wee's Big Adventure",
           "Riot & Set it off",
           "Latto - Sunday Service"
         ]
@@ -2639,7 +2648,7 @@
     "kinetik_effect": null,
     "prompt_hint": "first-person POV through the character's eyes, hands visible",
     "short_form_role": "none",
-    "short_form_reason": "First-person POV is a perspective framing style for an entire clip, not a hook (inferred; Neon and Jev agree)",
+    "short_form_reason": "A point of view held for a whole shot or clip (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -2794,7 +2803,7 @@
     "kinetik_effect": null,
     "prompt_hint": "character seen only in the mirror reflection, real person out of frame",
     "short_form_role": "none",
-    "short_form_reason": "Framing through a mirror or window is a composition choice, not a cut transition (inferred; Neon and Jev agree)",
+    "short_form_reason": "A framing through a mirror or window, for any part of a clip (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -2849,7 +2858,7 @@
     "definition": "The picture plays inside a smaller box that does not fill the screen, with a border or shadow around it, like a framed picture. Seen in Casper - Bed Head.",
     "how_to_shoot": "Shoot full frame at 4K so the inset still holds 1080p; or build a real light box set.",
     "how_to_edit": "Scale the clip to 60-80% and add a border or drop shadow.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"scale=iw*0.7:ih*0.7,pad=iw/0.7:ih/0.7:(ow-iw)/2:(oh-ih)/2:color=black\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[a]drawbox=c=black:t=fill[c];[b]scale=iw*0.7:-2,drawbox=c=white:t=iw/70[d];[c][d]overlay=(W-w)/2:(H-h)/2\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Scroll changes the inset's size: a clip-path inset() opening from a small box to full bleed.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -2937,7 +2946,7 @@
         "url": "https://eyecannndy.com/technique/fourth-wall#frame-play",
         "label": "Frame play",
         "example_titles": [
-          "Cowboy Bepop (TV Series)",
+          "Cowboy Bebop (TV Series)",
           "Bad Boys (Fan Art)",
           "Yung Jake - Unfollow"
         ]
@@ -2970,7 +2979,7 @@
     "kinetik_effect": null,
     "prompt_hint": "character wipes the camera lens clean with a sleeve",
     "short_form_role": "none",
-    "short_form_reason": "Touching or wiping the lens works inside one shot as well as between shots (inferred; council run 7)",
+    "short_form_reason": "Touching or wiping the lens works inside one shot as well as between shots (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -3042,7 +3051,7 @@
         "url": "https://eyecannndy.com/technique/match-cut",
         "label": "Match Cut",
         "example_titles": [
-          "Cowboy Bepop (TV Series)",
+          "Cowboy Bebop (TV Series)",
           "Colorbond - Made by Australia",
           "Delta - Runways"
         ]
@@ -3146,10 +3155,10 @@
     ],
     "family": "edit/transition",
     "kind": "technique",
-    "definition": "Two whip pans joined in their blur, so the camera seems to swing out of one place and land in another. Seen in Oblé Reed - WESTON..",
+    "definition": "Two whip pans joined in their blur, so the camera seems to swing out of one place and land in another. Seen in Oblé Reed - WESTON.",
     "how_to_shoot": "Shoot the out-whip and in-whip in the same direction at the same speed, shutter at 270-360 degrees for longer smear.",
-    "how_to_edit": "Cut on the blurriest frames; add directional blur over the join. ffmpeg route uses avgblur, xfade (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v][1:v]xfade=transition=slideleft:duration=0.3:offset=2,avgblur=sizeX=24:sizeY=1:enable='between(t,1.95,2.35)'\" out.mp4",
+    "how_to_edit": "Cut on the blurriest frames; add directional blur over the join. In the ffmpeg route (xfade slideleft plus avgblur) set offset to the length of the first clip minus 0.3 s and move the blur window with it; both clips need the same size and frame rate.",
+    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v][1:v]xfade=transition=slideleft:duration=0.3:offset=2,fillborders=left=2:mode=smear,avgblur=sizeX=90:sizeY=1:enable='between(t,1.95,2.35)'\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Horizontal slide of sections with a brief skew/blur during the motion.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -3192,8 +3201,8 @@
     "kind": "technique",
     "definition": "The next shot pushes the current one off screen along a moving edge or shape; a line, circle or clock hand reveals the new scene. Seen in Star Wars.",
     "how_to_shoot": "The wipe is an edit; shoot 1-2 seconds of handles. A practical wipe uses a person or object crossing the lens 30-60 cm away.",
-    "how_to_edit": "Use the NLE wipe or a shape mask animated across. ffmpeg route uses xfade (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v][1:v]xfade=transition=wipeleft:duration=0.5:offset=2\" out.mp4",
+    "how_to_edit": "Use the NLE wipe or a shape mask animated across. In the ffmpeg route (xfade wipeleft) set offset to the length of the first clip minus 0.5 s; both clips need the same size and frame rate.",
+    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v][1:v]xfade=transition=wipeleft:duration=0.5:offset=2\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "clip-path (inset, circle or polygon) animates from 0 to full to reveal the next section.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -3309,7 +3318,7 @@
     ],
     "family": "edit/transition",
     "kind": "technique",
-    "definition": "A push toward a device display that ends inside the content it was showing, using the display as the doorway between scenes; it also works in reverse. Seen in Transition clip.",
+    "definition": "A push toward a device display that ends inside the content it was showing, using the display as the doorway between scenes; it also works in reverse. Seen in Yuh - Can Do it.",
     "how_to_shoot": "Shoot a push to the screen on a 35-50 mm lens; shoot the screen content full frame separately at the same frame rate.",
     "how_to_edit": "Track the screen corners (Mocha or the After Effects corner pin), put the content on it, then scale up to 100% of the frame over 12-24 frames.",
     "ffmpeg": null,
@@ -3326,7 +3335,6 @@
         "label": "Screen Transition",
         "example_titles": [
           "Yuh - Can Do it",
-          "Transition clip",
           "AJR - The DJ Is Crying For Help"
         ]
       },
@@ -3348,7 +3356,7 @@
     ],
     "family": "edit/transition",
     "kind": "technique",
-    "definition": "A chain of linked transitions with no clear start or end, each scene handing off to the next until it loops back to the first. Seen in Art by Paul Trillo.",
+    "definition": "A chain of linked transitions with no clear start or end, each scene handing off to the next until it loops back to the first. Seen in Scott Pilgrim vs. the World.",
     "how_to_shoot": "Plan every hand-off shot together on one storyboard; end each on the element that starts the next, 8-12 frames on both sides.",
     "how_to_edit": "Hide each join with a 4-8 frame mask; return to shot 1 at the end so the piece loops.",
     "ffmpeg": null,
@@ -3470,8 +3478,8 @@
     "kind": "technique",
     "definition": "A cut between two moments of the same continuous shot, so time skips forward and the subject jumps in place. Seen in Breathless.",
     "how_to_shoot": "Lock the camera; record a 1-3 minute take; or let a vlogger talk straight through, as in Breathless.",
-    "how_to_edit": "Remove chunks from a single take without cutaways. ffmpeg route uses select, setpts (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"select='lt(mod(t,2),1)',setpts=N/FRAME_RATE/TB\" out.mp4",
+    "how_to_edit": "Remove chunks from a single take without cutaways. The ffmpeg route keeps 1 s of every 2 s and leaves the sound out.",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"select='lt(mod(t,2),1)',setpts='PTS-floor(T/2)/TB'\" -an -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Scroll steps an element through discrete positions or states with no easing between them (stepped jumps), always input-driven, never on a timer.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -3504,9 +3512,9 @@
     "id": "cut-in",
     "name": "Cut-In",
     "aliases": [
-      "insert",
-      "cut-out",
-      "detail insert"
+      "insert shot",
+      "detail insert",
+      "cut back to the wide shot"
     ],
     "family": "edit/transition",
     "kind": "technique",
@@ -3591,7 +3599,7 @@
     ],
     "family": "edit/transition",
     "kind": "technique",
-    "definition": "A shot only a few frames long cut into another, so an image flickers past almost too fast to read, like a memory. Seen in Unknown Source.",
+    "definition": "A shot only a few frames long cut into another, so an image flickers past almost too fast to read, like a memory. Seen in Halfprice - Fitting room.",
     "how_to_shoot": "Shoot the flash image separately; it lasts 2-6 frames on screen, so one clear composition is enough.",
     "how_to_edit": "Insert 2-6 frames; keep the main shot running around it.",
     "ffmpeg": null,
@@ -3608,8 +3616,7 @@
         "label": "Flash Cut",
         "example_titles": [
           "Halfprice - Fitting room",
-          "Typologies of New York City: A Crowdsourced Hyperlapse",
-          "Unknown Source"
+          "Typologies of New York City: A Crowdsourced Hyperlapse"
         ]
       },
       {
@@ -3628,15 +3635,15 @@
     "name": "Cross Dissolve",
     "aliases": [
       "dissolve",
-      "mix",
+      "mix dissolve",
       "lap dissolve"
     ],
     "family": "edit/transition",
     "kind": "technique",
     "definition": "One shot fades out while the next fades in on top of it, briefly blending them; it reads as passing time or a soft link. Seen in Empimic - Bittere Welt.",
     "how_to_shoot": "Shoot handles: 2 seconds before and after each planned dissolve.",
-    "how_to_edit": "Use a 12-48 frame dissolve.",
-    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v][1:v]xfade=transition=fade:duration=0.5:offset=2\" out.mp4",
+    "how_to_edit": "Use a 12-48 frame dissolve. In the ffmpeg route (xfade fade) set offset to the length of the first clip minus 0.5 s; both clips need the same size and frame rate.",
+    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v][1:v]xfade=transition=fade:duration=0.5:offset=2\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Two stacked layers crossfade opacity with scroll position.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -3674,8 +3681,8 @@
     "kind": "technique",
     "definition": "A split screen where the halves line up so well that they form one picture, such as half a face from two people. Seen in JJ DOOM - GUV'NOR.",
     "how_to_shoot": "Shoot both halves with the same lens (for example 35 mm), height and framing; mark the split line on the monitor with tape.",
-    "how_to_edit": "Mask each clip at the split and align. ffmpeg route uses crop, hstack (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v]crop=iw/2:ih:0:0[l];[1:v]crop=iw/2:ih:iw/2:0[r];[l][r]hstack\" out.mp4",
+    "how_to_edit": "Mask each clip at the split and align. ffmpeg route uses crop, overlay (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[1:v]crop=iw/2:ih:iw/2:0[r];[0:v][r]overlay=W-w:0\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Two halves of different images placed in one frame; pointer x moves the seam.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -3712,10 +3719,10 @@
     ],
     "family": "edit/transition",
     "kind": "technique",
-    "definition": "The frame is divided into panels that show different shots at once, for parallel action or comparison. Seen in 24.",
+    "definition": "The frame is divided into panels that show different shots at once, for parallel action or comparison. Seen in 24 (TV series).",
     "how_to_shoot": "Shoot each panel with the final layout in mind on the same lens and height, matching eye lines across panels, as in 24.",
-    "how_to_edit": "Build a grid of scaled clips. ffmpeg route uses hstack, scale (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v]scale=640:360[l];[1:v]scale=640:360[r];[l][r]hstack\" out.mp4",
+    "how_to_edit": "Build a grid of scaled clips. The ffmpeg route puts the middle halves of 2 clips of the same size side by side, or one above the other in a vertical frame.",
+    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v]split[a][b];[b]crop='if(gt(iw,ih),iw/2,iw)':'if(gt(iw,ih),ih,ih/2)'[c];[1:v]crop='if(gt(iw,ih),iw/2,iw)':'if(gt(iw,ih),ih,ih/2)'[d];[a][c]overlay=0:0[e];[e][d]overlay='if(gt(W,H),W/2,0)':'if(gt(W,H),0,H/2)'\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "CSS grid of panels whose sizes shift with scroll.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -3728,7 +3735,7 @@
         "url": "https://eyecannndy.com/technique/split-screen",
         "label": "Split Screen",
         "example_titles": [
-          "Cowboy Bepop (TV Series)",
+          "Cowboy Bebop (TV Series)",
           "Carly Gibert - WILLOW",
           "Fargo (TV Series)"
         ]
@@ -3748,7 +3755,7 @@
         "url": "https://genery.io/effects/split-screen",
         "label": "Split Screen",
         "example_titles": [
-          "24"
+          "24 (TV series)"
         ]
       }
     ],
@@ -3767,7 +3774,7 @@
     "definition": "A second picture plays inside the main one, in a box or on a device screen, so two things are watched at once. Seen in Unlocked.",
     "how_to_shoot": "Shoot the inner content at full resolution (1080p or more) separately, same frame rate as the outer shot.",
     "how_to_edit": "Scale and place the inner clip; track it onto a device if needed. ffmpeg route uses overlay, scale (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[1:v]scale=iw/3:ih/3[s];[0:v][s]overlay=W-w-20:20\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[1:v]scale=iw/3:-2[s];[0:v][s]overlay=W-w-W/30:W/30\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A video or image inset that docks to a corner on scroll (position: sticky).",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -3850,8 +3857,8 @@
         ],
         "maker": null,
         "date": null,
-        "licence": "pdm",
-        "root_scenario": "T10"
+        "licence": "Public Domain Mark",
+        "root_scenario": "a photomontage: many photographs joined into one picture"
       }
     ],
     "risk_notes": []
@@ -3861,22 +3868,23 @@
     "name": "Slow Motion",
     "aliases": [
       "slo-mo",
+      "slow mo",
       "overcranking",
       "ultra slow motion",
-      "high speed"
+      "high-speed filming"
     ],
     "family": "speed/time",
     "kind": "technique",
     "definition": "Action plays slower than real life because it was filmed at a higher frame rate than it is played back. Seen in Jennifer's Body.",
     "how_to_shoot": "Shoot 60-240 fps (thousands for ultra slow motion) and conform to 24/25; needs much more light.",
     "how_to_edit": "Conform the high-frame-rate clip; frame blending or optical flow only for small slowdowns. ffmpeg route uses setpts (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"setpts=4*PTS\" -an out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"setpts=4*PTS\" -af \"atempo=0.5,atempo=0.5\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Scroll position scrubs a video's currentTime slowly (fine scrub over a long section).",
     "web_null_reason": null,
     "kinetik_effect": null,
     "prompt_hint": "slow motion water splash, shot at 240 fps",
     "short_form_role": "none",
-    "short_form_reason": "Plain slow motion is a general speed style used anywhere, not specifically a payoff (inferred; Neon and Jev agree)",
+    "short_form_reason": "A speed for any part of a clip (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -3894,7 +3902,6 @@
         "label": "Ultra Slow Motion",
         "example_titles": [
           "Mula B - Blokke Gepikt",
-          "Unknown source",
           "Festival of Slaps"
         ]
       },
@@ -3919,13 +3926,13 @@
     "definition": "Action plays faster than life because fewer frames per second were recorded than are played back (or it was sped up in post). Seen in Burberry x POP.",
     "how_to_shoot": "Undercrank: shoot at 6-18 fps and play at 24. Or speed up in post.",
     "how_to_edit": "Speed up 200-800%; frame-blend to soften strobing.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"setpts=PTS/4\" -an out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"setpts=PTS/4\" -af \"atempo=2,atempo=2\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": null,
     "web_null_reason": "Fast playback without input gives the reader nothing to control; use timelapse scrub instead.",
     "kinetik_effect": null,
     "prompt_hint": "sped-up fast motion of the crowd, comic pace",
     "short_form_role": "none",
-    "short_form_reason": "Fast motion is a general pacing style for whole sequences rather than a transition (inferred; Neon and Jev agree)",
+    "short_form_reason": "A pace for whole sequences (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -3956,8 +3963,8 @@
     "kind": "technique",
     "definition": "Frames are taken at long intervals and played at normal speed, so hours pass in seconds: clouds race and cities pulse. Seen in Noah.",
     "how_to_shoot": "Intervalometer on a locked tripod; interval 1-10 s; manual exposure to avoid flicker.",
-    "how_to_edit": "Assemble the stills; deflicker. ffmpeg route uses framestep, setpts (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"framestep=10,setpts=N/24/TB\" -r 24 out.mp4",
+    "how_to_edit": "Assemble the stills; deflicker. ffmpeg route uses select, setpts (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"select='not(mod(n,10))',setpts=PTS/10\" -an -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Scroll scrubs an image sequence (frame index from scroll progress).",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -4030,10 +4037,10 @@
     ],
     "family": "speed/time",
     "kind": "technique",
-    "definition": "Playback speed changes inside one shot, for example normal speed into slow motion and back, to stress a moment of action. Seen in 300.",
+    "definition": "Playback speed changes inside one shot, for example normal speed into slow motion and back, to stress a moment of action. Seen in 300 (film).",
     "how_to_shoot": "Shoot 60-120 fps (or more) so the slow section stays smooth when conformed to 24 fps, as in 300.",
     "how_to_edit": "Keyframe speed curves (Resolve retime curve, Premiere time remapping); ease the changes.",
-    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]trim=0:1,setpts=PTS-STARTPTS[a];[0:v]trim=1:2,setpts=4*(PTS-STARTPTS)[b];[0:v]trim=2:3,setpts=PTS-STARTPTS[c];[a][b][c]concat=n=3:v=1\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"setpts='if(lt(T,1),PTS,if(lt(T,2),4*PTS-3/TB,PTS+3/TB))'\" -an -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Scroll velocity maps to playback rate of a scrubbed video, or eases an animation's timeScale.",
     "web_null_reason": null,
     "kinetik_effect": "marquee",
@@ -4046,7 +4053,7 @@
         "url": "https://eyecannndy.com/technique/speed-ramping",
         "label": "Speed Ramp",
         "example_titles": [
-          "Cowboy Bepop (TV Series)",
+          "Cowboy Bebop (TV Series)",
           "Travis Scott - FE!N",
           "Nike - More than Warmth"
         ]
@@ -4056,7 +4063,7 @@
         "url": "https://genery.io/effects/speed-ramp",
         "label": "Speed Ramp",
         "example_titles": [
-          "300"
+          "300 (film)"
         ]
       }
     ],
@@ -4067,14 +4074,15 @@
     "name": "Freeze Frame",
     "aliases": [
       "still frame",
-      "hold frame"
+      "hold frame",
+      "freeze"
     ],
     "family": "speed/time",
     "kind": "technique",
     "definition": "The picture stops on a single frame while sound or narration may continue, marking a key moment. Seen in The 400 Blows.",
     "how_to_shoot": "Plan a strong pose or expression to freeze on; shutter 1/100 or faster so the frozen frame is sharp, as in The 400 Blows.",
     "how_to_edit": "Add a frame hold; optional zoom or text over it. ffmpeg route uses tpad (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"tpad=stop_mode=clone:stop_duration=2\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"tpad=stop_mode=clone:stop_duration=2\" -af \"apad=pad_dur=2\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Animation pauses at a scroll point (sticky hold) while text annotations appear.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -4114,8 +4122,8 @@
     "kind": "technique",
     "definition": "Footage plays backward, so spilled things gather up and falls rise, giving a strange or magical feel. Seen in Coldplay - The Scientist.",
     "how_to_shoot": "Perform the action in normal order, or backward if the actor must appear to move forward; 1/100 shutter keeps reversed debris sharp.",
-    "how_to_edit": "Reverse the clip. ffmpeg route uses reverse (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf reverse -an out.mp4",
+    "how_to_edit": "Reverse the clip. ffmpeg route uses areverse, reverse (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"reverse\" -af \"areverse\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Scrolling up scrubs a sequence backward (scroll-bound currentTime).",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -4145,7 +4153,7 @@
     "definition": "A short clip plays forward then backward in a loop, making an action bounce back and forth. Seen in Static - Federer.",
     "how_to_shoot": "Shoot 1-2 seconds of a clear motion.",
     "how_to_edit": "Append a reversed copy and loop. ffmpeg route uses concat, reverse, split (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1\" -an -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A short animation with animation-direction: alternate, paused under reduced motion.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -4177,8 +4185,8 @@
     "kind": "technique",
     "definition": "Each frame is printed or duplicated two or more times, so motion steps instead of flowing. Wong Kar-wai's Chungking Express pairs it with a low frame rate and a slow shutter, which adds the smear; that smear is optional, not part of step printing itself.",
     "how_to_shoot": "Shoot normal 24 fps to stretch runtime by repeating frames, or undercrank at 8-12 fps (slow shutter 1/15 s is optional for smear).",
-    "how_to_edit": "Duplicate every frame 2 times using ffmpeg setpts and fps (route in the ffmpeg field), extending runtime unless shot undercranked; add tmix frame blending only for an optional smear.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"setpts=2*PTS,fps=24\" out.mp4",
+    "how_to_edit": "Duplicate every frame 2 times using ffmpeg setpts (route in the ffmpeg field; atempo slows the sound with it), extending runtime unless shot undercranked; add tmix frame blending only for an optional smear.",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"setpts=2*PTS\" -af \"atempo=0.5\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": null,
     "web_null_reason": "A smeared stutter driven by time alone is just a slow frame rate on a page; use a scroll scrub instead.",
     "kinetik_effect": null,
@@ -4191,7 +4199,7 @@
         "url": "https://eyecannndy.com/technique/step-printing",
         "label": "Step-print",
         "example_titles": [
-          "Sampha - Sampha - Can't Go Back",
+          "Sampha - Can't Go Back",
           "Exeed Rx",
           "Allbirds - Introducing The Trail Runner SWT"
         ]
@@ -4218,9 +4226,9 @@
     "family": "speed/time",
     "kind": "technique",
     "definition": "Motion is shown with fewer distinct frames per second, like animation on twos, giving a jerky, hand-made rhythm. Seen in Spider-Man: Into the Spider-Verse.",
-    "how_to_shoot": "Shoot at 12 fps or shutter-angle a normal take.",
-    "how_to_edit": "Drop frames (hold every second frame) without blending. ffmpeg route uses fps (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"fps=12,fps=24\" out.mp4",
+    "how_to_shoot": "Shoot at 12 fps, or shoot normally and drop frames in the edit.",
+    "how_to_edit": "Drop frames (hold every second frame) without blending. ffmpeg route uses fps, overlay, split (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]fps=12[c];[a][c]overlay\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Quantise an animation's progress to steps (steps() timing function or rounding the scroll value).",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -4260,14 +4268,14 @@
     "kind": "technique",
     "definition": "Frames are repeated or skipped in small bursts, usually on the beat, so movement jerks forward in a glitchy way. Seen in Static - Federer.",
     "how_to_shoot": "Any footage with clear movement; 50-60 fps gives more frames to repeat or drop.",
-    "how_to_edit": "Duplicate short frame groups on the beat; or use a stutter plug-in. ffmpeg route uses shuffleframes (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"shuffleframes=0 1 1 0\" out.mp4",
+    "how_to_edit": "Duplicate short frame groups on the beat; or use a stutter plug-in. ffmpeg route uses overlay, shuffleframes, split (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]shuffleframes=0 1 2 3 0 1 2 3 8 9 10 11[c];[a][c]overlay\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": null,
     "web_null_reason": "Unprompted jitter on a page reads as broken and is tiring; keep it to video.",
     "kinetik_effect": null,
     "prompt_hint": "stutter edit on the beat, the dancer's move repeating in jerky jumps",
     "short_form_role": "none",
-    "short_form_reason": "Beat-synced frame stuttering is a rhythmic edit style used throughout, not an opening hook (inferred; Neon and Jev agree)",
+    "short_form_reason": "A rhythm for whole passages cut to a beat (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -4300,8 +4308,8 @@
     "kind": "technique",
     "definition": "Moving subjects leave fading copies of themselves behind for a moment, like an after-image trail. Seen in Dream Corp LLC.",
     "how_to_shoot": "Lit subject against a dark background; 1/25 shutter at 25 fps adds trailing blur.",
-    "how_to_edit": "Blend several previous frames over the current one (echo or trails effect). ffmpeg route uses lagfun (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"lagfun=decay=0.95\" out.mp4",
+    "how_to_edit": "Blend several previous frames over the current one (echo or trails effect). ffmpeg route uses format, lagfun (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"format=gbrp,lagfun=decay=0.93\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Pointer trail: several delayed copies of an element follow the cursor with falling opacity.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -4340,7 +4348,7 @@
     "definition": "Moving things smear into streaks because the shutter stays open longer, showing speed or a drunk, dreamy state. Seen in Burberry x POP.",
     "how_to_shoot": "Wide shutter angle (270-360 degrees) or slow shutter with ND; move the camera or subject fast.",
     "how_to_edit": "Add directional or frame-blended blur in post. ffmpeg route uses tmix (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"tmix=frames=5\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"tmix=frames=5\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "SVG feGaussianBlur with a horizontal stdDeviation tied to scroll velocity, on small elements only.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -4396,7 +4404,7 @@
         "example_titles": [
           "The Matrix",
           "Halfprice - Fitting room",
-          "Phillips - Carousel"
+          "Philips - Carousel"
         ]
       },
       {
@@ -4417,7 +4425,7 @@
         "maker": "Eadweard Muybridge, born Kingston-upon-Thames, England 1830-died Kingston-upon-Thames, England 1904",
         "date": "ca. 1887",
         "licence": "CC0",
-        "root_scenario": "T02"
+        "root_scenario": "one movement split into a row of still photographs"
       },
       {
         "site": "americanart.si.edu",
@@ -4429,7 +4437,7 @@
         "maker": "Eadweard Muybridge, born Kingston-upon-Thames, England 1830-died Kingston-upon-Thames, England 1904",
         "date": "1887",
         "licence": "CC0",
-        "root_scenario": "T02"
+        "root_scenario": "one movement split into a row of still photographs"
       }
     ],
     "risk_notes": [
@@ -4478,10 +4486,10 @@
     ],
     "family": "speed/time",
     "kind": "technique",
-    "definition": "A clip whose last frame flows into its first, so it repeats forever without a visible join. Seen in @sheepfilms / Giphy.",
+    "definition": "A clip whose last frame flows into its first, so it repeats forever without a visible join. Spinning picture discs did the same in the 1830s.",
     "how_to_shoot": "Design the action to return to the start position; mark it on the monitor and hold the camera locked for 2-8 seconds.",
-    "how_to_edit": "Trim at a matching frame, or crossfade the last 6-12 frames into the first (ffmpeg xfade); the ffmpeg field only repeats the clip 3 times.",
-    "ffmpeg": "ffmpeg -stream_loop 2 -i in.mp4 -c copy out.mp4",
+    "how_to_edit": "Trim at a matching frame, or crossfade the last 6-12 frames into the first; the ffmpeg field dissolves the last 0.5 s into the start and plays the loop 3 times, without sound.",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[a]trim=start=0.5,setpts=PTS-STARTPTS,reverse[c];[b]trim=end=0.5,reverse,format=yuva420p,fade=t=out:st=0:d=0.5:alpha=1[d];[c][d]overlay=eof_action=pass,reverse,split=3[e][f][g];[e][f][g]concat=n=3:v=1\" -an -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A looping animation that can be paused; under reduced motion show one frame.",
     "web_null_reason": null,
     "kinetik_effect": "marquee",
@@ -4509,7 +4517,7 @@
         "maker": "Simon von Stampfer, Austrian, 1792 - 1864",
         "date": "ca. 1835",
         "licence": "CC0",
-        "root_scenario": "T04"
+        "root_scenario": "a spinning disc whose drawings repeat with every turn"
       },
       {
         "site": "collection.cooperhewitt.org",
@@ -4521,7 +4529,7 @@
         "maker": "Simon von Stampfer, Austrian, 1792 - 1864",
         "date": "1833",
         "licence": "CC0",
-        "root_scenario": "T04"
+        "root_scenario": "a spinning disc whose drawings repeat with every turn"
       }
     ],
     "risk_notes": []
@@ -4532,7 +4540,7 @@
     "aliases": [
       "photo sequence",
       "still-photo edit",
-      "photography"
+      "photography style"
     ],
     "family": "speed/time",
     "kind": "style",
@@ -4545,7 +4553,7 @@
     "kinetik_effect": null,
     "prompt_hint": "edit made of still photographs and held frames with camera-flash cuts",
     "short_form_role": "none",
-    "short_form_reason": "A stills sequence can run through a whole piece (inferred; council run 7)",
+    "short_form_reason": "A stills sequence can run through a whole piece (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -4581,13 +4589,13 @@
     "definition": "The colours of a scene change deliberately during or between shots, for example a cold room warming up as the mood turns. Seen in Doechii - Crazy.",
     "how_to_shoot": "Change practical lights or gels during the take (for example CTO to CTB over 3 seconds), or plan it as a grade.",
     "how_to_edit": "Keyframe the grade (hue, temperature) across the shot. ffmpeg route uses hue (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"hue=h='t*40'\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"hue=h='t*40'\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Scroll progress interpolates a CSS filter: hue-rotate() or background colour between two palettes.",
     "web_null_reason": null,
     "kinetik_effect": null,
     "prompt_hint": "the room's colour shifts from cold blue to warm orange as the mood changes",
     "short_form_role": "none",
-    "short_form_reason": "Shifting palette to match mood is a grading look, not a shot-joining transition (inferred; Neon and Jev agree)",
+    "short_form_reason": "A grading look that follows the mood of a scene (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -4620,13 +4628,13 @@
     "definition": "Every tone is reversed, dark to light and each hue to its opposite, like a C-41 colour film negative, so an ordinary scene suddenly looks alien.",
     "how_to_shoot": "Shoot normally and keep highlights under 95 IRE; inversion is a post effect, so avoid clipped whites that turn to flat black.",
     "how_to_edit": "Apply invert/negate, sometimes only for a few frames on a beat. ffmpeg route uses negate (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf negate out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"negate\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "filter: invert(1) applied to a section or under the cursor via mix-blend-mode: difference.",
     "web_null_reason": null,
     "kinetik_effect": null,
     "prompt_hint": "inverted negative colours, the street looking alien",
     "short_form_role": "none",
-    "short_form_reason": "Color inversion is a visual grading look with no fixed structural role (inferred; Neon and Jev agree)",
+    "short_form_reason": "A grading look with no fixed place in a clip (inferred)",
     "sources": [
       {
         "site": "genery.io",
@@ -4648,10 +4656,10 @@
     ],
     "family": "grade/texture",
     "kind": "technique",
-    "definition": "A grainy, glowing green image like the view through night-vision goggles. Seen in Art Glow GIF.",
+    "definition": "A grainy, glowing green image like the view through night-vision goggles. Seen in The Gentlemen (TV Series).",
     "how_to_shoot": "Infrared-capable camera with an 850 nm IR illuminator, or shoot dark and grade.",
     "how_to_edit": "Desaturate, tint green, lift blacks, add noise and a round vignette. ffmpeg route uses colorchannelmixer, format, noise, vignette (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"format=gray,colorchannelmixer=rr=0.2:gg=1:bb=0.2,noise=alls=25:allf=t,vignette\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"format=gray,noise=alls=25:allf=t,colorchannelmixer=rr=0.2:gg=1:bb=0.2,vignette\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A green-tinted filter (grayscale + sepia + hue-rotate) with an animated SVG noise overlay.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -4683,8 +4691,8 @@
     "kind": "technique",
     "definition": "Heat is shown as false colour, with warm bodies glowing yellow-red against cold blue surroundings, as seen through a FLIR-style infrared camera.",
     "how_to_shoot": "Thermal camera (FLIR-class), or grade normal footage through a false-colour map.",
-    "how_to_edit": "Map luminance to a heat palette. ffmpeg route uses format, hue, pseudocolor (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"hue=s=0,format=yuv420p,pseudocolor=preset=heat\" out.mp4",
+    "how_to_edit": "Map luminance to a heat palette. ffmpeg route uses curves, format (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"format=gray,curves=r='0/0 0.25/0.2 0.5/0.85 0.75/1 1/1':g='0/0 0.5/0.05 0.75/0.6 1/1':b='0/0.35 0.25/0.7 0.5/0.35 0.75/0.05 1/0.6'\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "SVG feComponentTransfer table mapping luminance to a heat gradient.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -4713,10 +4721,10 @@
     ],
     "family": "grade/texture",
     "kind": "technique",
-    "definition": "Soft, hazy, slightly out-of-focus images with glowing highlights and gentle colours give a nostalgic, dream-like mood. Seen in Oblé Reed - WESTON..",
+    "definition": "Soft, hazy, slightly out-of-focus images with glowing highlights and gentle colours give a nostalgic, dream-like mood. Seen in Oblé Reed - WESTON.",
     "how_to_shoot": "Diffusion filter (Black Pro-Mist), haze machine, backlight.",
     "how_to_edit": "Blend a blurred copy over the image and lower contrast. ffmpeg route uses blend, format, gblur, split (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]format=gbrp,split[a][b];[b]gblur=sigma=12[bb];[a][bb]blend=all_mode=screen:all_opacity=0.5,format=yuv420p\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]format=gbrp,split[a][b];[b]gblur=sigma=24[c];[a][c]blend=all_mode=screen:all_opacity=0.5\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A blurred duplicate layer with mix-blend-mode: screen and reduced opacity.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -4749,7 +4757,7 @@
     "definition": "The edges of the frame darken (or lighten) toward the corners, pulling the eye to the centre. Seen in Poor Things.",
     "how_to_shoot": "Some lenses vignette 1-2 stops at full aperture (f/1.4); add a matte box shape for a harder edge.",
     "how_to_edit": "Add a vignette node or effect. ffmpeg route uses vignette (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf vignette=PI/4 out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"vignette=PI/4\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "radial-gradient overlay on a section, optionally tightening with scroll.",
     "web_null_reason": null,
     "kinetik_effect": "spotlight",
@@ -4774,17 +4782,19 @@
     "id": "glitch",
     "name": "Glitch",
     "aliases": [
-      "feedback",
+      "video feedback",
       "signal distortion",
-      "static",
-      "digital glitch"
+      "TV static",
+      "digital glitch",
+      "RGB split",
+      "chromatic aberration look"
     ],
     "family": "grade/texture",
     "kind": "technique",
-    "definition": "The image breaks on purpose: noise, rolling lines, colour channels sliding apart and blocky errors, like a failing screen or signal. Seen in Art by OsiRisORion.",
+    "definition": "The image breaks on purpose: noise, rolling lines, colour channels sliding apart and blocky errors, like a failing screen or signal. Seen in The Electric Hotel.",
     "how_to_shoot": "Shoot a CRT at 1/50 shutter, use circuit-bent gear, or record clean and break it in post.",
     "how_to_edit": "RGB split, displacement, noise and frame drops; keep the bursts short. ffmpeg route uses noise, rgbashift (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"rgbashift=rh=6:bh=-6,noise=alls=20:allf=t\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"rgbashift=rh=14:bh=-14,noise=alls=20:allf=t\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Short clip-path slices and offset text-shadow colour channels on hover; disabled under reduced motion.",
     "web_null_reason": null,
     "kinetik_effect": "scramble",
@@ -4871,17 +4881,20 @@
     "id": "vintage-found-footage",
     "name": "Vintage / Found Footage",
     "aliases": [
+      "VHS",
       "VHS look",
+      "VHS tape",
       "found footage",
       "vintage graphics",
-      "old film look"
+      "old film look",
+      "retro look"
     ],
     "family": "grade/texture",
     "kind": "style",
     "definition": "New footage is made to look like an old recording that was found later: tape noise, scratches, faded colour, dated on-screen graphics, amateur camera work. Seen in #LoveYourz.",
     "how_to_shoot": "Shoot on a camcorder (Hi8, MiniDV) or Super 8 film, handheld at 4:3, with natural acting.",
-    "how_to_edit": "Add tape noise, chroma shift, soft scaling, dust and a dated title font. ffmpeg route uses chromashift, eq, noise, scale (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"scale=360:-2,scale=1280:-2,chromashift=cbh=3:crh=-3,noise=alls=15:allf=t,eq=saturation=0.7\" out.mp4",
+    "how_to_edit": "Add tape noise, chroma shift, soft scaling, dust and a dated title font. ffmpeg route uses chromashift, eq, gblur, noise (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"gblur=sigma=4:sigmaV=1.5,chromashift=cbh=8:crh=-8,noise=alls=15:allf=t,eq=saturation=0.7\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Grain and scanline overlays (repeating-linear-gradient), a timestamp font and a slight blur.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -4915,7 +4928,7 @@
         "label": "Vintage Graphics",
         "example_titles": [
           "Dougs Dougit infomercial",
-          "Sticky buddy nfomercial",
+          "Sticky Buddy infomercial",
           "Beethoven"
         ]
       }
@@ -4966,10 +4979,10 @@
     ],
     "family": "grade/texture",
     "kind": "style",
-    "definition": "Images are built from or reduced to big visible square pixels, like old video games; live action can be converted to the same look. Seen in Artist: Luis Miguel.",
+    "definition": "Images are built from or reduced to big visible square pixels, like old video games; live action can be converted to the same look. Seen in Studio - Xbox.",
     "how_to_shoot": "Draw in a pixel editor (Aseprite) at 320x180 or similar, or shoot live action for later conversion.",
-    "how_to_edit": "Scale down with nearest neighbour, reduce colours, scale back up. ffmpeg route uses scale (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"scale=iw/12:ih/12,scale=iw*12:ih*12:flags=neighbor\" out.mp4",
+    "how_to_edit": "Scale down, reduce the colours, scale back up with nearest neighbour. ffmpeg route uses format, overlay, scale, split (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]scale='ceil(iw/12)':'ceil(ih/12)':flags=area,lutrgb='trunc(val/43)*51':'trunc(val/43)*51':'trunc(val/43)*51',scale=iw*12:ih*12:flags=neighbor[c];[a][c]overlay=format=gbrp\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "image-rendering: pixelated on a downscaled canvas; pixel size can track scroll.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -5012,13 +5025,13 @@
     "definition": "Two images are laid on top of each other, often a silhouette filled with a landscape, so both read at once. Seen in A$AP Rocky - L$D.",
     "how_to_shoot": "In camera: expose twice at -1 stop each. Usually: shoot a silhouette on white and a texture plate, both at 4K.",
     "how_to_edit": "Blend with screen or lighten; mask with the silhouette. ffmpeg route uses blend, format (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v]format=gbrp[a];[1:v]format=gbrp[b];[a][b]blend=all_mode=screen,format=yuv420p\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v]format=gbrp[a];[1:v]format=gbrp[b];[a][b]blend=all_mode=screen\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Two image layers with mix-blend-mode: screen; the upper one's opacity follows scroll.",
     "web_null_reason": null,
     "kinetik_effect": null,
     "prompt_hint": "double exposure: profile silhouette filled with a forest landscape",
     "short_form_role": "none",
-    "short_form_reason": "Double exposure is a layered compositing look rather than a transition joining two shots (inferred; Neon and Jev agree)",
+    "short_form_reason": "A layered look inside one shot (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -5051,10 +5064,10 @@
     ],
     "family": "VFX/compositing",
     "kind": "technique",
-    "definition": "Part of the frame is cut out with a shape or traced outline and replaced with something else, such as a new sky, window view or background. Seen in Window masking animation.",
+    "definition": "Part of the frame is cut out with a shape or traced outline and replaced with something else, such as a new sky, window view or background. Seen in Empimic - Bittere Welt.",
     "how_to_shoot": "Shoot with clean edges and a contrasting background; a green screen 2-3 m behind the subject limits spill.",
-    "how_to_edit": "Rotoscope or key a mask and composite the replacement inside it. ffmpeg route uses format, geq, overlay (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[1:v]format=yuva420p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='if(lt(X,W/2),255,0)'[m];[0:v][m]overlay\" out.mp4",
+    "how_to_edit": "Rotoscope or key a mask and composite the replacement inside it. ffmpeg route uses geq, maskedmerge, split, trim (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v]split[a][m];[m]trim=end_frame=1,geq=lum='255*clip((0.36-hypot(X-W/2,Y-H/2)/min(W,H))*60,0,1)':cb='255*clip((0.36-hypot(X-W/2,Y-H/2)/min(W,H))*60,0,1)':cr='255*clip((0.36-hypot(X-W/2,Y-H/2)/min(W,H))*60,0,1)'[k];[a][1:v][k]maskedmerge\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "CSS mask-image or clip-path reveals a second layer inside a shape; the shape can follow scroll.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -5121,8 +5134,8 @@
     "kind": "technique",
     "definition": "One person or object appears many times in the same frame, each copy doing something different. Seen in Static - Federer.",
     "how_to_shoot": "Lock the camera; shoot each pass with the subject in a different spot; lock exposure, white balance and focus so 3-10 passes match.",
-    "how_to_edit": "Mask each pass and stack them. ffmpeg route uses crop, hstack, split (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[a]crop=iw/2:ih:0:0[l];[b]crop=iw/2:ih:0:0[r];[l][r]hstack\" out.mp4",
+    "how_to_edit": "Mask each pass and stack them. ffmpeg route uses crop, overlay, split, tpad (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split=3[a][b][c];[b]crop=iw/2:ih[l];[c]crop=iw/2:ih,tpad=start_duration=0.6:start_mode=clone[r];[a][l]overlay=0:0[d];[d][r]overlay=W/2:0:shortest=1\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Several copies of an element with staggered animation delays.",
     "web_null_reason": null,
     "kinetik_effect": "stagger",
@@ -5246,8 +5259,8 @@
     "kind": "technique",
     "definition": "Every scan line is taken from a slightly later instant than its neighbour, which warps anything in motion into elastic, tunnel-like streaks. Seen in 2001: A Space Odyssey.",
     "how_to_shoot": "Classic: moving slit with a long exposure, as in 2001: A Space Odyssey. Digital: any clip with motion at 50 fps or more.",
-    "how_to_edit": "Take each scanline from a progressively delayed frame (time displacement). ffmpeg route uses tiltandshift (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"tiltandshift=tilt=1:start=frame:end=frame\" out.mp4",
+    "how_to_edit": "Take each scanline from a progressively delayed frame (time displacement). The ffmpeg route cuts the frame into 30 strips and plays each one 1/30 s later than the strip above it.",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split=31[v][s0][s1][s2][s3][s4][s5][s6][s7][s8][s9][s10][s11][s12][s13][s14][s15][s16][s17][s18][s19][s20][s21][s22][s23][s24][s25][s26][s27][s28][s29];[s0]crop=iw:2*ceil(ih/60):0:0*oh,tpad=start_duration=0.000:start_mode=clone[t0];[s1]crop=iw:2*ceil(ih/60):0:1*oh,tpad=start_duration=0.033:start_mode=clone[t1];[s2]crop=iw:2*ceil(ih/60):0:2*oh,tpad=start_duration=0.067:start_mode=clone[t2];[s3]crop=iw:2*ceil(ih/60):0:3*oh,tpad=start_duration=0.100:start_mode=clone[t3];[s4]crop=iw:2*ceil(ih/60):0:4*oh,tpad=start_duration=0.133:start_mode=clone[t4];[s5]crop=iw:2*ceil(ih/60):0:5*oh,tpad=start_duration=0.167:start_mode=clone[t5];[s6]crop=iw:2*ceil(ih/60):0:6*oh,tpad=start_duration=0.200:start_mode=clone[t6];[s7]crop=iw:2*ceil(ih/60):0:7*oh,tpad=start_duration=0.233:start_mode=clone[t7];[s8]crop=iw:2*ceil(ih/60):0:8*oh,tpad=start_duration=0.267:start_mode=clone[t8];[s9]crop=iw:2*ceil(ih/60):0:9*oh,tpad=start_duration=0.300:start_mode=clone[t9];[s10]crop=iw:2*ceil(ih/60):0:10*oh,tpad=start_duration=0.333:start_mode=clone[t10];[s11]crop=iw:2*ceil(ih/60):0:11*oh,tpad=start_duration=0.367:start_mode=clone[t11];[s12]crop=iw:2*ceil(ih/60):0:12*oh,tpad=start_duration=0.400:start_mode=clone[t12];[s13]crop=iw:2*ceil(ih/60):0:13*oh,tpad=start_duration=0.433:start_mode=clone[t13];[s14]crop=iw:2*ceil(ih/60):0:14*oh,tpad=start_duration=0.467:start_mode=clone[t14];[s15]crop=iw:2*ceil(ih/60):0:15*oh,tpad=start_duration=0.500:start_mode=clone[t15];[s16]crop=iw:2*ceil(ih/60):0:16*oh,tpad=start_duration=0.533:start_mode=clone[t16];[s17]crop=iw:2*ceil(ih/60):0:17*oh,tpad=start_duration=0.567:start_mode=clone[t17];[s18]crop=iw:2*ceil(ih/60):0:18*oh,tpad=start_duration=0.600:start_mode=clone[t18];[s19]crop=iw:2*ceil(ih/60):0:19*oh,tpad=start_duration=0.633:start_mode=clone[t19];[s20]crop=iw:2*ceil(ih/60):0:20*oh,tpad=start_duration=0.667:start_mode=clone[t20];[s21]crop=iw:2*ceil(ih/60):0:21*oh,tpad=start_duration=0.700:start_mode=clone[t21];[s22]crop=iw:2*ceil(ih/60):0:22*oh,tpad=start_duration=0.733:start_mode=clone[t22];[s23]crop=iw:2*ceil(ih/60):0:23*oh,tpad=start_duration=0.767:start_mode=clone[t23];[s24]crop=iw:2*ceil(ih/60):0:24*oh,tpad=start_duration=0.800:start_mode=clone[t24];[s25]crop=iw:2*ceil(ih/60):0:25*oh,tpad=start_duration=0.833:start_mode=clone[t25];[s26]crop=iw:2*ceil(ih/60):0:26*oh,tpad=start_duration=0.867:start_mode=clone[t26];[s27]crop=iw:2*ceil(ih/60):0:27*oh,tpad=start_duration=0.900:start_mode=clone[t27];[s28]crop=iw:2*ceil(ih/60):0:28*oh,tpad=start_duration=0.933:start_mode=clone[t28];[s29]crop=iw:2*ceil(ih/60):0:29*oh,tpad=start_duration=0.967:start_mode=clone[t29];[t0][t1][t2][t3][t4][t5][t6][t7][t8][t9][t10][t11][t12][t13][t14][t15][t16][t17][t18][t19][t20][t21][t22][t23][t24][t25][t26][t27][t28][t29]vstack=30[s];[v][s]overlay=shortest=1\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Canvas drawing of an image column by column with per-column time offsets from a video.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -5290,7 +5303,7 @@
     "definition": "The image is mirrored into repeating symmetrical segments like the view inside a kaleidoscope. Seen in Waveform.",
     "how_to_shoot": "Shoot through a real kaleidoscope or a 3-6 facet prism lens; or mirror in post.",
     "how_to_edit": "Mirror and rotate 6-12 segments around the centre (After Effects CC Kaleida, or ffmpeg hflip and vflip stacked as in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]crop=iw/2:ih/2:0:0,split[a][b];[b]hflip[c];[a][c]hstack,split[d][e];[e]vflip[f];[d][f]vstack\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[v][q];[q]crop=iw/2:ih/2:0:0,split[a][b];[b]hflip[c];[a][c]hstack,split[d][e];[e]vflip[f];[d][f]vstack,scale=iw+8:-2[k];[v][k]overlay=(W-w)/2:(H-h)/2\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Rotated mirrored copies of an image (scale(-1,1)) arranged around a centre; rotation follows scroll.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -5323,8 +5336,8 @@
         ],
         "maker": "Anonymous",
         "date": "ca. 1875",
-        "licence": "institution flag: public domain",
-        "root_scenario": "T08"
+        "licence": "public domain, as stated by the museum",
+        "root_scenario": "a mechanical valentine card made like a kaleidoscope"
       }
     ],
     "risk_notes": [
@@ -5340,10 +5353,10 @@
     ],
     "family": "VFX/compositing",
     "kind": "technique",
-    "definition": "A picture contains a smaller copy of itself, which contains another, repeating inward. Seen in Art by Paul Trillo.",
+    "definition": "A picture contains a smaller copy of itself, which contains another, repeating inward. Seen in Coach - Life Has Different Paths.",
     "how_to_shoot": "Shoot a screen showing the live feed (video feedback loop, 1-2 frame delay) or composite it.",
     "how_to_edit": "Scale and nest the frame inside itself several times. ffmpeg route uses overlay, scale, split (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split=4[a][b][c][d];[b]scale=iw/2:ih/2[s1];[c]scale=iw/4:ih/4[s2];[d]scale=iw/8:ih/8[s3];[a][s1]overlay=(W-w)/2:(H-h)/2[v1];[v1][s2]overlay=(W-w)/2:(H-h)/2[v2];[v2][s3]overlay=(W-w)/2:(H-h)/2\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split=4[a][b][c][d];[b]scale=iw/2:ih/2[s1];[c]scale=iw/4:ih/4[s2];[d]scale=iw/8:ih/8[s3];[a][s1]overlay=(W-w)/2:(H-h)/2[v1];[v1][s2]overlay=(W-w)/2:(H-h)/2[v2];[v2][s3]overlay=(W-w)/2:(H-h)/2\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Nested copies of a frame element, each scaled by the same factor.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -5380,7 +5393,7 @@
     "how_to_shoot": "Shoot 100-300 overlapping stills (60-80% overlap) all around the subject in even, shadowless light.",
     "how_to_edit": "Reconstruct (photogrammetry, NeRF or splats), then render a camera path.",
     "ffmpeg": null,
-    "web_mechanism": "A WebGL viewer of the scan whose camera follows scroll (heavier than Kinetik's no-dependency rule).",
+    "web_mechanism": "A WebGL viewer of the scan whose camera follows scroll; it needs a 3D library such as Three.js.",
     "web_null_reason": null,
     "kinetik_effect": null,
     "prompt_hint": "virtual camera flies through a photogrammetry scan of the room",
@@ -5410,14 +5423,14 @@
     "id": "scale-shift",
     "name": "Scale Shift",
     "aliases": [
-      "giant",
+      "giant person",
       "miniature people",
       "big head",
       "forced scale"
     ],
     "family": "VFX/compositing",
     "kind": "technique",
-    "definition": "People or objects appear at the wrong size, giant in a city or tiny on a table, through forced perspective or compositing. Seen in Reaction GIF.",
+    "definition": "People or objects appear at the wrong size, giant in a city or tiny on a table, through forced perspective or compositing. Seen in AJR - Maybe Man.",
     "how_to_shoot": "Forced perspective with careful lens placement (a 14-24 mm lens at f/11 keeps near and far sharp), or shoot elements separately for compositing.",
     "how_to_edit": "Composite at the new scale in After Effects or Fusion; match light direction and add a contact shadow at 30-50% opacity.",
     "ffmpeg": null,
@@ -5453,7 +5466,6 @@
         "label": "Giant",
         "example_titles": [
           "AJR - Maybe Man",
-          "Reaction GIF",
           "KYLE - iSpy feat. Lil Yachty"
         ]
       },
@@ -5480,8 +5492,8 @@
     "id": "levitation",
     "name": "Levitation",
     "aliases": [
-      "floating",
-      "hover"
+      "floating in mid-air",
+      "hovering object"
     ],
     "family": "VFX/compositing",
     "kind": "technique",
@@ -5513,7 +5525,9 @@
         "example_titles": []
       }
     ],
-    "risk_notes": []
+    "risk_notes": [
+      "Hanging a person from a wire is a stunt. It needs a rated harness and a rigger; a hidden stand or a jump is the safe choice."
+    ]
   },
   {
     "id": "void",
@@ -5526,7 +5540,7 @@
     ],
     "family": "VFX/compositing",
     "kind": "technique",
-    "definition": "The subject sits in an empty space with no visible floor or walls, white, black or glowing. Seen in Face.",
+    "definition": "The subject sits in an empty space with no visible floor or walls, white, black or glowing. Seen in Cat People.",
     "how_to_shoot": "Cyclorama or infinity cove lit to an even 1 stop over key; or key and replace.",
     "how_to_edit": "Key or clean the background to pure colour (ffmpeg colorkey, Resolve qualifier); keep a soft contact shadow at 20-40% opacity.",
     "ffmpeg": null,
@@ -5609,7 +5623,7 @@
     ],
     "family": "VFX/compositing",
     "kind": "technique",
-    "definition": "Actors touch, swipe or pinch at the real world as if it were a phone screen, and the scene responds like an app. Seen in © Rafael Villegas.",
+    "definition": "Actors touch, swipe or pinch at the real world as if it were a phone screen, and the scene responds like an app. Seen in Graubünden - Best Version (DC).",
     "how_to_shoot": "Choreograph the hand gesture to the planned effect at 50-60 fps; lock the camera.",
     "how_to_edit": "Animate the scene change (slide, zoom) to start on the gesture frame and finish in 6-10 frames.",
     "ffmpeg": null,
@@ -5643,7 +5657,7 @@
     ],
     "family": "VFX/compositing",
     "kind": "technique",
-    "definition": "Images or clips made by AI models from prompts or reference material, often with a shifting, dreamlike consistency. Seen in Runway Generative AI.",
+    "definition": "Images or clips made by AI models from prompts or reference material, often with a shifting, dreamlike consistency. Seen in Flume feat. MAY-A - Say Nothing.",
     "how_to_shoot": "Collect 3-5 reference frames; write prompts with shot, lens (for example 35 mm) and motion terms from the prompt_hint fields.",
     "how_to_edit": "Edit generated clips like any footage, conform to 24 or 25 fps, and label AI material where platform rules require.",
     "ffmpeg": null,
@@ -5679,7 +5693,7 @@
     ],
     "family": "VFX/compositing",
     "kind": "technique",
-    "definition": "Animated textures are mapped onto buildings, murals or objects so they appear to move, ripple or come alive. Seen in AXEL DE STAMPA GIF.",
+    "definition": "Animated textures are mapped onto buildings, murals or objects so they appear to move, ripple or come alive. Seen in Nike - Rise of the kids.",
     "how_to_shoot": "Shoot the building or mural locked off with a clean plate, at 4K or 6K so the projected texture stays sharp.",
     "how_to_edit": "Track the surface (Mocha planar track) and map animation onto it.",
     "ffmpeg": null,
@@ -5774,8 +5788,8 @@
     "kind": "technique",
     "definition": "Part of the image shows the inside of a body or object, as if seen by an X-ray, often inside a moving window.",
     "how_to_shoot": "Shoot the outside at 4K and prepare the inside (CG skeleton, product cutaway) at the same lens and angle.",
-    "how_to_edit": "Composite the inside view in a mask that moves over the subject. ffmpeg route uses curves, format, negate (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"format=gray,negate,curves=preset=increase_contrast\" out.mp4",
+    "how_to_edit": "Composite the inside view in a mask that moves over the subject. ffmpeg route uses crop, curves, format, negate, overlay, split (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]crop=iw*0.6:ih*0.4:(iw-ow)/2:'(ih-oh)*(1-cos(PI*t/2))/2',format=gray,negate,curves=preset=increase_contrast[x];[a][x]overlay=(W-w)/2:'(H-h)*(1-cos(PI*t/2))/2'\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A pointer-following circular mask reveals an 'inside' image layer.",
     "web_null_reason": null,
     "kinetik_effect": "spotlight",
@@ -5806,8 +5820,8 @@
         ],
         "maker": null,
         "date": null,
-        "licence": "pdm",
-        "root_scenario": "T09"
+        "licence": "Public Domain Mark",
+        "root_scenario": "an early X-ray photograph, made in 1896"
       },
       {
         "site": "wellcomecollection.org",
@@ -5818,8 +5832,8 @@
         ],
         "maker": null,
         "date": null,
-        "licence": "pdm",
-        "root_scenario": "T09"
+        "licence": "Public Domain Mark",
+        "root_scenario": "an early X-ray photograph, made in 1896"
       }
     ],
     "risk_notes": []
@@ -5835,9 +5849,9 @@
     "family": "VFX/compositing",
     "kind": "technique",
     "definition": "The image bends, ripples or stretches as if seen through water or heat, without changing what is in it. Seen in KYLE - iSpy feat. Lil Yachty.",
-    "how_to_shoot": "Shoot through water, glass or heat haze on a 85-200 mm lens; or warp in post.",
-    "how_to_edit": "Displacement or warp effects driven by noise. ffmpeg route uses format, geq (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"format=gbrp,geq=r='r(clip(X+8*sin(Y/12+T*4),0,W-1),Y)':g='g(clip(X+8*sin(Y/12+T*4),0,W-1),Y)':b='b(clip(X+8*sin(Y/12+T*4),0,W-1),Y)',format=yuv420p\" out.mp4",
+    "how_to_shoot": "Shoot through water, glass or heat haze on an 85-200 mm lens; or warp in post.",
+    "how_to_edit": "Displacement or warp effects driven by noise. ffmpeg route uses crop, displace, format, geq, overlay, scale, split (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]format=gbrp,split=3[a][b][c];[b]lutrgb=128:128:128,split[n][y];[c]crop='ceil(iw/16)':'ceil(ih/4)',geq=r='128+W*0.16*sin(2*PI*(9*Y/H+0.7*T))':g='128+W*0.16*sin(2*PI*(9*Y/H+0.7*T))':b='128+W*0.16*sin(2*PI*(9*Y/H+0.7*T))',scale=iw*16:ih*4:flags=bilinear[m];[n][m]overlay=format=gbrp[x];[a][x][y]displace=edge=mirror\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "SVG feTurbulence + feDisplacementMap whose scale follows pointer or scroll velocity.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -5918,7 +5932,7 @@
       "vector animation",
       "line art",
       "comic art",
-      "animation"
+      "cartoon"
     ],
     "family": "VFX/compositing",
     "kind": "style",
@@ -5969,7 +5983,6 @@
         "label": "Line Art",
         "example_titles": [
           "@emkayhaytch / Giphy",
-          "Source unknown `",
           "Animation by Matthias Brown"
         ]
       },
@@ -5999,7 +6012,7 @@
     "how_to_shoot": "Model, rig, animate, light and render in a 3D package.",
     "how_to_edit": "Composite render passes (beauty, AO, depth) in Nuke or Fusion; grade in Resolve.",
     "ffmpeg": null,
-    "web_mechanism": "WebGL scene (outside Kinetik's no-dependency rule) or pre-rendered sequence scrubbed by scroll.",
+    "web_mechanism": "A WebGL scene, which needs a 3D library such as Three.js, or a pre-rendered sequence scrubbed by scroll.",
     "web_null_reason": null,
     "kinetik_effect": null,
     "prompt_hint": "stylised 3D animation, soft lighting",
@@ -6241,20 +6254,21 @@
       "intertitles",
       "credits",
       "vintage titles",
-      "chapter card"
+      "chapter card",
+      "title"
     ],
     "family": "VFX/compositing",
     "kind": "technique",
     "definition": "A full-screen card of text, used for titles, chapter breaks, silent-film intertitles or credits. Seen in The Shining.",
     "how_to_shoot": "Design the card in the film's typeface and ratio (for example 2.39:1), held 3-5 seconds.",
-    "how_to_edit": "Insert the card; hold long enough to read twice. ffmpeg route uses drawtext (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -f lavfi -i color=c=black:s=1280x720:d=3 -vf \"drawtext=text='CHAPTER ONE':fontsize=64:fontcolor=white:x=(w-tw)/2:y=(h-th)/2\" out.mp4",
+    "how_to_edit": "Insert the card; hold long enough to read twice. The ffmpeg route (drawtext) draws a vertical 1080x1920 card; write s=1920x1080 for a horizontal one.",
+    "ffmpeg": "ffmpeg -f lavfi -i color=c=black:s=1080x1920:r=30:d=3 -vf \"drawtext=text='CHAPTER ONE':fontsize=w/11:fontcolor=white:x=(w-tw)/2:y=(h-th)/2\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A full-viewport sticky section holding one title.",
     "web_null_reason": null,
     "kinetik_effect": "split",
     "prompt_hint": "black title card with white serif text, silent-film style",
     "short_form_role": "none",
-    "short_form_reason": "Opening titles, chapter cards and end credits all use it (inferred; council run 7)",
+    "short_form_reason": "Opening titles, chapter cards and end credits all use it (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -6431,14 +6445,14 @@
     "kind": "technique",
     "definition": "A narrow, hard-edged beam isolates one subject in an otherwise dark frame, the way a stage follow spot does, leaving nowhere else to look. Seen in The French Dispatch.",
     "how_to_shoot": "Follow spot, ellipsoidal or a snooted fresnel in a dark room 3-4 stops under the beam; add haze to see it.",
-    "how_to_edit": "Darken everything outside the pool in the grade. ffmpeg route uses vignette (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"vignette=angle=PI/2.5\" out.mp4",
+    "how_to_edit": "Darken everything outside the pool in the grade. The ffmpeg route darkens all but a soft-edged circle in the upper middle to about 12%; it cannot relight the scene.",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split=3[a][b][m];[a]lutyuv=y='16+(val-16)*0.12':u='128+(val-128)*0.4':v='128+(val-128)*0.4'[d];[m]trim=end_frame=1,geq=lum='255*clip((0.36-hypot(X-W/2,Y-H*0.45)/min(W,H))*40,0,1)':cb='255*clip((0.36-hypot(X-W/2,Y-H*0.45)/min(W,H))*40,0,1)':cr='255*clip((0.36-hypot(X-W/2,Y-H*0.45)/min(W,H))*40,0,1)'[k];[d][b][k]maskedmerge\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A radial-gradient mask with a hard edge that follows the pointer over a dark section.",
     "web_null_reason": null,
     "kinetik_effect": "spotlight",
     "prompt_hint": "a single hard spotlight on the performer in a dark room, haze in the beam",
     "short_form_role": "none",
-    "short_form_reason": "A spotlight is a dramatic lighting style used throughout scenes, not specifically a payoff (inferred; Neon and Jev agree)",
+    "short_form_reason": "A lighting look for a whole scene (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -6470,7 +6484,7 @@
     "definition": "The subject is a dark shape against a bright background, so outline and pose tell the story; cast shadows can do the same. Seen in #LoveYourz.",
     "how_to_shoot": "Expose for the bright background (subject 3+ stops under); no fill on the subject.",
     "how_to_edit": "Crush blacks so the shape is clean. ffmpeg route uses curves (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"curves=all='0/0 0.5/0 1/1'\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"curves=all='0/0 0.4/0.02 0.65/0.9 1/1'\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Black shape over a bright gradient background.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -6497,8 +6511,8 @@
         ],
         "maker": null,
         "date": null,
-        "licence": "pdm",
-        "root_scenario": "T07"
+        "licence": "Public Domain Mark",
+        "root_scenario": "a silhouette portrait: only the dark outline of the person is shown"
       },
       {
         "site": "www.artic.edu",
@@ -6509,8 +6523,8 @@
         ],
         "maker": "Auguste Edouart",
         "date": "September 23, 1841",
-        "licence": "institution flag: public domain",
-        "root_scenario": "T07"
+        "licence": "public domain, as stated by the museum",
+        "root_scenario": "a silhouette portrait: only the dark outline of the person is shown"
       }
     ],
     "risk_notes": []
@@ -6567,8 +6581,8 @@
     "family": "practical/in-camera",
     "kind": "technique",
     "definition": "Light flickers on and off quickly (often 5-15 times a second), so movement is seen in separate frozen slices, like in a club.",
-    "how_to_shoot": "Strobe light set to the frame rate or a fraction of it (for example 12 Hz at 24 fps) to avoid rolling-shutter banding.",
-    "how_to_edit": "Keep the strobe rate below 3 flashes per second in the final cut.",
+    "how_to_shoot": "On set, lock the flash rate to the frame rate or a fraction of it (for example 12 Hz at 24 fps) to avoid banding. Tell cast and crew before the first flash, and let anyone sensitive to flashing leave.",
+    "how_to_edit": "The set and the finished video are two different limits. In the finished video keep at most 3 flashes in any second: cut the passage, slow it down or lower its contrast, then check the file with eyecanndy flash-scan.",
     "ffmpeg": null,
     "web_mechanism": null,
     "web_null_reason": "Flicker on a web page is a WCAG photosensitivity failure; do not build it.",
@@ -6717,8 +6731,8 @@
     "kind": "technique",
     "definition": "Physical puppets, clay or objects are nudged slightly and photographed one frame at a time; at playback speed they seem alive. Seen in Fantastic Mr. Fox.",
     "how_to_shoot": "Locked camera and lights; move the object, take one frame, repeat at 12-24 per second.",
-    "how_to_edit": "Assemble frames; remove rigs. ffmpeg route uses fps (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"fps=12,fps=24\" out.mp4",
+    "how_to_edit": "Assemble frames; remove rigs. ffmpeg route uses eq, fps, overlay, scale, split (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]fps=8,eq=brightness='0.025*sin(13*n)':eval=frame,scale=iw*1.03:-2[c];[a][c]overlay=x='(W-w)/2+W*0.005*sin(17*floor(t*8))':y='(H-h)/2+H*0.004*sin(29*floor(t*8))'\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A frame sequence advanced by scroll steps (one frame per scroll unit).",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -6766,7 +6780,7 @@
     ],
     "family": "practical/in-camera",
     "kind": "technique",
-    "definition": "Live actors are shot one frame at a time while they hold poses, so they slide and glide in impossible ways. Seen in Oblé Reed - WESTON..",
+    "definition": "Live actors are shot one frame at a time while they hold poses, so they slide and glide in impossible ways. Seen in Oblé Reed - WESTON.",
     "how_to_shoot": "Actor holds a pose for each frame; move them one step between frames, 12 frames per second.",
     "how_to_edit": "Assemble at 12 fps; keep the jitter.",
     "ffmpeg": null,
@@ -6775,7 +6789,7 @@
     "kinetik_effect": null,
     "prompt_hint": "pixilation: the person glides across the floor without walking, stop-motion style",
     "short_form_role": "none",
-    "short_form_reason": "Pixilation is a stop-motion performance style for an entire sequence, not a dedicated hook (inferred; Neon and Jev agree)",
+    "short_form_reason": "A stop-motion style for a whole sequence (inferred)",
     "sources": [
       {
         "site": "eyecannndy.com",
@@ -6836,7 +6850,7 @@
         "maker": null,
         "date": "ca. 1860",
         "licence": "CC0",
-        "root_scenario": "T03"
+        "root_scenario": "a paper strip of drawings for a spinning zoetrope drum"
       },
       {
         "site": "collection.cooperhewitt.org",
@@ -6848,7 +6862,7 @@
         "maker": null,
         "date": "ca. 1860",
         "licence": "CC0",
-        "root_scenario": "T03"
+        "root_scenario": "a paper strip of drawings for a spinning zoetrope drum"
       }
     ],
     "risk_notes": [
@@ -6866,8 +6880,8 @@
     "kind": "technique",
     "definition": "Two or more photos taken from slightly different positions alternate quickly, giving a wobbling 3D effect.",
     "how_to_shoot": "Multi-lens stereo camera (Nimslo, Nishika) or 2-4 shots taken side by side 5-10 cm apart.",
-    "how_to_edit": "Align on the subject and loop the frames. ffmpeg route uses shuffleframes (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"shuffleframes=0 1 2 1\" out.mp4",
+    "how_to_edit": "Align on the subject and loop the frames. The ffmpeg route rocks the first 0.5 s back and forth, so the clip must hold the views: a short, quick slide sideways past a still subject.",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]fps=12,trim=end_frame=6,shuffleframes=0 1 2 3 2 1,loop=-1:6[c];[a][c]overlay=shortest=1\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Pointer x switches between aligned views (manual wiggle) rather than automatic flicker.",
     "web_null_reason": null,
     "kinetik_effect": "tilt",
@@ -6893,18 +6907,6 @@
       },
       {
         "site": "www.artic.edu",
-        "url": "https://www.artic.edu/artworks/210767",
-        "label": "historical root",
-        "example_titles": [
-          "Types of Mojave Indians. This tribe inhabits the region of the lower Colorado, or western Arizona.Physically, they are the finest specimens in all the West, many of the males attaining to the height o"
-        ],
-        "maker": "Timothy O'Sullivan",
-        "date": "1871",
-        "licence": "institution flag: public domain",
-        "root_scenario": "T05"
-      },
-      {
-        "site": "www.artic.edu",
         "url": "https://www.artic.edu/artworks/145389",
         "label": "historical root",
         "example_titles": [
@@ -6912,8 +6914,8 @@
         ],
         "maker": "Carleton Watkins",
         "date": "1861/76",
-        "licence": "institution flag: public domain",
-        "root_scenario": "T05"
+        "licence": "public domain, as stated by the museum",
+        "root_scenario": "a stereograph: two views of one scene from slightly different places"
       }
     ],
     "risk_notes": [
@@ -6930,10 +6932,10 @@
     ],
     "family": "composition",
     "kind": "technique",
-    "definition": "The frame's shape changes during the film, for example a narrow box opening to widescreen at a turning point. Seen in Mommy.",
+    "definition": "The frame's shape changes during the film, for example a narrow box opening to widescreen at a turning point. Seen in Mommy (film).",
     "how_to_shoot": "Protect for both ratios when composing, for example 1:1 inside 1.85:1, as in Mommy.",
     "how_to_edit": "Animate the matte (letterbox or pillarbox) size. ffmpeg route uses crop, drawbox, overlay, split (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[v][m];[m]crop=iw:ih*0.15:0:0,drawbox=c=black:t=fill,split[t][b];[v][t]overlay=0:'-h*min(t/2,1)'[v1];[v1][b]overlay=0:'H-h+h*min(t/2,1)'\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[v][m];[m]crop=iw:ih*0.15:0:0,drawbox=c=black:t=fill,split[t][b];[v][t]overlay=0:'-h*min(t/2,1)'[v1];[v1][b]overlay=0:'H-h+h*min(t/2,1)'\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "clip-path inset() of a sticky section widens or narrows with scroll.",
     "web_null_reason": null,
     "kinetik_effect": "progress",
@@ -6956,12 +6958,13 @@
         "url": "https://genery.io/effects/ratio-switch",
         "label": "Ratio Switch",
         "example_titles": [
-          "Mommy"
+          "Mommy (film)"
         ]
       },
       {
         "site": "film-grab.com",
         "url": "https://film-grab.com/browse-by-category/aspect-ratio/",
+        "label": "Aspect ratio",
         "example_titles": [],
         "note": "category listing of stills by aspect ratio; no definition taken"
       }
@@ -7011,7 +7014,7 @@
     ],
     "family": "grade/texture",
     "kind": "style",
-    "definition": "A look built from dream motifs: empty rooms, soft colours, odd familiar places that feel nostalgic and a little eerie. Seen in Infinite Doorway.",
+    "definition": "A look built from dream motifs: empty rooms, soft colours, odd familiar places that feel nostalgic and a little eerie. Seen in Dream Corp LLC.",
     "how_to_shoot": "Empty interiors, flat soft light, 18-24 mm lens, slow camera (moves of 10+ seconds).",
     "how_to_edit": "Lift blacks to about 10%, add soft glow and slight grain (ffmpeg noise or Resolve Film Grain).",
     "ffmpeg": null,
@@ -7053,7 +7056,7 @@
     ],
     "family": "grade/texture",
     "kind": "style",
-    "definition": "Deliberately low-quality, oddly edited photos and video with strange text, meant to feel confusing, lonely and nostalgic. Seen in Reaction GIF.",
+    "definition": "Deliberately low-quality, oddly edited photos and video with strange text, meant to feel confusing, lonely and nostalgic. Seen in Litterbug S1E7 (TV Series).",
     "how_to_shoot": "Old phone or webcam at 480p, direct flash, odd framing.",
     "how_to_edit": "Drop to 480p or lower (ffmpeg scale), add crude text overlays, flatten colours.",
     "ffmpeg": null,
@@ -7069,7 +7072,6 @@
         "url": "https://eyecannndy.com/technique/wierdcore",
         "label": "Weirdcore",
         "example_titles": [
-          "Reaction GIF",
           "Weirdcore Animation",
           "Litterbug S1E7 (TV Series)"
         ]
@@ -7087,7 +7089,7 @@
     "kind": "style",
     "definition": "A grim, controlled or ruined future world, shown with cold palettes, brutal architecture and oppressive framing. Seen in Tiny Cyberpunk 2077 by Flurdeh.",
     "how_to_shoot": "Industrial or brutalist locations, haze, hard top light at 5600 K or colder.",
-    "how_to_edit": "Cold, desaturated grade: saturation 60-70%, white balance pushed toward 6500 K or colder.",
+    "how_to_edit": "Cold, desaturated grade: saturation 60-70%, white balance shifted toward blue.",
     "ffmpeg": null,
     "web_mechanism": null,
     "web_null_reason": "A genre and look, not a motion technique.",
@@ -7118,7 +7120,7 @@
     ],
     "family": "grade/texture",
     "kind": "style",
-    "definition": "Every surface is busy with bold colour, pattern, texture and ornament; excess is the point. Seen in A$AP Rocky - D.M.B..",
+    "definition": "Every surface is busy with bold colour, pattern, texture and ornament; excess is the point. Seen in A$AP Rocky - D.M.B.",
     "how_to_shoot": "Dense production design, 3-5 layers of props in depth, saturated light (RGB fixtures at 100% saturation).",
     "how_to_edit": "Push saturation to 120-140%; layer graphics.",
     "ffmpeg": null,
@@ -7191,10 +7193,10 @@
     ],
     "family": "grade/texture",
     "kind": "style",
-    "definition": "The image mimics a drunk, drugged or dizzy mind: swaying frames, colour trails, warping and doubled vision. Seen in Untitled clip.",
+    "definition": "The image mimics a drunk, drugged or dizzy mind: swaying frames, colour trails, warping and doubled vision. Seen in Aminé - Charmander.",
     "how_to_shoot": "Snorricam, slow tilting, prism lens, 1/12 shutter for smear.",
-    "how_to_edit": "Echo trails, warp, colour shifts, frame blending. ffmpeg route uses hue, lagfun (tested command in the ffmpeg field).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"lagfun=decay=0.9,hue=h='t*60'\" out.mp4",
+    "how_to_edit": "Echo trails, warp, colour shifts, frame blending. ffmpeg route uses format, hue, lagfun (tested command in the ffmpeg field).",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"format=gbrp,lagfun=decay=0.9,hue=h='t*60'\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": null,
     "web_null_reason": "Unprompted warping and swaying on a page is disorienting; keep it to video.",
     "kinetik_effect": null,
@@ -7218,7 +7220,6 @@
         "label": "Drug trip",
         "example_titles": [
           "A$AP Rocky - L$D",
-          "Untitled clip",
           "Quavo x Takeoff - Hotel Lobby"
         ]
       },
@@ -7248,7 +7249,7 @@
     "name": "Stylistic Suck",
     "aliases": [
       "intentionally bad",
-      "camp",
+      "camp style",
       "so-bad-it's-good"
     ],
     "family": "grade/texture",
@@ -7422,12 +7423,12 @@
     "name": "Behind the Scenes",
     "aliases": [
       "BTS",
-      "breakdown",
+      "effects breakdown",
       "making-of"
     ],
     "family": "composition",
     "kind": "subject",
-    "definition": "Footage showing how a shot or effect was made, the crew, rigs and the raw plate next to the final result. Seen in @actionvfx / Giphy.",
+    "definition": "Footage showing how a shot or effect was made, the crew, rigs and the raw plate next to the final result. Seen in Rema - Trouble Maker.",
     "how_to_shoot": "Second camera on a 24-35 mm lens recording the set and rig during the take.",
     "how_to_edit": "Before/after splits or wipes between raw and final (ffmpeg hstack or a 1-second wipe).",
     "ffmpeg": null,
@@ -7542,8 +7543,8 @@
     "kind": "technique",
     "definition": "The image carries the wear of an old print: vertical scratches, dust specks, gate weave, flicker and burned edges. Unlike a VHS look, nothing smears sideways or bleeds colour. Seen in #LoveYourz.",
     "how_to_shoot": "Shoot clean at 24 fps; for a real version, shoot 16 mm or Super 8 and process it rough, or scratch the developed film by hand.",
-    "how_to_edit": "Overlay a scanned 16 mm dust-and-scratch plate in Screen mode at 30-60%, add 1-2% gate weave and a 2-4% luminance flicker (ffmpeg noise plus a slow eq brightness wobble, or Resolve Film Damage).",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"noise=alls=25:allf=t,eq=brightness='0.03*sin(2*PI*t*1.5)':eval=frame\" out.mp4",
+    "how_to_edit": "Overlay a scanned 16 mm dust-and-scratch plate in Screen mode at 30-60%, add 1-2% gate weave and a 2-4% luminance flicker (ffmpeg noise, one jumping scratch and a slow eq brightness wobble, or Resolve Film Damage).",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]crop=2*ceil(iw/1080):ih:0:0,lutyuv=y=210:u=128:v=128[s];[a][s]overlay=x='W*abs(sin(7*floor(t*6)))':y=0,noise=alls=25:allf=t,eq=brightness='0.03*sin(2*PI*t*1.5)':eval=frame\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A looping transparent dust-and-scratch overlay (PNG sequence or CSS background animation at steps()) over the media, with a slight opacity flicker.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -7570,7 +7571,7 @@
     "name": "Cast Shadow",
     "aliases": [
       "shadow play",
-      "shadows",
+      "shadow on the wall",
       "shadow shot"
     ],
     "family": "practical/in-camera",
@@ -7612,7 +7613,7 @@
     "definition": "A 360 equirectangular frame bent into a stereographic projection that looks straight down, so the ground curls into a small globe and the sky wraps around it. It is an output of 360 footage, not a way of filming: the same file can also be reframed flat.",
     "how_to_shoot": "Dual-lens 360 camera (Insta360 X-series or GoPro Max) on a pole held level at 1.5-2 m; open ground with a clear horizon all round makes the cleanest globe.",
     "how_to_edit": "ffmpeg v360 to stereographic (output=sg) with pitch=-90 and a field of view of 250-300 degrees; animate pitch from -90 to 0 over 2-3 s to unroll the globe into a normal view.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"v360=input=equirect:output=sg:pitch=-90:h_fov=290:v_fov=290,scale=1080:1080\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"v360=input=equirect:output=sg:pitch=-90:h_fov=290:v_fov=290,scale=iw/2:-2\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A pre-rendered square video, or a canvas that maps an equirectangular image through a stereographic shader, rotated with CSS transform: rotate() on scroll.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -7752,7 +7753,7 @@
     "definition": "An abrupt hard cut from a quiet or tense moment straight into a loud or opposite one, usually mid-sentence or mid-action, so the jump in sound and energy is the joke or the shock. Edgar Wright's Shaun of the Dead uses it often.",
     "how_to_shoot": "Shoot the calm shot to end on a held beat (1-2 s) and start the loud shot already at full volume; no camera move is needed.",
     "how_to_edit": "Cut on the frame before the line resolves; drop the outgoing audio to silence for 2-4 frames, then hit the incoming sound at full level. No dissolve, no zoom. The ffmpeg route shows the picture cut only; the 2-4 frame audio drop is done on the timeline.",
-    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v]trim=0:1.5,setpts=PTS-STARTPTS[a];[1:v]trim=0:1.5,setpts=PTS-STARTPTS[b];[a][b]concat=n=2:v=1:a=0\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v][1:v]concat=n=2:v=1\" -an -pix_fmt yuv420p out.mp4",
     "web_mechanism": null,
     "web_null_reason": "An edit between two pieces of footage; on a page it is just swapping one clip for another.",
     "kinetik_effect": null,
@@ -7765,7 +7766,7 @@
         "url": "https://en.wikipedia.org/wiki/Smash_cut",
         "label": "Smash cut",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": [
@@ -7798,14 +7799,14 @@
         "url": "https://en.wikipedia.org/wiki/J_cut",
         "label": "J cut",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       },
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Prelap",
         "label": "Prelap",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -7835,7 +7836,7 @@
         "url": "https://en.wikipedia.org/wiki/L_cut",
         "label": "L cut",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -7865,7 +7866,7 @@
         "url": "https://en.wikipedia.org/wiki/Cross-cutting",
         "label": "Cross-cutting",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -7894,7 +7895,7 @@
         "url": "https://en.wikipedia.org/wiki/Cutaway_%28filmmaking%29",
         "label": "Cutaway (filmmaking)",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -7924,7 +7925,7 @@
         "url": "https://en.wikipedia.org/wiki/Cutting_on_action",
         "label": "Cutting on action",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -7941,7 +7942,7 @@
     "definition": "A cut that jumps straight closer to or further from the subject along the same line of view, with no change of angle. Akira Kurosawa used it to punch into a moment.",
     "how_to_shoot": "Lock the tripod, shoot the wide at 24-35 mm, then change only the focal length (85-135 mm) or move the camera straight forward on the same axis.",
     "how_to_edit": "Cut between the two framings on a beat or an action; the size change should be at least 2x so it reads as intended and not as a jump cut.",
-    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[a]trim=0:1.5,setpts=PTS-STARTPTS,setsar=1[w];[b]trim=1.5:3,setpts=PTS-STARTPTS,crop=iw/2:ih/2,scale=iw*2:ih*2,setsar=1[c];[w][c]concat=n=2:v=1:a=0\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]scale=iw*2:ih*2[c];[a][c]overlay=(W-w)/2:(H-h)/2:enable='gte(t,1.5)'\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": null,
     "web_null_reason": "A cut between two framings; on a page the closest stand-in is swapping media, not an effect.",
     "kinetik_effect": null,
@@ -7954,7 +7955,7 @@
         "url": "https://en.wikipedia.org/wiki/Axial_cut",
         "label": "Axial cut",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -7983,7 +7984,7 @@
         "url": "https://en.wikipedia.org/wiki/Eyeline_match",
         "label": "Eyeline match",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8012,7 +8013,7 @@
         "url": "https://en.wikipedia.org/wiki/Reaction_shot",
         "label": "Reaction shot",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8042,7 +8043,7 @@
         "url": "https://en.wikipedia.org/wiki/Shot/reverse_shot",
         "label": "Shot/reverse shot",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8059,7 +8060,7 @@
     "definition": "Draw a line between two characters; keeping every camera on one side of that line keeps their left-right positions and look directions consistent. Crossing it flips them and disorients the viewer, unless done on purpose (Kubrick's The Shining does).",
     "how_to_shoot": "Mark the line on the floor plan before shooting; to cross legitimately, move the camera across it within one shot (a 2-3 s dolly, track or Steadicam move across the line; a pan alone does not cross it).",
     "how_to_edit": "If coverage crossed the line, flip the offending shot horizontally (ffmpeg hflip) only when no text or asymmetric detail gives it away, or insert a neutral shot on the line.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf hflip out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"hflip\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": null,
     "web_null_reason": "A staging rule for camera placement; nothing to animate on a page.",
     "kinetik_effect": null,
@@ -8072,7 +8073,7 @@
         "url": "https://en.wikipedia.org/wiki/180-degree_rule",
         "label": "180-degree rule",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": [
@@ -8103,7 +8104,7 @@
         "url": "https://en.wikipedia.org/wiki/Kuleshov_effect",
         "label": "Kuleshov effect",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8132,7 +8133,7 @@
         "url": "https://en.wikipedia.org/wiki/Supercut",
         "label": "Supercut",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": [
@@ -8164,11 +8165,11 @@
         "url": "https://en.wikipedia.org/wiki/Long_take",
         "label": "Long take",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": [
-      "Minutes of continuous handheld or gimbal movement can cause motion sickness; keep horizon level and avoid fast yaw (Jev vestibular check: REVIEW)."
+      "Minutes of continuous handheld or gimbal movement can cause motion sickness; keep the horizon level and avoid fast turns."
     ]
   },
   {
@@ -8181,9 +8182,9 @@
     "family": "grade/texture",
     "kind": "technique",
     "definition": "A scene shot in daylight is darkened and tinted blue in the grade so it reads as moonlit night, as in Mad Max: Fury Road (2015). Cheaper than real night shooting, but the sky must be kept out or darkened.",
-    "how_to_shoot": "Shoot with the sun behind or beside the subject (backlight), underexpose 1.5-2 stops, avoid the sky and visible light sources.",
-    "how_to_edit": "Drop exposure 1.5-2 stops, pull saturation to about 40%, push shadows and midtones toward blue (about 5600K to 3500K), and crush the sky with a gradient mask.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"eq=brightness=-0.18:saturation=0.45:contrast=1.1,colorbalance=bs=0.25:bm=0.15\" out.mp4",
+    "how_to_shoot": "Keep the sun behind or beside the subject, and keep the sky and visible lamps out of frame. Choose one route. In camera: expose 1.5-2 stops under. In the grade: expose normally, which leaves more to work with.",
+    "how_to_edit": "Route in camera: the picture is dark already, so only cut saturation to about 40% and push shadows and midtones toward blue. Route in the grade: do the same and also darken by 1.5-2 stops. The ffmpeg route is the second one, so use it on a normally exposed clip.",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"eq=brightness=-0.18:saturation=0.45:contrast=1.1,colorbalance=bs=0.25:bm=0.15\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A CSS filter on the media: brightness(0.5) saturate(0.45) plus a blue multiply overlay.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -8196,7 +8197,7 @@
         "url": "https://en.wikipedia.org/wiki/Day_for_night",
         "label": "Day for night",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8213,7 +8214,7 @@
     "definition": "Skipping the bleach step in film processing leaves silver in the image: low saturation, high contrast, crushed blacks and harsh highlights. Seen in Saving Private Ryan and Se7en.",
     "how_to_shoot": "Expose normally on film for the lab process, or on digital shoot flat (Log) and protect highlights by about 1 stop.",
     "how_to_edit": "Lay a black-and-white copy over the colour image in Overlay or Soft Light at 50-70%, raise contrast about 30% and cut saturation to 40-50%.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"eq=contrast=1.35:saturation=0.45:gamma=0.95\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"eq=contrast=1.35:saturation=0.45:gamma=0.95\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A CSS filter on the media: contrast(1.35) saturate(0.45).",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -8226,7 +8227,7 @@
         "url": "https://en.wikipedia.org/wiki/Bleach_bypass",
         "label": "Bleach bypass",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8243,7 +8244,7 @@
     "definition": "Most of the frame stays dark and only parts of the subject are lit, with a key-to-fill ratio of 8:1 or more. It is the look of film noir and of moody product shots.",
     "how_to_shoot": "One hard key at 45-90 degrees to the side, no or very little fill (8:1 or more), black background 2-3 m behind the subject, flags to stop spill.",
     "how_to_edit": "Lower the blacks until the background reads pure black, keep the highlight on the subject, add a 20-30% vignette if spill shows.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"eq=brightness=-0.1:contrast=1.4,vignette=PI/4\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"eq=brightness=-0.1:contrast=1.4,vignette=PI/4\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": null,
     "web_null_reason": "A lighting setup on set; a page can only darken media, which is a grade, not this.",
     "kinetik_effect": null,
@@ -8256,14 +8257,14 @@
         "url": "https://en.wikipedia.org/wiki/Low-key_lighting",
         "label": "Low-key lighting",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       },
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Low-key_photography",
         "label": "Low-key photography",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8279,7 +8280,7 @@
     "definition": "Bright, even light with few shadows and a key-to-fill ratio near 1:1 or 2:1, usually on a white background. The look of sitcoms, beauty ads and clean product videos.",
     "how_to_shoot": "Large soft key plus strong fill (ratio 1:1 to 2:1), white background lit 1-2 stops brighter than the subject so it clips to white.",
     "how_to_edit": "Lift exposure until the background is just clipped, keep skin below 80 IRE, lower contrast about 10-15%.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"eq=brightness=0.08:contrast=0.85:gamma=1.1\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"eq=brightness=0.08:contrast=0.85:gamma=1.1\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": null,
     "web_null_reason": "A lighting setup on set; brightening media in a page is a grade, not this.",
     "kinetik_effect": null,
@@ -8292,7 +8293,7 @@
         "url": "https://en.wikipedia.org/wiki/High-key_lighting",
         "label": "High-key lighting",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8309,20 +8310,20 @@
     "definition": "A slow pan and zoom across a still photograph that gives it movement and leads the eye to a detail. Named after the documentary maker Ken Burns, who used it on archive photos.",
     "how_to_shoot": "Scan or shoot the still at 2-3x the output resolution so the zoom stays sharp.",
     "how_to_edit": "Animate scale from 100% to 110-120% over 5-8 s with a slight position drift toward the detail; ease in and out, never stop dead mid-shot.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"zoompan=z='min(zoom+0.0015,1.2)':d=1:x='iw/2-(iw/zoom/2)+on*0.4':y='ih/2-(ih/zoom/2)':s=640x360\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]scale=w='2*trunc(iw*(1.1-0.1*cos(PI*min(t/6,1)))/2)':h=-2:eval=frame[c];[a][c]overlay=x='(W-w)*(0.7-0.2*cos(PI*min(t/6,1)))':y='(H-h)*(0.35+0.15*cos(PI*min(t/6,1)))'\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A CSS transform transition (scale 1 to 1.15 plus a small translate) over 6-8 s on an image.",
     "web_null_reason": null,
     "kinetik_effect": "parallax",
     "prompt_hint": "slow push-in and drift across an old archive photograph toward one face",
     "short_form_role": "none",
-    "short_form_reason": "A whole-shot motion for archive B-roll, not one slot; the Neon cross-family review and the host agreed (inferred)",
+    "short_form_reason": "A move that lasts a whole shot, mostly over stills (inferred)",
     "sources": [
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Ken_Burns_effect",
         "label": "Ken Burns effect",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8339,8 +8340,8 @@
     "kind": "technique",
     "definition": "The subject is filmed in front of one solid colour (green or blue) that is then made transparent, so a different background can be placed behind them. Green (around 0x00FF00) suits digital sensors best.",
     "how_to_shoot": "Light the screen evenly (within 1/3 stop across it) and separately from the subject; keep the subject 2-3 m in front to avoid spill; avoid green clothing.",
-    "how_to_edit": "Key the screen colour, shrink the matte 1-2 px, add 1-2 px edge blur, suppress spill, then match the foreground grade to the new background.",
-    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v]chromakey=0x00FF00:0.15:0.05[fg];[1:v][fg]overlay[v]\" -map \"[v]\" out.mp4",
+    "how_to_edit": "Key the screen colour, shrink the matte 1-2 px, add 1-2 px edge blur, suppress spill, then match the foreground grade to the new background. The ffmpeg field keys standard chroma green (0x00B140); for another screen put its own colour, picked from the frame, there.",
+    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[0:v]chromakey=0x00B140:0.14:0.05,despill=green[fg];[1:v][fg]overlay\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Not live keying; a pre-keyed WebM/PNG with alpha layered over a background element.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -8353,7 +8354,7 @@
         "url": "https://en.wikipedia.org/wiki/Chroma_key",
         "label": "Chroma key",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8382,7 +8383,7 @@
         "url": "https://en.wikipedia.org/wiki/Deep_focus",
         "label": "Deep focus",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8404,14 +8405,14 @@
     "kinetik_effect": null,
     "prompt_hint": "runner on a city street with a huge sun behind, shot on a 400 mm lens from far away",
     "short_form_role": "none",
-    "short_form_reason": "An optical property of a shot, not a slot; Jev and the Neon review both said none (inferred)",
+    "short_form_reason": "An optical property of a whole shot (inferred)",
     "sources": [
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Telephoto_compression",
         "label": "Telephoto compression",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8428,7 +8429,7 @@
     "definition": "A moving light source is drawn through a dark scene during a long exposure, leaving glowing trails in the picture. Man Ray and Picasso used it in still photography.",
     "how_to_shoot": "Tripod, dark location, exposure 5-30 s at f/8 and ISO 100; move a torch, LED stick or sparkler through the frame. For video, use 1-2 s exposures as timelapse frames.",
     "how_to_edit": "For video, keep bright strokes with a decaying lighten trail (ffmpeg lagfun, decay about 0.97) so each stroke stays visible for 1-3 s.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"lagfun=decay=0.97\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"format=gbrp,lagfun=decay=0.97\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A canvas that draws the pointer path with additive blending and slowly fading strokes.",
     "web_null_reason": null,
     "kinetik_effect": "draw",
@@ -8441,17 +8442,19 @@
         "url": "https://en.wikipedia.org/wiki/Light_painting",
         "label": "Light painting",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       },
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Light_writing",
         "label": "Light writing",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
-    "risk_notes": []
+    "risk_notes": [
+      "Sparklers and burning steel wool start fires and burn skin. Use an LED stick where you can; otherwise wear gloves and goggles, stay clear of dry ground and keep water at hand."
+    ]
   },
   {
     "id": "zoom-burst",
@@ -8463,8 +8466,8 @@
     "kind": "technique",
     "definition": "The zoom ring is turned during a slow exposure (about 1/8 s), so streaks radiate from the centre of the image toward the edges, like an explosion of speed.",
     "how_to_shoot": "Exposure 1/15-1/2 s on a tripod, zoom lens (for example 24-105 mm), zoom steadily through the full range while the shutter is open.",
-    "how_to_edit": "In video, fake it with a radial blur centred on the subject for 4-8 frames on the cut, or ffmpeg zoompan plus tmix for streaking.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"zoompan=z='min(zoom+0.08,1.5)':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=640x360,tmix=frames=6\" out.mp4",
+    "how_to_edit": "In video, fake it with a radial blur centred on the subject for 4-8 frames on the cut, or lay enlarged see-through copies (102-116%) over the first 0.4 s as in the ffmpeg field.",
+    "ffmpeg": "ffmpeg -i in.mp4 -filter_complex \"[0:v]split[a][b];[b]scale=w='2*trunc(iw*(1+0.4*pow(1-min(t/0.4,1),2))/2)':h=-2:eval=frame[c];[a][c]overlay=(W-w)/2:(H-h)/2,split[p0][q0];[q0]scale=iw*1.02:-2,format=yuva420p,lutyuv=a=128[r0];[p0][r0]overlay=(W-w)/2:(H-h)/2:enable='lt(t,0.4)',split[p1][q1];[q1]scale=iw*1.04:-2,format=yuva420p,lutyuv=a=128[r1];[p1][r1]overlay=(W-w)/2:(H-h)/2:enable='lt(t,0.4)',split[p2][q2];[q2]scale=iw*1.08:-2,format=yuva420p,lutyuv=a=128[r2];[p2][r2]overlay=(W-w)/2:(H-h)/2:enable='lt(t,0.4)',split[p3][q3];[q3]scale=iw*1.16:-2,format=yuva420p,lutyuv=a=128[r3];[p3][r3]overlay=(W-w)/2:(H-h)/2:enable='lt(t,0.4)'\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Stacked copies of an image scaled 1.0-1.3 at decreasing opacity, animated outward for 300-500 ms.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -8477,12 +8480,12 @@
         "url": "https://en.wikipedia.org/wiki/Zoom_burst",
         "label": "Zoom burst",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": [
       "A flashing burst repeated more than 3 times per second is a flash risk (WCAG 2.3.1).",
-      "Fast radial zoom streaks can cause motion sickness; keep a burst under 0.5 s and offer a reduced-motion version (Jev vestibular check: yes)."
+      "Fast radial zoom streaks can cause motion sickness; keep a burst under 0.5 s and offer a reduced-motion version."
     ]
   },
   {
@@ -8510,14 +8513,14 @@
         "url": "https://en.wikipedia.org/wiki/Splash_of_color",
         "label": "Splash of color",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       },
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Selective_color",
         "label": "Selective color",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8539,14 +8542,14 @@
     "kinetik_effect": null,
     "prompt_hint": "cartoon character's every step and fall timed exactly to the music beats",
     "short_form_role": "none",
-    "short_form_reason": "Beat sync paces the whole clip and does not join its end to its start; Neon review (inferred)",
+    "short_form_reason": "It paces the whole clip to the beat (inferred)",
     "sources": [
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Mickey_Mousing",
         "label": "Mickey Mousing",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8575,7 +8578,7 @@
         "url": "https://en.wikipedia.org/wiki/Walk_and_talk",
         "label": "Walk and talk",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": [
@@ -8595,7 +8598,7 @@
     "definition": "A presenter, keyed out of a green screen, talks from a lower corner at about one third of frame width while full-frame B-roll behind them changes every 1-2 s. Common in TikTok and Instagram Reels explainers.",
     "how_to_shoot": "Film the presenter waist-up against an evenly lit green screen, 2-3 m in front of it so no shadow lands on it; lock exposure and white balance.",
     "how_to_edit": "Key the presenter (chroma key, similarity about 0.15), scale to 30-35% of frame width, pin to the bottom-left with a 16-24 px margin, and cut the B-roll layer on every phrase, roughly every 1-2 s.",
-    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[1:v]chromakey=0x00FF00:0.15:0.1,scale=iw/3:-1[p];[0:v][p]overlay=16:H-h-16[v]\" -map \"[v]\" -map 1:a? out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -i b.mp4 -filter_complex \"[1:v]chromakey=0x00B140:0.14:0.05,despill=green,scale=iw/3:-2[p];[0:v][p]overlay=W/60:H-h-W/60\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A fixed-position cut-out video or image layered over a full-bleed background that swaps on scroll or on a timer.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -8606,16 +8609,16 @@
       {
         "site": "instagram.com",
         "url": "https://www.instagram.com/reel/Dg-hISYxnUz/",
-        "label": "reel watched 2026-12-16 (format only)",
+        "label": "Instagram reel",
         "example_titles": [],
-        "note": "on-screen format observed frame by frame; no caption, voice or text copied"
+        "note": "link only; its on-screen format is described in own words, no caption, voice or text copied"
       },
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Chroma_key",
         "label": "Chroma key",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8632,21 +8635,21 @@
     "kind": "technique",
     "definition": "A short label in bold white type sits on a solid colour rectangle, for example a saturated blue box reading a 2-3 word name, placed over the footage for 1-2 s to name what is on screen.",
     "how_to_shoot": "Leave clear space in the upper or middle third of each B-roll shot so a 2-3 word label fits without covering the subject.",
-    "how_to_edit": "Draw text 32-40 px bold, white, on a filled box with 10-14 px padding in one brand colour; hold it for the whole shot (1-2 s) and cut it with the shot, no fade.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"drawtext=text=BRAND:fontsize=36:fontcolor=white:box=1:boxcolor=0x2E3BFF:boxborderw=12:x=(w-tw)/2:y=h*0.3\" out.mp4",
+    "how_to_edit": "Draw bold white text about 1/18 of the frame width (60 px at 1080) on a filled box with 16-20 px padding in one brand colour; hold it for the whole shot (1-2 s) and cut it with the shot, no fade.",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"drawtext=text=BRAND:fontsize=w/18:fontcolor=white:box=1:boxcolor=0x2E3BFF:boxborderw=18:x=(w-tw)/2:y=h*0.18\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "An absolutely positioned span with a solid background colour and padding over an image or video.",
     "web_null_reason": null,
     "kinetik_effect": null,
     "prompt_hint": "bold white text on a solid blue rectangle naming the product shown, centred in the upper third of a vertical video",
     "short_form_role": "none",
-    "short_form_reason": "Used on every shot of a list video, not in one slot; Jev agreed none in both orders at 0.93-0.94 (first draft said hook; inferred)",
+    "short_form_reason": "Used on every shot of a list video, not in one slot (inferred)",
     "sources": [
       {
         "site": "instagram.com",
         "url": "https://www.instagram.com/reel/Dg-hISYxnUz/",
-        "label": "reel watched 2026-12-16 (format only)",
+        "label": "Instagram reel",
         "example_titles": [],
-        "note": "on-screen format observed frame by frame; no caption, voice or text copied"
+        "note": "link only; its on-screen format is described in own words, no caption, voice or text copied"
       }
     ],
     "risk_notes": []
@@ -8663,21 +8666,21 @@
     "kind": "technique",
     "definition": "Burned-in captions show the voiceover one or two words at a time, each word on screen for 0.2-0.5 s in the lower-middle of the frame, so the viewer reads along with sound off. Standard on TikTok and Reels.",
     "how_to_shoot": "Record clean voice with 30 cm mic distance so automatic transcription times each word accurately.",
-    "how_to_edit": "Transcribe with word-level timestamps (for example WhisperX), show each word from its start to the next word's start, 36-44 px white with a 3 px dark outline, at about 70% of frame height.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"drawtext=text=SIMPLY:fontsize=40:fontcolor=white:borderw=3:x=(w-tw)/2:y=h*0.7:enable=lt(t\\,0.4),drawtext=text=BY:fontsize=40:fontcolor=white:borderw=3:x=(w-tw)/2:y=h*0.7:enable=gte(t\\,0.4)*lt(t\\,0.8),drawtext=text=ADDING:fontsize=40:fontcolor=white:borderw=3:x=(w-tw)/2:y=h*0.7:enable=gte(t\\,0.8)*lt(t\\,1.2)\" out.mp4",
+    "how_to_edit": "Transcribe with word-level timestamps (for example WhisperX), show each word from its start to the next word's start, white, about 1/14 of the frame width (77 px at 1080) with a 6 px dark outline, at about 70% of frame height.",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"drawtext=text=SIMPLY:fontsize=w/14:fontcolor=white:borderw=6:x=(w-tw)/2:y=h*0.7:enable='between(t,0,0.39)',drawtext=text=BY:fontsize=w/14:fontcolor=white:borderw=6:x=(w-tw)/2:y=h*0.7:enable='between(t,0.4,0.79)',drawtext=text=ADDING:fontsize=w/14:fontcolor=white:borderw=6:x=(w-tw)/2:y=h*0.7:enable='between(t,0.8,1.2)'\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "A caption element whose text is swapped to the current word on the media element's timeupdate, using a word-timed transcript.",
     "web_null_reason": null,
     "kinetik_effect": "stagger",
     "prompt_hint": "white single-word caption with dark outline in the lower middle of a vertical talking video, changing every half second",
     "short_form_role": "none",
-    "short_form_reason": "Runs under the whole voiceover, not in one slot; Jev agreed none in both orders at 0.96 (first draft said hook; inferred)",
+    "short_form_reason": "Runs under the whole voiceover, not in one slot (inferred)",
     "sources": [
       {
         "site": "instagram.com",
         "url": "https://www.instagram.com/reel/Dg-hISYxnUz/",
-        "label": "reel watched 2026-12-16 (format only)",
+        "label": "Instagram reel",
         "example_titles": [],
-        "note": "on-screen format observed frame by frame; no caption, voice or text copied"
+        "note": "link only; its on-screen format is described in own words, no caption, voice or text copied"
       }
     ],
     "risk_notes": [
@@ -8709,7 +8712,7 @@
         "url": "https://en.wikipedia.org/wiki/Three-point_lighting",
         "label": "Three-point lighting",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8732,14 +8735,14 @@
     "kinetik_effect": null,
     "prompt_hint": "moody vertical portrait with one bright cheek triangle under the shadowed eye and dark background",
     "short_form_role": "none",
-    "short_form_reason": "A look, light or optical property that holds over a whole shot, not one slot; host changed it from the worker draft (inferred)",
+    "short_form_reason": "A lighting look for a whole shot (inferred)",
     "sources": [
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Rembrandt_lighting",
         "label": "Rembrandt lighting",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8762,14 +8765,14 @@
     "kinetik_effect": null,
     "prompt_hint": "beauty close-up lit from centered above with a neat butterfly shadow under the nose and soft chin fill",
     "short_form_role": "none",
-    "short_form_reason": "A look, light or optical property that holds over a whole shot, not one slot; host changed it from the worker draft (inferred)",
+    "short_form_reason": "A lighting look for a whole shot (inferred)",
     "sources": [
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Portrait_photography",
         "label": "Portrait photography",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8786,20 +8789,20 @@
     "definition": "A stylized dual-color lighting look pairing saturated pink or magenta from 1 side with deep blue or purple from the opposite side, common in nightclubs, music videos, and neon urban portraits.",
     "how_to_shoot": "Set 2 RGB LED tubes to 320 degrees (magenta) and 220 degrees (deep blue) on opposite sides of the subject at f/2.0, keeping ambient tungsten below 10% so colors stay pure.",
     "how_to_edit": "In post, split shadow and highlight tint with ffmpeg colorbalance or curves in DaVinci Resolve, and limit saturation below 90% so neon edges do not smear under vertical H.264 compression.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"colorbalance=rs=-0.15:gs=-0.10:bs=0.35:rh=0.35:gh=-0.20:bh=0.15,eq=saturation=1.25:contrast=1.1\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"colorbalance=rs=-0.15:gs=-0.10:bs=0.35:rh=0.35:gh=-0.20:bh=0.15,eq=saturation=1.25:contrast=1.1\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Layer two radial-gradient overlays in #ff2a85 and #2b59ff over a portrait container using CSS mix-blend-mode: color or screen.",
     "web_null_reason": null,
     "kinetik_effect": null,
     "prompt_hint": "night portrait bathed in saturated magenta light on the left cheek and deep electric blue on the right",
     "short_form_role": "none",
-    "short_form_reason": "A look, light or optical property that holds over a whole shot, not one slot; host changed it from the worker draft (inferred)",
+    "short_form_reason": "A lighting look for a whole shot (inferred)",
     "sources": [
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Bisexual_lighting",
         "label": "Bisexual lighting",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8829,7 +8832,7 @@
         "url": "https://en.wikipedia.org/wiki/Catch_light",
         "label": "Catch light",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8859,7 +8862,7 @@
         "url": "https://en.wikipedia.org/wiki/Squash_and_stretch",
         "label": "Squash and stretch",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8889,7 +8892,7 @@
         "url": "https://en.wikipedia.org/wiki/Anticipation_%28animation%29",
         "label": "Anticipation (animation)",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8919,7 +8922,7 @@
         "url": "https://en.wikipedia.org/wiki/Follow_through_and_overlapping_action",
         "label": "Follow through and overlapping action",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8949,7 +8952,7 @@
         "url": "https://en.wikipedia.org/wiki/Smear_frame",
         "label": "Smear frame",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8963,10 +8966,10 @@
     ],
     "family": "grade/texture",
     "kind": "technique",
-    "definition": "Developing color reversal slide film (E-6) in color negative print chemistry (C-41), or the reverse, producing steep contrast, shifted green-yellow highlights, and cyan-blue shadows.",
+    "definition": "Colour film developed in the chemicals made for another type, usually slide film (E-6) in the bath for negatives (C-41). The result has steep contrast, strong saturation and shifted colours, often green-yellow highlights and blue-cyan shadows.",
     "how_to_shoot": "Overexpose film by 1-2 stops on set or shoot clean 10-bit digital log footage under even daylight so aggressive color-channel S-curves do not clip skin highlights.",
     "how_to_edit": "Apply individual RGB curves lifting shadow blue by 15% and pushing midtone green up 8%, or run ffmpeg curves with the cross_process preset before adding subtle grain for 9:16 music reels.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"curves=preset=cross_process,eq=contrast=1.12\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"curves=preset=cross_process,eq=contrast=1.12\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Apply an SVG feComponentTransfer per-channel lookup curve or CSS filter: contrast(1.2) saturate(1.15) hue-rotate(-8deg) to imagery.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -8979,7 +8982,7 @@
         "url": "https://en.wikipedia.org/wiki/Cross_processing",
         "label": "Cross processing",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -8995,21 +8998,21 @@
     "kind": "style",
     "definition": "A graphic reproduction technique mapping an image's entire tonal range onto 2 contrasting ink colors, one for dark shadows and one for bright highlights, popularized in editorial posters and Spotify campaigns.",
     "how_to_shoot": "Light subjects with strong directional separation (at least a 3:1 light ratio) against plain walls so luminance breaks cleanly into 2 distinct tonal zones.",
-    "how_to_edit": "Desaturate to monochrome first, crush blacks near 10 IRE, then map shadows to deep navy and highlights to warm coral via ffmpeg colorbalance or a DaVinci Resolve gradient map.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"eq=saturation=0:contrast=1.2,colorbalance=rs=-0.20:gs=-0.05:bs=0.30:rh=0.35:gh=0.10:bh=-0.20\" out.mp4",
+    "how_to_edit": "Desaturate to monochrome first, crush blacks near 10 IRE, then map shadows to deep navy and highlights to warm coral via ffmpeg curves or a DaVinci Resolve gradient map.",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"format=gray,curves=r='0/0.05 1/1':g='0/0.08 1/0.6':b='0/0.35 1/0.5'\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Combine CSS filter: grayscale(1) contrast(1.2) on an image with two layered color overlays set to mix-blend-mode: multiply and lighten.",
     "web_null_reason": null,
     "kinetik_effect": null,
     "prompt_hint": "high-contrast editorial portrait rendered strictly in deep indigo shadows and bright coral highlights",
     "short_form_role": "none",
-    "short_form_reason": "A look, light or optical property that holds over a whole shot, not one slot; host changed it from the worker draft (inferred)",
+    "short_form_reason": "A grade for a whole shot or clip (inferred)",
     "sources": [
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Duotone",
         "label": "Duotone",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -9026,20 +9029,20 @@
     "definition": "Darkroom printing craft, used heavily by Ansel Adams, that selectively blocks light to brighten shadows (dodging) and adds extra exposure to darken highlights (burning) by 0.5-2 stops across specific regions.",
     "how_to_shoot": "Capture 10-bit or RAW frames with flat even fill so faces and products keep detail across 12 stops of latitude for local tonal shaping later.",
     "how_to_edit": "Track soft feathered power windows in DaVinci Resolve, lifting the subject's face +0.4 stops while burning distracting corners -0.7 stops, or simulate an edge burn with ffmpeg vignette.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"vignette=angle=PI/4,eq=brightness=0.04:contrast=1.12\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"vignette=angle=PI/4,eq=brightness=0.04:contrast=1.12\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Overlay a soft radial-gradient mask using CSS mix-blend-mode: soft-light that brightens the focal center and darkens outer edges on pointer move.",
     "web_null_reason": null,
     "kinetik_effect": "spotlight",
     "prompt_hint": "sculpted monochrome portrait with darkened background corners and gently brightened cheekbones and eyes",
     "short_form_role": "none",
-    "short_form_reason": "A look, light or optical property that holds over a whole shot, not one slot; host changed it from the worker draft (inferred)",
+    "short_form_reason": "A grading step for a whole shot (inferred)",
     "sources": [
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Dodging_and_burning",
         "label": "Dodging and burning",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -9062,14 +9065,14 @@
     "kinetik_effect": null,
     "prompt_hint": "macro product shot of a watch or sneaker razor-sharp from front bezel to rear strap with soft studio light",
     "short_form_role": "none",
-    "short_form_reason": "A look, light or optical property that holds over a whole shot, not one slot; host changed it from the worker draft (inferred)",
+    "short_form_reason": "An optical method for a whole shot (inferred)",
     "sources": [
       {
         "site": "en.wikipedia.org",
         "url": "https://en.wikipedia.org/wiki/Focus_stacking",
         "label": "Focus stacking",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -9086,7 +9089,7 @@
     "definition": "Dividing the frame with 2 horizontal and 2 vertical lines into 9 equal rectangles and placing eyes, horizons, or key props along those lines or their 4 intersections for balanced tension.",
     "how_to_shoot": "Turn on the camera's 3x3 overlay and set the speaker's eye line on the upper horizontal third line (about 33% down from the top) on a 35 mm lens.",
     "how_to_edit": "When reframing 16:9 horizontal footage to 1080x1920 vertical with ffmpeg crop, align eyes on the upper third so bottom captions and TikTok UI overlays never cover the face.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"crop=ih*0.85*9/16:ih*0.85:(iw-ih*0.85*9/16)/3:ih*0.05,scale=1080:1920\" out.mp4",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"crop='min(iw,ih*0.85*9/16)':'ow*16/9':(iw-ow)/2:ih*0.05,scale=1080:1920,setsar=1\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Use CSS Grid with 3 equal columns and rows plus object-position: 33% 33% to anchor photo focal points across screen sizes.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -9099,7 +9102,7 @@
         "url": "https://en.wikipedia.org/wiki/Rule_of_thirds",
         "label": "Rule of thirds",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []
@@ -9115,8 +9118,8 @@
     "kind": "technique",
     "definition": "Leaving 25-40% empty frame space ahead of a subject's gaze or direction of travel so the movement feels unobstructed rather than cramped against the border of a 9:16 screen.",
     "how_to_shoot": "When filming a side-profile interview or walking shot on a 50 mm lens, frame the speaker in the rear third so two-thirds of the width open in front of their eyes.",
-    "how_to_edit": "In vertical 1080x1920 reframing with ffmpeg crop, bias the horizontal window toward the gaze direction and reserve that open third for floating callout text or B-roll overlays.",
-    "ffmpeg": "ffmpeg -i in.mp4 -vf \"crop=ih*9/16:ih:(iw-ih*9/16)*0.65:0,scale=1080:1920\" out.mp4",
+    "how_to_edit": "In vertical 1080x1920 reframing with ffmpeg crop, bias the horizontal window toward the gaze direction and reserve that open third for floating callout text or B-roll overlays. The ffmpeg field expects a subject in the middle who looks to the right.",
+    "ffmpeg": "ffmpeg -i in.mp4 -vf \"crop='if(gt(iw/ih,0.6),ih*9/16,iw*0.85)':'ow*16/9':iw/2-ow/3:(ih-oh)/2,scale=1080:1920,setsar=1\" -pix_fmt yuv420p out.mp4",
     "web_mechanism": "Shift a portrait crop with CSS object-position: 70% 50% so empty space opens beside the subject's gaze for adjacent headline copy.",
     "web_null_reason": null,
     "kinetik_effect": null,
@@ -9129,7 +9132,7 @@
         "url": "https://en.wikipedia.org/wiki/Lead_room",
         "label": "Lead room",
         "example_titles": [],
-        "note": "title and link only, found by the Wikipedia gap screen (kaynak-gorsel/WIKI_BOSLUK.md)"
+        "note": "title and link only"
       }
     ],
     "risk_notes": []

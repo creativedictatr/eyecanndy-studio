@@ -1,41 +1,21 @@
-# Repository Maintenance Instructions (`AGENTS.md`)
+# Notes for coding agents
 
-Guidance for OpenAI Codex and automated/human maintainers working inside `creativedictatr/eyecanndy-studio`.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) first; its rules hold for you too. [APP-MAP.md](APP-MAP.md) shows which file does what.
 
-## Repository Map
-
-- `eyecanndy/`: Python package (`__main__.py` CLI, `qc.py` standalone delivery audit, `flash_screen.py` ITU/WCAG flash scanner, `safe_zones.py`, `core.py` motion math & 12 binary gates, `autoplan.py`, `autoedit.py`, `build.py`, `render.js`, `comp.html`, `atlas_bridge.py`, `resolve_handoff.py`, `parity.py`, `rea_bridge.py`, `station.py`).
-- `atlas/techniques.json`: Audited 227-entry film-technique catalog (`atlas/README.md` documents the schema).
-- `tests/`: Automated pytest suite (`tests/test_qc_cli.py`, `tests/test_safe_zones_and_flash.py`, `tests/test_public_hygiene.py`, `tests/test_render_contract.py`, `tests/test_core_and_elements.py`, etc.).
-- `examples/`: Synthetic-only reproducible examples (`quickstart_qc.py`, `atlas_shot_plan.py`, `ci_video_qc.yml`).
-- `scripts/`: `install.sh`, `benchmark.py`, and `export_public_bundle.py`.
-
-## Verification Commands
-
-Before proposing, approving, or merging any PR:
+## Before you call something done
 
 ```bash
 ruff check eyecanndy tests scripts examples
 pytest -q
-python3 examples/quickstart_qc.py
-python3 examples/atlas_shot_plan.py
-bash -n scripts/install.sh
+python3 scripts/option_tables.py --check
 ```
 
-Note on Playwright Chromium tests:
-- `tests/test_core_and_elements.py` and `tests/test_render_contract.py` invoke headless Chromium via Node.js + Playwright (`PLAYWRIGHT_VERSION=1.63.0` pinned in `scripts/install.sh`).
-- Core + QC + Atlas + Hygiene suites run with Python + FFmpeg alone (`pytest -q tests/test_atlas_and_studio.py tests/test_autoplan_formats.py tests/test_frameops_contract.py tests/test_public_hygiene.py tests/test_qc_cli.py tests/test_rea_and_parity.py tests/test_safe_zones_and_flash.py`).
+Tests that need Chromium look for Playwright in `~/.eyecanndy/node`. Set `EYECANNDY_NODE_PATH` when it is somewhere else. A skipped test is not a passed test: say which ones did not run.
 
-## Non-Negotiable Maintenance Invariants
+## What must stay as it is
 
-1. **Never relax binary QC thresholds**:
-   - Do not weaken `flash_screen.py` (>3 flashes/s threshold or HDR exit `2`), `safe_zones.py` margins, `core.LUFS` / `MAX_TRUE_PEAK_DBTP` bounds, or `build._check_approval` hash verification to force a failing clip to pass.
-2. **Preserve render security boundaries**:
-   - `eyecanndy/render.js` must reject non-local HTTP/WebSocket traffic, path traversal outside `--base-dir`, `file://` URI escapes, and non-image `data:` URLs.
-   - Generated HTML (`comp.html`, `review.py`, `autoedit.py`, `studio.py`) must preserve CSP tags and HTML/CSS escaping.
-3. **Zero binary media or home-path leaks**:
-   - `tests/test_public_hygiene.py` must pass after every edit. Synthesize video/audio fixtures via `ffmpeg -f lavfi` inside `tmp_path` or `tempfile.TemporaryDirectory`.
-4. **Atlas contract integrity**:
-   - Keep `eyecanndy/atlas_bridge.py` (`FORMAT_ATLAS_IDS`, camera/transition maps) consistent with `atlas/techniques.json` (`test_format_atlas_ids_all_exist_in_atlas`).
-5. **Diff & Changelog discipline**:
-   - Update `CHANGELOG.md` and `docs/API.md` whenever CLI flags or public Python APIs change. Keep diffs minimal and backed by tests.
+1. **The limits of the checks.** More than 3 flashes in a second fail, HDR is not judged, loudness is -16 to -12 LUFS with peaks up to -1 dBTP unless the user asks for other values, and `build --require-approval` compares the hash of what was approved. Do not change a limit to let a clip pass.
+2. **The fence around the renderer.** `render.js` loads only files below the plan's folder and pictures as `data:image/`. It refuses the network, links that lead outside and other `file://` addresses. The pages that the studio writes keep their content security policy and escape every text.
+3. **No media and no private paths in git.** `tests/test_public_hygiene.py` checks it. The pictures it lists are the only exceptions.
+4. **The atlas is generated.** `atlas/techniques.json` and `skills/eyecanndy-effects/references/catalog.md` come from a private source repository. Change the code that reads them, never the files.
+5. **Documents and program agree.** `tests/test_documents.py` compares commands, options, numbers, versions and links. When behaviour changes, change `CHANGELOG.md` in the same commit.

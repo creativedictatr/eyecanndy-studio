@@ -1,52 +1,38 @@
-# Contributing to Eyecanndy Studio
+# Contributing
 
-Thank you for helping improve deterministic video tooling and accessible media QC.
+Bug reports with a small example are the most useful thing you can send. For a larger change, open an issue first, so that nobody writes code that does not fit.
 
-## Local Development Setup
+## Set up
+
+You need Python 3.11 or newer and FFmpeg. The tests of the compositor also need Node.js 20 or newer and Chromium.
 
 ```bash
 git clone https://github.com/creativedictatr/eyecanndy-studio.git
 cd eyecanndy-studio
-
-# Fast core Python + FFmpeg setup (sufficient for atlas, safe_zones, flash-scan, and qc tests)
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
-
-# Full compositor setup (Playwright Chromium + optional ML extras)
-bash scripts/install.sh
 ```
 
-Required system dependencies: `ffmpeg` and `ffprobe` on `PATH` (Node.js 20+ for Playwright Chromium compositor tests).
+`bash scripts/install.sh` adds Playwright with Chromium in `~/.eyecanndy`.
 
-## Verification Commands Before Submitting a PR
-
-Run linting and tests locally:
+## Check your change
 
 ```bash
 ruff check eyecanndy tests scripts examples
 pytest -q
 python3 examples/quickstart_qc.py
-python3 examples/atlas_shot_plan.py
 ```
 
-If Chromium is not installed locally, you can run the core/QC test subset first:
+The whole test run takes a few minutes. Tests that need Chromium or a filter that your FFmpeg lacks are skipped and say why. On GitHub the same tests run on Ubuntu 24.04, the newest Ubuntu and macOS, so nothing stays skipped there.
 
-```bash
-pytest -q \
-  tests/test_atlas_and_studio.py \
-  tests/test_autoplan_formats.py \
-  tests/test_frameops_contract.py \
-  tests/test_public_hygiene.py \
-  tests/test_qc_cli.py \
-  tests/test_rea_and_parity.py \
-  tests/test_safe_zones_and_flash.py
-```
+When you add or change an option, give it a help text and run `python3 scripts/option_tables.py`. It writes the tables in `docs/API.md` from the program.
 
-## Non-Negotiable Repository Rules
+## Rules
 
-1. **Never weaken binary QC gates** (`flash_screen.py`, `safe_zones.py`, `core.gates`, `qc.py`) to make a failing fixture pass.
-2. **Zero binary media in git**: Do not commit `.mp4`, `.mov`, `.png`, `.jpg`, `.wav`, or sample archives. Generate test fixtures synthetically via `ffmpeg -f lavfi` inside `tmp_path`.
-3. **Zero local filesystem leaks**: Do not include user home paths (such as `/home/<user>` or `/Users/<user>`) or secrets; `tests/test_public_hygiene.py` enforces this on every build.
-4. **Update `atlas/techniques.json` carefully**: Any atlas schema or ID change must stay consistent with `eyecanndy/atlas_bridge.py` (`test_format_atlas_ids_all_exist_in_atlas`).
-5. **AI-assisted PRs**: Contributors using Codex or other coding assistants must disclose AI usage in the PR checklist, understand every changed line, and verify all tests run cleanly after final edits.
+1. **Write the failing test first.** Never make a test pass by loosening it, skipping it or raising a limit. This holds most of all for the checks that protect viewers: `flash_screen.py`, `safe_zones.py`, `qc.py` and the gates in `core.py`.
+2. **One mistake, one sentence.** What a user can get wrong ends with exit code 2 and one line that says what to do. No traceback, and no result that is silently wrong.
+3. **No media in git.** Tests and examples draw their own clips. The only pictures allowed are the few listed in `tests/test_public_hygiene.py`.
+4. **No private data.** No path of your computer, no key, no footage of real people.
+5. **Do not edit `atlas/techniques.json` by hand.** It is generated from a private source, and the next build would overwrite your change. Open an issue with the `id` of the entry and what is wrong.
+6. **Say when an AI wrote the code.** That is welcome. Read every line, run the tests and say so in the pull request.

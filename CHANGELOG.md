@@ -2,6 +2,71 @@
 
 All notable changes to `eyecanndy-studio` are documented in this file.
 
+## [2.3.0] - 2026-12-25
+
+This version puts the check of a finished video first, and repairs what a full review of the program found.
+
+### Please note when you update
+
+- **Check older results again.** Earlier versions could pass borderline flashes on light greys, and could miss flashing in clips with an uneven frame rate and lights of different brightness that dim together, above all while the camera moves or at just over three flashes a second.
+- Mono sound now reads about 3 LU louder, as players play it. A mono clip that failed as too quiet may pass now.
+- `title-card` is 1080x1920 instead of 1280x720, and transitions show the whole first clip unless you pass `--offset`.
+- `one-word-captions` and `label-callout-box` need `--text`. An option that an effect cannot use is an error.
+- The approval pictures of a tour with a full listing show the headline too.
+- `realtor` fades between the rooms unless you choose something else. The whip pan of earlier versions could fail our own flash check.
+- `realtor` names its report after the output: `villa.mp4` gives `villa_manifest.json`.
+- `load_atlas()` raises `UserError` when the file is missing. It returned an empty list before.
+- `autoedit` and `autocut` refuse an output folder with files that an edit would replace and no earlier run made.
+- `EYECANNDY_HOME` now moves the settings too, not only the programs.
+- `autoedit` uses the size of the preset when you pass no `--size`.
+- Text in upright video keeps to a smaller area, so graphics sit higher than before.
+
+### Added
+
+- `qc` prints a short report in plain words at a terminal. `--json`, a file or a pipe gives JSON as before.
+- `qc --allow START-END` accepts a fade or a still picture that is meant.
+- `autoedit` writes `captions.srt` and `captions.vtt`, and takes corrected words with `--words`.
+- `autoedit --language` and `--whisper`. Without saved settings, speech is recognised with a multilingual model.
+- Effects take `--key-color` for green and blue screens, and `effect list` says what each effect needs and where it only imitates its name.
+- A fourth skill, `eyecanndy-qc`, and `eyecanndy skills uninstall`.
+- `inbox --retry`, `studio run --broll` and `studio run --allow-silent`.
+- `examples/sample_scene.py` draws a clip to try every command with.
+- The atlas README explains every field, names its sources and says what was not checked. 64 entries carry a note on a risk.
+
+### Changed
+
+- Videos show only what was said or written. Sample figures, quotes, speaker names and labels that nobody wrote are gone from all presets, and so are the sign "Speaking" and a calendar year that nobody said. Price, size and rooms of a home come only from the brief; `autoedit` names the numbers it heard, so you can add them.
+- Property tours show one fact at a time in large type, the whole headline, price and phone number, and a contact line at the end. The approval pictures show each of these facts.
+- Upright video keeps its text where TikTok, Reels and YouTube Shorts leave room.
+- Text that does not fit gets smaller, then takes a second line, and is never cut without notice.
+- `eyecanndy doctor` shows what works and one command for each missing part, also when FFmpeg cannot convert HDR clips.
+- Mistakes end with exit code 2 and one sentence that says what to do, before any long step.
+- Effects keep the size, frame rate and speed of your clip, and the sound follows the picture.
+- `atlas search` lists matching names first and suggests close names. `atlas plan` finds the techniques that a sentence names.
+- The flash check is about five times faster on our test clip.
+
+### Fixed
+
+- Words that you corrected in `raw_words.json` are never replaced by recognised ones.
+- A finished video is swapped in when it is complete, so a full disk no longer ruins the older one.
+- `install.sh` says when the face finder is missing and ends with 1.
+- `atlas search` names the words that led to nothing, and `compare dirs` says when the paired names differ.
+- `qc` fails a file that is cut short, and lists every black or frozen part with its times.
+- The flash check gives the same answer for wide, upright and square video and for turned phone clips.
+- Finished videos keep the colours of the clip. HDR clips are converted to normal colours, and a warning says so.
+- On FFmpeg 8 the right edge of upright video no longer turns black, and `jump-cut` keeps its sound in step.
+- Picture and voice stay together on FFmpeg 8 and 9 when one starts later than the other.
+- A second clip in the same folder never shows pictures of the first one.
+- The place of recording that a phone stores is not copied into finished videos.
+- EDL, FCPXML and OTIO files are exact at 23.976, 24, 25, 29.97, 30, 50, 59.94 and 60 frames per second.
+- `realtor` never writes over its clips, music or listing. `resolve` and `skills install` leave files alone that they did not make. An effect that fails leaves an older result as it was.
+- `analyze` passes no passwords, tokens or cloud accounts on to `rea-video`.
+
+### Removed
+
+- `docs/BENCHMARKS.md`, `docs/REA_ECOSYSTEM.md` and a page about one other tool. What was useful is in `docs/API.md` and `docs/INTEGRATION.md`.
+- `scripts/export_public_bundle.py`, which only the first release needed.
+
 ## [2.2.0] - 2026-12-18
 
 ### Added
